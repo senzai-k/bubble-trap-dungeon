@@ -1,0 +1,317 @@
+extends RefCounted
+# ギャラリー (タイトル画面の G から): 泡と罠を自由に見て、さわって、体験できる見学用の層。
+#  ゲームオーバーはない (気力が尽きても満タンに戻る)。ESC → T でタイトルへ。
+#
+#  並び (5列 × 4段。1部屋は 7x7、部屋どうしは1マスの壁で区切られる):
+#    上の段 (ロビー) : 見本の泡その1 | 見本の泡その2・宝箱 | 床の罠 | 頭上と宙の罠 | 地形と風
+#    2・3段目        : 坂 (2部屋ぶん) | アスレチック/跳ねる泡 | 追跡の間/分岐路 | 細い橋/風の渡り廊下 | 狭い通路/泡の林
+#    いちばん下の段  : 敵の部屋 (3部屋ぶん) | ボスの間 (2部屋ぶん)
+#  2・3段目の部屋は、ふだんの迷宮の仕掛け部屋のテンプレート (dungeon_gen.gd) をそのまま使う。
+#  敵の部屋: はじめは誰もいない。敵の名前が書かれたボタンを踏む (乗ったまま E でもう1体) とその敵が出てくる。
+#  ボスの間: 光に触れると、中ボス / ラスボスの本来の戦いの場へ移動する (main.gallery_travel)。
+#  最初のロビーには、敵の部屋とボスの間へひとっ飛びできる光がある。
+
+const Gen = preload("res://scripts/dungeon_gen.gd")
+const CELL := 4.0
+const N := 7
+const STEP := 8
+const COLS := 5
+const ROWS := 4
+
+# 敵の部屋 (いちばん下の段の左3部屋ぶん) とボスの間 (右2部屋ぶん)
+const ARENA_ORG := Vector2i(1, 25)
+const ARENA_SIZE := Vector2i(23, 7)
+const HALL_ORG := Vector2i(25, 25)
+const HALL_SIZE := Vector2i(15, 7)
+const LOBBY_BACK := Vector2i(4, 5)   # ロビーへ戻る光の行き先 (スタートのすぐ南)
+
+# 敵の部屋のボタン: [記号, 名前]。記号は level.spawn_enemy と同じ (k = 子ガニ)
+const ENEMY_BUTTONS := [
+	["s", "泡スライム"], ["m", "シャボン魔導士"], ["K", "泡吹き蟹"], ["k", "子ガニ"],
+	["J", "泡クラゲ"], ["Z", "泡コウモリ"], ["r", "泡の竜巻"], ["L", "シャボンの妖精"],
+]
+# ボスの間の光: [行き先, 名前]
+const BOSS_LIGHTS := [
+	["mid0", "中ボス\nシャボンガニ (特大)"], ["mid1", "中ボス\n泡クラゲの女王"], ["mid2", "中ボス\n泡ゴーレム"],
+	["mid3", "中ボス\n泡ドラゴン"], ["boss", "ラスボス\n泡の魔女"],
+]
+
+# 見本の泡の並び (ロビーの "i" に順番に置く)
+const STAND_KINDS := ["capture", "bind", "heavy", "confuse", "float", "blind", "shrink", "hiccup",
+	"dark", "allure", "sticky", "hypno", "return", "bounce", "rainbow"]
+const KIND_TEXT := {
+	"capture": "透明の泡\n閉じ込め (連打で割って脱出)",
+	"bind": "水色の泡\n泡の手錠・足かせ",
+	"heavy": "青い泡\n鈍足",
+	"confuse": "ピンクの泡\n混乱 (操作が逆さま)",
+	"float": "緑の泡\n浮遊",
+	"blind": "白い泡\n泡視界",
+	"shrink": "紫の泡\n縮小 (針が投げられない)",
+	"hiccup": "赤い泡\nしゃっくり",
+	"dark": "黒い泡\n暗闇",
+	"allure": "桜色の泡\n泡魅了 (閉じ込められると気力の減りが速い)",
+	"sticky": "クリーム色の泡\n粘着 (ダッシュ・ジャンプが鈍い)",
+	"hypno": "藤色の泡\n催眠 (閉じ込められると抜けにくい)",
+	"return": "オレンジの泡\n帰還 (割らないと灯火へ戻される)",
+	"bounce": "黄色の泡\n弾力 (弾き飛ばされる)",
+	"rainbow": "虹色の泡\n何かが起こる",
+}
+
+# ロビーの部屋 (7x7)。記号は levels.gd と同じ。i = 見本の泡
+const LOBBY := [
+	{"title": "見本の泡 その1\n触れるとその泡の効果を受ける (針で割っても少しすると元に戻る)", "rows": [
+		"i.i.i.i",
+		".......",
+		"i.....i",
+		"...S...",
+		"c.....h",
+		".......",
+		"i.....i",
+	]},
+	{"title": "見本の泡 その2\n宝箱とミミック", "rows": [
+		"i.i.i.i",
+		".......",
+		"i.....i",
+		".......",
+		"i..h...",
+		".......",
+		"T.....M",
+	]},
+	{"title": "床の罠", "rows": [
+		".^...v.",
+		".......",
+		".P.t.x.",
+		".......",
+		".^.t.P.",
+		".......",
+		".......",
+	]},
+	{"title": "頭上と宙の罠", "rows": [
+		"..C...C",
+		".......",
+		".&...@.",
+		".......",
+		".O.....",
+		".......",
+		".n...W.",
+	]},
+	{"title": "床の地形と風", "rows": [
+		"~~~.fff",
+		"~~~.fff",
+		".......",
+		"...r...",
+		".......",
+		"2.ppp..",
+		".......",
+	]},
+]
+
+# 下の段: [列, 段, テンプレート名, 案内]
+const EXHIBITS := [
+	[0, 1, "slope", "転がるシャボン玉の坂\n坂の上から大きなシャボン玉が次々に転がってくる。左右のくぼみが安全地帯。坂ではダッシュできない"],
+	[1, 1, "athletic", "アスレチック\n沈む足場 (苔の色) と動く足場。落ちると泡だまりから運び戻される"],
+	[1, 2, "athletic_bounce", "跳ねるシャボン玉\n乗るとぼよんと跳ねる。跳ねる瞬間に SPACE でもっと高く"],
+	[2, 1, "trail", "追跡の間\nまん中に入ると泡の繭に包まれる。自分の足あとを追うシャボン玉に追いつかれると、部屋の外へ転がし出される。ときどき泡があふれる (高いブロックへ)"],
+	[2, 2, "fork", "分岐路\nボタンを踏むとその道の膜が開く (宝箱か罠)。片方を開けると、もう片方は閉ざされる"],
+	[3, 1, "bridge", "細い橋\n両側の大砲から弾むシャボン玉。当たると弾かれて落ちる"],
+	[3, 2, "wind", "風の渡り廊下\nランプが黄色に点滅したら風が来る。緑の「風よけの泡」の中は安全"],
+	[4, 1, "chase", "狭い通路\n入ると後ろから巨大なシャボン玉が転がってくる。止まるな!"],
+	[4, 2, "bubblemaze", "泡の林\n泡の柱に触れると、その色の効果を受ける。金の縞の柱は割れない"],
+]
+
+const CHAR_TEXT := {
+	"^": "泡噴出孔\n吸い寄せてから泡の柱を噴き上げる",
+	"v": "天井の泡噴出孔",
+	"P": "感圧板\n踏むと泡がふくらむ / 追いかけてくる",
+	"x": "隠しスイッチ\n1枚だけ色がほんのり違う石畳",
+	"t": "落とし穴\n少し暗い石畳",
+	"C": "天井の待ち伏せシャボン\n真下を通ると落ちてくる",
+	"O": "巡回する大シャボン",
+	"W": "シャボン膜の輪っか\n膜を針で割ってからくぐる",
+	"n": "泡砲台\n光ったら撃ってくる。針で詰まらせられる",
+	"&": "シャボン花\n乗ると開いて包む。ときどき泡をばら撒く",
+	"@": "泡の繭\n近づくとドームに閉じ込める (針で4回)",
+	"r": "泡の竜巻\n走れば振り切れる。針4回で散る",
+	"~": "石けん床 (つるつる滑る)",
+	"f": "泡沼\n立っていると手足に泡がまとわりつく",
+	"p": "泡だまり\n落ちると運び戻される",
+	"2": "送風機\n穴の方へ押し流す",
+	"T": "宝箱",
+	"M": "ミミック\nふたの隙間から泡が漏れている",
+	"h": "気力の薬",
+	"c": "泡除けの灯火 (復活地点)",
+}
+
+
+static func _w(c: Vector2i, y: float) -> Vector3:
+	return Vector3((c.x + 0.5) * CELL, y, (c.y + 0.5) * CELL)
+
+
+static func build() -> Dictionary:
+	var W := COLS * STEP + 1
+	var H := ROWS * STEP + 1
+	var grid: Array = []
+	for z in H:
+		var row: Array = []
+		row.resize(W)
+		row.fill("#")
+		grid.append(row)
+	var heights: Dictionary = {}
+	var ceil: Dictionary = {}
+	var cannon_kinds: Dictionary = {}
+	var pieces: Array = []
+	var signs: Array = []
+	var rooms: Array = []   # [org, size]
+
+	# ---- ロビー ----
+	var stand_i := 0
+	for cx in COLS:
+		var lob: Dictionary = LOBBY[cx]
+		var org := Vector2i(cx * STEP + 1, 1)
+		rooms.append([org, Vector2i(N, N)])
+		var seen := {}
+		for tz in N:
+			for tx in N:
+				var ch := String(lob["rows"][tz])[tx]
+				var c := org + Vector2i(tx, tz)
+				if ch == "i":
+					var k: String = STAND_KINDS[mini(stand_i, STAND_KINDS.size() - 1)]
+					stand_i += 1
+					pieces.append({"type": "stand", "cell": c, "kind": k})
+					signs.append({"type": "sign", "pos": _w(c, 2.75), "text": KIND_TEXT[k], "size": 0.5})
+					ch = "."
+				elif CHAR_TEXT.has(ch) and not seen.has(ch):
+					seen[ch] = true
+					var y := 2.6
+					if ch == "p":
+						y = 1.6
+					signs.append({"type": "sign", "pos": _w(c, y) + (Vector3(1.6, 0, 0) if ch == "2" else Vector3.ZERO), "text": CHAR_TEXT[ch], "size": 0.62})
+				grid[c.y][c.x] = ch
+		signs.append({"type": "sign", "pos": _w(org + Vector2i(3, 0), 3.9) + Vector3(0, 0, -1.4), "text": lob["title"], "size": 0.72})
+		# ロビーどうし (東西) と、下の段への出入口
+		if cx < COLS - 1:
+			grid[4][cx * STEP + 8] = "."
+		grid[8][cx * STEP + 4] = "."
+
+	# ---- 仕掛け部屋 ----
+	for ex in EXHIBITS:
+		var cx: int = ex[0]
+		var cy: int = ex[1]
+		var nm: String = ex[2]
+		var tpl: Dictionary = Gen.TEMPLATES[nm]
+		var dims: Vector2i = Gen.tpl_dims(tpl)
+		var org := Vector2i(cx * STEP + 1, cy * STEP + 1)
+		var size := dims
+		rooms.append([org, size])
+		var gates: Array = []
+		var buttons: Array = []
+		var safe: Array = []
+		var rows_t: Array = tpl["rows"]
+		for tz in dims.y:
+			for tx in dims.x:
+				var ch := String(rows_t[tz])[tx]
+				var c := org + Vector2i(tx, tz)
+				match ch:
+					"+":
+						heights[c] = Vector3(1.3, 0, 0)
+						ch = "."
+					"=":
+						gates.append(c)
+						ch = "."
+					"j":
+						buttons.append(c)
+						ch = "."
+					"_":
+						safe.append(c)
+						ch = "."
+					"?", "!", "g", "/":
+						ch = "."
+					"$":
+						ch = "h"
+					"w":
+						ch = "W"
+				grid[c.y][c.x] = ch
+				if tpl.has("hrow") and not Gen.WALLISH.contains(ch):
+					var hr: Array = tpl["hrow"][tz]
+					var grad := Vector2.ZERO
+					if int(hr[1]) >= 0:
+						var sv: Vector2i = Gen.SIDES[int(hr[1])]
+						grad = Vector2(sv.x, sv.y) * float(hr[2])
+					heights[c] = Vector3(float(hr[0]), grad.x, grad.y)
+				if tpl.has("ceil"):
+					ceil[c] = float(tpl["ceil"])
+				if tpl.has("cannon_kinds") and Gen.CANNON_CH.has(ch):
+					cannon_kinds[c] = tpl["cannon_kinds"]
+		# 大砲の候補 (*) は部屋の中を向く大砲に
+		for tz in dims.y:
+			for tx in dims.x:
+				var c := org + Vector2i(tx, tz)
+				if grid[c.y][c.x] == "*":
+					grid[c.y][c.x] = Gen._cannon_dir(grid, c, false, org, size)
+		# 2段目の部屋の上の出入口
+		if cy == 2:
+			grid[16][cx * STEP + 4] = "."
+			# いちばん下の段 (敵の部屋 / ボスの間) への出入口
+			var bc: Vector2i = Gen.tpl_open_cell(tpl, 2)
+			if (tpl["open"] as Array).has(2) and not Gen.WALLISH.contains(String(rows_t[bc.y])[bc.x]):
+				grid[ARENA_ORG.y - 1][cx * STEP + 4] = "."
+		var top := org + Gen.tpl_open_cell(tpl, 0)
+		var bot := org + Gen.tpl_open_cell(tpl, 2)
+		var hy := float((heights.get(top, Vector3.ZERO) as Vector3).x)
+		signs.append({"type": "sign", "pos": _w(top, hy + 3.3) + Vector3(0, 0, 1.0), "text": ex[3], "size": 0.8})
+		match tpl.get("set", ""):
+			"slope":
+				pieces.append({"type": "roller", "top": org + Vector2i(3, 2), "bottom": org + Vector2i(3, dims.y - 1), "top_h": 5.5, "org": org, "size": size})
+			"chase":
+				pieces.append({"type": "chase", "org": org, "a": top, "b": bot,
+					"out_a": top + Gen.SIDES[0], "out_b": bot + Gen.SIDES[2]})
+			"trail":
+				var open: Array = []
+				for s in tpl["open"]:
+					var oc: Vector2i = org + Gen.OPEN_CELL[s]
+					# つながっている出入口だけ (上と、下の段への出入口)
+					if s == 0 or (s == 2 and cy == 1):
+						open.append(oc)
+				pieces.append({"type": "trail", "org": org, "open": open})
+			"fork":
+				pieces.append({"type": "fork", "org": org, "gates": gates, "buttons": buttons})
+			"wind":
+				pieces.append({"type": "wind", "org": org, "size": size, "safe": safe})
+
+	# ---- いちばん下の段: 敵の部屋とボスの間 ----
+	for org_sz in [[ARENA_ORG, ARENA_SIZE], [HALL_ORG, HALL_SIZE]]:
+		var o: Vector2i = org_sz[0]
+		var sz: Vector2i = org_sz[1]
+		rooms.append([o, sz])
+		for z in sz.y:
+			for x in sz.x:
+				grid[o.y + z][o.x + x] = "."
+	grid[ARENA_ORG.y + 3][HALL_ORG.x - 1] = "."      # 敵の部屋 ⇔ ボスの間
+	# 敵の部屋: 隠れられる柱が3本。南の壁ぎわにボタンが並ぶ
+	for x in [5, 11, 17]:
+		grid[ARENA_ORG.y + 3][ARENA_ORG.x + x] = "#"
+	for i in ENEMY_BUTTONS.size():
+		var b: Array = ENEMY_BUTTONS[i]
+		pieces.append({"type": "gbutton", "cell": ARENA_ORG + Vector2i(1 + i * 2, 6), "code": b[0], "label": b[1]})
+	pieces.append({"type": "gbutton", "cell": ARENA_ORG + Vector2i(18, 6), "code": "clear", "label": "おかたづけ\n(呼んだ敵をみんな消す)"})
+	pieces.append({"type": "gwarp", "cell": ARENA_ORG + Vector2i(21, 6), "to": LOBBY_BACK, "label": "ロビーへ戻る"})
+	for x in [4, 16]:
+		signs.append({"type": "sign", "pos": _w(ARENA_ORG + Vector2i(x, 0), 3.9) + Vector3(0, 0, -1.4),
+			"text": "敵の部屋\nはじめは誰もいない。南の壁ぎわのボタンを踏むと、上に書かれた敵が出てくる。\n乗ったまま E でもう1体… 押せば押すほど出てくる", "size": 0.72})
+	# ボスの間: 光に触れると、その中ボス / ラスボスの戦いの場へ
+	for i in BOSS_LIGHTS.size():
+		var bl: Array = BOSS_LIGHTS[i]
+		pieces.append({"type": "gwarp", "cell": HALL_ORG + Vector2i(1 + i * 3, 5), "arena": bl[0], "label": bl[1]})
+	pieces.append({"type": "gwarp", "cell": HALL_ORG + Vector2i(14, 1), "to": LOBBY_BACK, "label": "ロビーへ戻る"})
+	signs.append({"type": "sign", "pos": _w(HALL_ORG + Vector2i(7, 0), 3.9) + Vector3(0, 0, -1.4),
+		"text": "ボスの間\n光に触れると、その中ボス / ラスボスの本来の戦いの場へ移動する\n(向こうでも力尽きない。スタート横の光か、倒すと出る魔法陣で戻ってこられる)", "size": 0.72})
+	# 最初のロビー: 敵の部屋とボスの間へひとっ飛びできる光
+	pieces.append({"type": "gwarp", "cell": Vector2i(2, 6), "to": ARENA_ORG + Vector2i(11, 4), "yaw": PI, "label": "敵の部屋へ"})
+	pieces.append({"type": "gwarp", "cell": Vector2i(6, 6), "to": HALL_ORG + Vector2i(7, 2), "yaw": PI, "label": "ボスの間へ"})
+
+	var map: Array = []
+	for z in H:
+		map.append("".join(PackedStringArray(grid[z])))
+	pieces.append_array(signs)
+	return {"map": map, "heights": heights, "ceil": ceil, "cannon_kinds": cannon_kinds, "set_pieces": pieces, "rooms": rooms,
+		"enemy_room": [ARENA_ORG, ARENA_SIZE]}

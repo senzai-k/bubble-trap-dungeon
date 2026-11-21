@@ -1,0 +1,66 @@
+extends Node3D
+# プレイヤーが投げる針。シャボン玉を割り、敵にダメージを与える。
+
+const FX = preload("res://scripts/fx.gd")
+
+var game
+var dir := Vector3.FORWARD
+var speed := 30.0
+var dist := 0.0
+var max_dist := 19.0
+var prev_pos := Vector3.ZERO
+
+
+func _ready() -> void:
+	var m := FX.cyl(0.0, 0.04, 0.85, 6)
+	var mi := FX.mesh(self, m, FX.mat(Color(1.0, 0.95, 0.7), 0.3, 0.6, 3.5))
+	mi.rotation.x = -PI * 0.5
+	var up := Vector3.UP
+	if absf(dir.y) > 0.95:
+		up = Vector3.RIGHT
+	look_at(global_position + dir, up)
+	prev_pos = global_position - dir * 0.5   # 投げた手元 (泡の繭の膜をまたいで生まれても当たるように)
+
+
+func _process(delta: float) -> void:
+	var total := speed * delta
+	var steps := maxi(1, int(ceil(total / 0.35)))
+	var step := total / steps
+	for i in steps:
+		position += dir * step
+		dist += step
+		if _check():
+			return
+		prev_pos = global_position
+	if dist > max_dist:
+		queue_free()
+
+
+func _check() -> bool:
+	var lv = game.level
+	# 泡の繭のドームの膜 (壁ぎわの繭でも膜に先に当たるように、壁より先に調べる)
+	for c in get_tree().get_nodes_in_group("cocoon"):
+		if c.needle_hits(global_position, prev_pos):
+			c.on_needle(dir)
+			FX.pop(game.level, prev_pos, Color(0.9, 0.95, 1.0), 0.2)
+			queue_free()
+			return true
+	if position.y < lv.floor_h(global_position) + 0.05 or position.y > lv.ceil_h(lv.cell_of(global_position)) - 0.05 or lv.solid_at(global_position):
+		FX.pop(game.level, global_position - dir * 0.2, Color(1.0, 0.95, 0.7), 0.12)
+		queue_free()
+		return true
+	# 割れない泡の壁は針をはじく
+	for w in get_tree().get_nodes_in_group("bubble_wall"):
+		if w.hard and (w.aim_point() as Vector3).distance_to(global_position) < w.radius:
+			game.sfx.play_at("clink", global_position, -6.0)
+			FX.pop(game.level, global_position - dir * 0.2, Color(1.0, 0.85, 0.4), 0.15)
+			queue_free()
+			return true
+	for t in get_tree().get_nodes_in_group("target"):
+		var ap: Vector3 = t.aim_point()
+		var hr: float = t.hit_radius
+		if ap.distance_to(global_position) < hr + 0.25:
+			t.on_needle(dir)
+			queue_free()
+			return true
+	return false

@@ -1,0 +1,1219 @@
+extends CharacterBody3D
+# プレイヤー: 移動・針投げ・シャボン玉による状態異常のすべて
+
+const FX = preload("res://scripts/fx.gd")
+const NeedleScript = preload("res://scripts/needle.gd")
+const SkinLoader = preload("res://scripts/skin_loader.gd")
+const Lang = preload("res://scripts/lang.gd")
+
+const SPEED := 6.5
+const JUMP_V := 8.6
+const GRAVITY := 21.0
+const MAX_BINDS := 4
+const BIND_DUR := 9.0
+const LIMB_NAMES := ["右手", "左手", "右足", "左足"]   # limb_t の並び (arm_r, arm_l, leg_r, leg_l)
+const DRAIN := 5.0
+const CAP_TINT := Color(0.85, 0.95, 1.0)
+const STATUS_NAMES := {"heavy": "鈍足", "confuse": "混乱", "float": "浮遊", "blind": "泡視界", "shrink": "縮小", "hiccup": "しゃっくり", "dark": "暗闇", "allure": "泡魅了",
+	"sticky": "粘着", "hypno": "催眠", "sleep": "昏睡 (動けない)"}
+const STATUS_DUR := {"heavy": 6.0, "confuse": 5.0, "float": 6.0, "blind": 6.0, "shrink": 7.0, "hiccup": 7.0, "dark": 7.0, "allure": 9.0,
+	"sticky": 8.0, "hypno": 9.0, "sleep": 2.6}
+const ALLURE_DRAIN := 2.6      # 泡魅了中に閉じ込められると、気力の減りがこの倍率になる
+const HYPNO_DECAY := 2.6       # 催眠中に閉じ込められると、連打ゲージの戻りがこの倍率で速くなる
+const PULL_IMMUNE := 3.5       # シャボン玉から抜け出したあと、竜巻や噴出孔に吸い込まれない時間
+const NEEDLE_MAX := 4          # 一度に連続で投げられる針の数
+const NEEDLE_REGEN := 0.8      # 針が1本戻るまでの秒数
+const STATUS_MSG := {
+	"heavy": "青い泡がまとわりつく… 体が重い!【鈍足】",
+	"confuse": "ピンクの泡がはじけた… 方向感覚がおかしい!【混乱】",
+	"float": "緑の泡に包まれて体がふわふわ浮く!【浮遊】",
+	"blind": "頭がシャボン玉にすっぽり覆われた!【泡視界】",
+	"shrink": "紫の泡で体が縮んでしまった!【縮小】",
+	"hiccup": "赤い泡を吸いこんだ… ひっく! 勝手に体が跳ねる!【しゃっくり】",
+	"dark": "黒い泡がはじけて、あたりが真っ暗に!【暗闇】",
+	"allure": "甘い香りの泡… 頭がぼうっとする… シャボン玉に包まれると気力がどんどん減る!【泡魅了】",
+	"sticky": "とろりとした泡が手足と体にぺたりと貼りついた… ダッシュもジャンプも鈍い!【粘着】",
+	"hypno": "藤色の泡がはじけて、まぶたが重い… 閉じ込められると抜け出しにくい!【催眠】",
+	"sleep": "催眠ガスを吸いこんでしまった… 体が動かない…!【昏睡】",
+}
+const STRUGGLE_ACTIONS := ["jump", "attack", "move_l", "move_r", "move_f", "move_b"]
+const CAM_MIN := 1.4             # マウスホイールで寄れる一番近い距離
+const CAM_MAX := 12.0            # 一番遠い距離
+
+# ---- シャボン玉の中でもがくポーズ ----
+#  角度はラジアン (1.0 ≒ 57度)。モデルの向きで  x: 前(+)/後(-) に振る   y: ひねる   z: 横に開く (右手足は +、左手足は - で外側)
+#  base  : いつもの姿勢
+#  push  : 連打した瞬間に加わる量 (連打するほど大きく動く)
+#  wave  : 連打中の じたばた の振れ幅 (freq の速さで sin 波)
+#  idle  : 連打していなくても、ゆっくり揺れる幅 (idle_freq の速さ)
+#  phase : 揺れのずれ (左右で逆にすると交互に動く)
+#  elbow / knee / spine / head は、読み込んだキャラクターモデル (skins) のひじ・ひざ・背骨・頭に効く (標準の体には無い関節)
+const STRUGGLE := {
+	"arm_r":   {"base": Vector3(-0.5, 0.0, 1.7),  "push": Vector3(-0.6, 0, 0), "wave": Vector3(0, 0, 0.35), "freq": 16.0, "phase": 0.0},
+	"arm_l":   {"base": Vector3(-0.5, 0.0, -1.7), "push": Vector3(-0.6, 0, 0), "wave": Vector3(0, 0, -0.35), "freq": 16.0, "phase": 0.0},
+	"leg_r":   {"base": Vector3(0.5, 0.0, 0.15),  "wave": Vector3(0.6, 0, 0), "freq": 13.0, "phase": 0.0, "idle": Vector3(0.12, 0, 0), "idle_freq": 1.3},
+	"leg_l":   {"base": Vector3(-0.3, 0.0, -0.15), "wave": Vector3(-0.6, 0, 0), "freq": 13.0, "phase": 0.0, "idle": Vector3(-0.12, 0, 0), "idle_freq": 1.3},
+	"elbow_r": {"base": Vector3(0.9, 0, 0), "wave": Vector3(0.4, 0, 0), "freq": 16.0, "phase": 1.2},
+	"elbow_l": {"base": Vector3(0.9, 0, 0), "wave": Vector3(0.4, 0, 0), "freq": 16.0, "phase": 1.2},
+	"knee_r":  {"base": Vector3(-0.8, 0, 0), "wave": Vector3(-0.5, 0, 0), "freq": 13.0, "phase": 0.8},
+	"knee_l":  {"base": Vector3(-0.4, 0, 0), "wave": Vector3(-0.5, 0, 0), "freq": 13.0, "phase": 2.4},
+	"spine":   {"base": Vector3(-0.15, 0, 0), "push": Vector3(-0.15, 0, 0), "idle": Vector3(0, 0.12, 0.05), "idle_freq": 0.9},
+	"head":    {"base": Vector3(0.1, 0, 0), "wave": Vector3(0, 0.25, 0), "freq": 9.0, "idle": Vector3(0.08, 0, 0), "idle_freq": 1.1},
+}
+# シャボン玉の中で体全体がゆっくり回る量 (x / z の揺れ幅、y は 1 秒あたりの回転)
+const STRUGGLE_BODY := Vector3(0.3, 0.5, 0.25)
+
+var game
+var hp := 100.0
+var max_hp := 100.0
+var keys := 0
+var charms := 1
+var invuln := 0.0
+var frozen := false
+
+var captured := false
+var cap_strength := 0.0
+var cap_base := 0.0
+var cap_progress := 0.0
+var cap_time := 0.0
+var cap_drift := Vector3.ZERO
+var cap_drift_t := 0.0
+var cap_pulse := 0.0
+var squeak_cd := 0.0
+# 運ばれる泡 / 帰還の泡
+var carry_path: Array = []
+var carry_speed := 6.0
+var carry_after := 10.0
+var carry_roll := false
+var return_t := 0.0
+var return_max := 0.0
+
+var limb_t: Array[float] = [0.0, 0.0, 0.0, 0.0]   # 泡の手錠・足かせの残り時間 (右手, 左手, 右足, 左足)
+var status: Dictionary = {}
+var pull_immune := 0.0          # 竜巻・噴出孔の吸い込みを受けない残り時間
+var gas_immune := 0.0
+var sticky_cd := 0.0
+var land_stick := 0.0           # 粘着: 着地したあと足がねばつく時間
+var land_msg_cd := 0.0
+var pad_v := 0.0                # 跳ねるシャボン玉に乗ったときの跳ね上がり
+var first_person := false
+var foam_t := 0.0
+var needle_cd := 0.0
+var needles := NEEDLE_MAX
+var needle_regen := 0.0
+var dash_cd := 0.0
+var dash_t := 0.0
+var dash_dir := Vector3.ZERO
+var knock_t := 0.0
+var hic_t := 1.0
+var yaw := 0.0
+var pitch := -0.3
+var face_yaw := 0.0
+var walk_phase := 0.0
+var throw_t := 0.0
+var size_scale := 1.0
+var air_t := 0.0
+var last_safe := Vector3.ZERO
+var ext_vel := Vector3.ZERO     # 風・吸い込みなど外からの力 (毎フレーム足される)
+var spread_t := 0.0             # 散弾針の残り時間
+var shield := 0                 # 泡の盾 (シャボン玉を1回はじく)
+var ramp_msg_cd := 0.0
+var shield_bubble: MeshInstance3D
+
+var cam_pivot: Node3D
+var cam_arm: SpringArm3D
+var camera: Camera3D
+var tilt: Node3D
+var model: Node3D
+var arm_l: Node3D
+var arm_r: Node3D
+var leg_l: Node3D
+var leg_r: Node3D
+# モデル (skins) 用の関節。標準の体には見た目がない
+var joints: Dictionary = {}     # "elbow_r" "elbow_l" "knee_r" "knee_l" "spine" "head" -> Node3D
+var cam_dist := 5.0
+var cap_bubble: MeshInstance3D
+var cap_mat: ShaderMaterial
+var bind_bubbles: Array = []
+var leg_ball: MeshInstance3D
+var sticky_bits: Array = []
+var hypno_ring: Node3D
+var sleep_bubbles: Array = []
+var head_bubble: MeshInstance3D
+var allure_ring: Node3D
+var lantern: OmniLight3D
+# 好きなキャラクターのモデル (skins フォルダ)
+var body_meshes: Array = []
+var skin_root: Node3D
+var skin_sk: Skeleton3D
+var skin_rig: Array = []
+var skin_path := ""
+
+
+func _ready() -> void:
+	floor_snap_length = 0.35
+	floor_max_angle = deg_to_rad(46.0)
+	collision_mask = 1 | 2   # 2: 魔女の置く泡の壁など (カメラはすり抜ける)
+	var col := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.35
+	cap.height = 1.7
+	col.shape = cap
+	col.position.y = 0.85
+	add_child(col)
+	_build_model()
+	_build_camera()
+
+
+func _build_model() -> void:
+	var skin := FX.mat(Color(1.0, 0.86, 0.76), 0.7)
+	var tunic := FX.mat(Color(0.22, 0.62, 0.78), 0.7)
+	var tunic2 := FX.mat(Color(0.16, 0.45, 0.62), 0.7)
+	var hair := FX.mat(Color(0.5, 0.28, 0.16), 0.6)
+	var dark := FX.mat(Color(0.2, 0.17, 0.22), 0.8)
+	var red := FX.mat(Color(0.9, 0.25, 0.3), 0.7)
+	var brown := FX.mat(Color(0.4, 0.26, 0.15), 0.8)
+	var eye := FX.mat(Color(0.08, 0.06, 0.12), 0.3)
+
+	tilt = Node3D.new()
+	tilt.position.y = 0.95
+	add_child(tilt)
+	model = Node3D.new()
+	model.position.y = -0.95
+	tilt.add_child(model)
+
+	FX.mesh(model, FX.capsule(0.23, 0.72), tunic, Vector3(0, 1.03, 0))
+	FX.mesh(model, FX.cyl(0.22, 0.32, 0.3, 12), tunic2, Vector3(0, 0.72, 0))
+	FX.mesh(model, FX.cyl(0.245, 0.245, 0.07, 12), brown, Vector3(0, 0.88, 0))
+	FX.mesh(model, FX.sphere(0.23), skin, Vector3(0, 1.56, 0))
+	FX.mesh(model, FX.sphere(0.245), hair, Vector3(0, 1.6, 0.045))
+	FX.mesh(model, FX.sphere(0.11), hair, Vector3(0, 1.52, 0.28))
+	FX.mesh(model, FX.sphere(0.035, 8), eye, Vector3(0.085, 1.57, -0.205))
+	FX.mesh(model, FX.sphere(0.035, 8), eye, Vector3(-0.085, 1.57, -0.205))
+	FX.mesh(model, FX.torus(0.15, 0.25), red, Vector3(0, 1.36, 0), Vector3.ZERO, Vector3(1, 0.8, 1))
+	FX.mesh(model, FX.box(Vector3(0.5, 0.75, 0.04)), red, Vector3(0, 0.98, 0.27), Vector3(0.15, 0, 0))
+
+	arm_r = _limb(Vector3(0.31, 1.3, 0), 0.075, 0.55, tunic, skin, false)
+	arm_l = _limb(Vector3(-0.31, 1.3, 0), 0.075, 0.55, tunic, skin, false)
+	leg_r = _limb(Vector3(0.12, 0.72, 0), 0.095, 0.7, dark, brown, true)
+	leg_l = _limb(Vector3(-0.12, 0.72, 0), 0.095, 0.7, dark, brown, true)
+	# ここまでが標準の体 (モデルを読み込んだら隠す)
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		body_meshes.append(mi)
+
+	for jn in ["elbow_r", "elbow_l", "knee_r", "knee_l", "spine", "head"]:
+		var j := Node3D.new()
+		j.name = jn
+		model.add_child(j)
+		joints[jn] = j
+	# 泡の手錠・足かせ (手首・足首にくっつく水色の泡)
+	for limb in [arm_r, arm_l, leg_r, leg_l]:
+		var is_leg: bool = limb == leg_r or limb == leg_l
+		var b := FX.kind_bubble("bind", 0.24)
+		b.position = Vector3(0, -0.62 if is_leg else -0.52, 0)
+		b.visible = false
+		limb.add_child(b)
+		bind_bubbles.append(b)
+		# 粘着: ひじ・ひざと手首・足首に、クリーム色のねばつく泡がぺたりと貼りつく
+		for k in 2:
+			var sb := FX.kind_bubble("sticky", 0.15 if k == 0 else 0.19)
+			sb.position = Vector3(0.03 if k == 0 else -0.02, (-0.32 if k == 0 else -0.6) if is_leg else (-0.26 if k == 0 else -0.5), 0.02)
+			sb.visible = false
+			limb.add_child(sb)
+			sticky_bits.append(sb)
+	# 粘着: 胴にもいくつか
+	for sp in [Vector3(0.12, 1.12, -0.2), Vector3(-0.14, 0.86, -0.22), Vector3(0.05, 1.0, 0.24)]:
+		var tb := FX.kind_bubble("sticky", 0.17)
+		tb.position = sp
+		tb.visible = false
+		model.add_child(tb)
+		sticky_bits.append(tb)
+	# 両足の足かせ: 足だけ大きな泡玉に包まれる
+	leg_ball = FX.kind_bubble("bind", 0.46)
+	leg_ball.position = Vector3(0, 0.28, 0)
+	leg_ball.visible = false
+	model.add_child(leg_ball)
+
+	# 催眠: 頭のまわりを藤色の泡がゆっくり回る
+	hypno_ring = Node3D.new()
+	hypno_ring.position = Vector3(0, 1.62, 0)
+	hypno_ring.visible = false
+	model.add_child(hypno_ring)
+	for i in 3:
+		var a := TAU * i / 3.0
+		var hb := FX.kind_bubble("hypno", 0.075)
+		hb.position = Vector3(cos(a) * 0.32, 0, sin(a) * 0.32)
+		hypno_ring.add_child(hb)
+	# 昏睡: 頭の上からぷくぷく浮かぶ泡
+	for i in 3:
+		var zb := FX.kind_bubble("hypno", 0.06 + 0.03 * i)
+		zb.visible = false
+		model.add_child(zb)
+		sleep_bubbles.append(zb)
+
+	head_bubble = FX.kind_bubble("blind", 0.4)
+	head_bubble.position = Vector3(0, 1.57, 0)
+	head_bubble.visible = false
+	model.add_child(head_bubble)
+
+	# 泡魅了: 頭のまわりを桃色の小さな泡がくるくる回る
+	allure_ring = Node3D.new()
+	allure_ring.position = Vector3(0, 1.85, 0)
+	allure_ring.visible = false
+	model.add_child(allure_ring)
+	for i in 4:
+		var a := TAU * i / 4.0
+		var hb := FX.kind_bubble("allure", 0.09)
+		hb.position = Vector3(cos(a) * 0.38, sin(a * 2.0) * 0.06, sin(a) * 0.38)
+		allure_ring.add_child(hb)
+
+	cap_bubble = FX.bubble(1.3, CAP_TINT, 0.12, 0.035)
+	cap_mat = cap_bubble.material_override
+	cap_mat.set_shader_parameter("alpha_base", 0.1)
+	cap_bubble.position.y = 0.95
+	cap_bubble.visible = false
+	add_child(cap_bubble)
+
+	shield_bubble = FX.bubble(1.05, Color(1.0, 0.85, 0.4), 0.4, 0.03)
+	FX.set_hard(shield_bubble.material_override)
+	shield_bubble.material_override.set_shader_parameter("alpha_mul", 0.45)
+	shield_bubble.position.y = 0.95
+	shield_bubble.visible = false
+	add_child(shield_bubble)
+
+	lantern = OmniLight3D.new()
+	lantern.light_color = Color(1.0, 0.92, 0.8)
+	lantern.light_energy = 0.9
+	lantern.omni_range = 9.0
+	lantern.shadow_enabled = false
+	lantern.position = Vector3(0, 2.3, 0)
+	add_child(lantern)
+
+
+func _limb(pos: Vector3, r: float, length: float, mat_a: Material, mat_b: Material, is_leg: bool) -> Node3D:
+	var pivot := Node3D.new()
+	pivot.position = pos
+	model.add_child(pivot)
+	FX.mesh(pivot, FX.capsule(r, length), mat_a, Vector3(0, -length * 0.5 + r * 0.5, 0))
+	if is_leg:
+		FX.mesh(pivot, FX.box(Vector3(0.2, 0.15, 0.32)), mat_b, Vector3(0, -length + 0.06, -0.05))
+	else:
+		FX.mesh(pivot, FX.sphere(0.085, 10), mat_b, Vector3(0, -length + 0.02, 0))
+	return pivot
+
+
+func _build_camera() -> void:
+	cam_pivot = Node3D.new()
+	cam_pivot.top_level = true
+	add_child(cam_pivot)
+	cam_arm = SpringArm3D.new()
+	cam_arm.spring_length = 5.0
+	cam_arm.margin = 0.2
+	var sh := SphereShape3D.new()
+	sh.radius = 0.25
+	cam_arm.shape = sh
+	cam_arm.add_excluded_object(get_rid())
+	cam_arm.process_mode = Node.PROCESS_MODE_ALWAYS
+	cam_pivot.add_child(cam_arm)
+	camera = Camera3D.new()
+	camera.fov = 72.0
+	camera.far = 150.0
+	cam_arm.add_child(camera)
+	camera.current = true
+
+
+func _input(event: InputEvent) -> void:
+	# マウスホイール: 三人称のとき、プレイヤーを中心にカメラを寄せる / 引く
+	if event is InputEventMouseButton and event.pressed and not first_person:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			cam_dist = maxf(CAM_MIN, cam_dist * 0.88)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			cam_dist = minf(CAM_MAX, cam_dist / 0.88)
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		yaw -= event.relative.x * 0.0028
+		if first_person:
+			pitch = clampf(pitch - event.relative.y * 0.0028, -1.4, 1.3)
+		else:
+			pitch = clampf(pitch - event.relative.y * 0.0028, -1.25, 0.5)
+
+
+func has_status(k: String) -> bool:
+	return status.has(k)
+
+
+func bind_count() -> int:
+	var n := 0
+	for v in limb_t:
+		if v > 0.0:
+			n += 1
+	return n
+
+
+func legs_bound() -> bool:
+	return limb_t[2] > 0.0 and limb_t[3] > 0.0
+
+
+func arms_bound() -> bool:
+	return limb_t[0] > 0.0 and limb_t[1] > 0.0
+
+
+func gimmick() -> String:
+	return String(game.get("gimmick")) if game != null and game.get("gimmick") != null else ""
+
+
+func speed_mult() -> float:
+	var m := 1.0 - 0.12 * bind_count()
+	if legs_bound():
+		m *= 0.6   # 足の泡玉を引きずって歩く
+	if has_status("heavy"):
+		m *= 0.5
+	if has_status("shrink"):
+		m *= 0.75
+	if land_stick > 0.0:
+		m *= 0.3
+	return maxf(m, 0.15)
+
+
+# 一人称 / 三人称 の切り替え
+func toggle_view() -> void:
+	first_person = not first_person
+	pitch = clampf(pitch, -1.25, 0.5)
+	if first_person:
+		pitch = 0.0
+	game.message("一人称視点に切り替えた (V で戻す)" if first_person else "三人称視点に切り替えた (V で一人称)", 2.0)
+
+
+# 跳ねるシャボン玉に乗った
+func bounce_up(v: float) -> void:
+	pad_v = maxf(pad_v, v)
+
+
+# 粘着泡の残りを踏んだ
+func touch_sticky_residue() -> void:
+	if frozen or captured or invuln > 0.0 or sticky_cd > 0.0:
+		return
+	sticky_cd = 0.5
+	if has_status("sticky"):
+		status["sticky"] = maxf(float(status["sticky"]), 4.0)
+		return
+	apply_status("sticky", 5.0)
+	game.message("床に残った泡の膜を踏んでしまった… ねばねばが足にからみつく!【粘着】")
+
+
+# 催眠泡のガスを吸い込んだ
+func inhale_hypno_gas() -> void:
+	if frozen or captured or invuln > 0.0 or gas_immune > 0.0 or has_status("sleep"):
+		return
+	gas_immune = 5.5
+	status["sleep"] = STATUS_DUR["sleep"]
+	dash_t = 0.0
+	game.sfx.play("debuff", -2.0)
+	game.message(STATUS_MSG["sleep"])
+
+
+func drain_mult() -> float:
+	return ALLURE_DRAIN if has_status("allure") else 1.0
+
+
+func is_carried() -> bool:
+	return captured and not carry_path.is_empty()
+
+
+func push(v: Vector3) -> void:
+	ext_vel += v
+
+
+# 泡の盾: シャボン玉を1回だけはじく
+func _use_shield() -> bool:
+	if shield <= 0:
+		return false
+	shield -= 1
+	invuln = maxf(invuln, 0.8)
+	FX.pop(game.level, global_position + Vector3(0, 0.95, 0), Color(1.0, 0.85, 0.4), 1.2)
+	game.sfx.play("clink")
+	game.message(tr("泡の盾がシャボン玉をはじき返した!") + ("" if shield > 0 else "  " + tr("(盾が消えた)")))
+	return true
+
+
+# ---- 毎フレーム ----
+
+func _physics_process(delta: float) -> void:
+	if frozen:
+		return
+	_tick(delta)
+	if captured:
+		_captured_move(delta)
+	else:
+		_free_move(delta)
+		# 穴に落ちた → 泡だまりに取り込まれて手前に戻される
+		if global_position.y < -1.4 and not captured:
+			game.level.on_player_fall(self)
+	ext_vel = Vector3.ZERO
+	if hp <= 0.0:
+		hp = 0.0
+		game.on_player_defeated()
+
+
+func _process(delta: float) -> void:
+	_animate(delta)
+	_pose_skin()
+	update_camera(delta)
+
+
+# タイトル画面など、止まっている間に見た目だけ更新する
+func refresh_pose(delta: float) -> void:
+	_animate(delta)
+	_pose_skin()
+
+
+# ---- 好きなキャラクターのモデル ----
+
+# path = "" で標準の体に戻す。失敗したらエラーの文を返す
+func apply_skin(path: String) -> String:
+	if skin_root != null:
+		skin_root.queue_free()
+	skin_root = null
+	skin_sk = null
+	skin_rig.clear()
+	skin_path = ""
+	for m in body_meshes:
+		(m as Node3D).visible = true
+	if path == "":
+		return ""
+	var res: Dictionary = SkinLoader.load_skin(path)
+	if res.get("error", "") != "":
+		return res["error"]
+	skin_root = res["root"]
+	skin_root.name = "Skin"
+	model.add_child(skin_root)
+	skin_path = path
+	for m in body_meshes:
+		(m as Node3D).visible = false
+	for mi in skin_root.find_children("*", "GeometryInstance3D", true, false):
+		(mi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	skin_sk = res.get("skeleton")
+	if skin_sk == null:
+		return ""
+	var bones: Dictionary = res.get("bones", {})
+	var also: Dictionary = bones.get("_also", {})
+	var f: Basis = SkinLoader.xf_to(model, skin_sk).basis.orthonormalized()
+	var pivots := {"arm_r": arm_r, "arm_l": arm_l, "leg_r": leg_r, "leg_l": leg_l}
+	for jn in joints:
+		pivots[jn] = joints[jn]
+	var todo: Array = []   # [limb, bone]
+	for limb in pivots:
+		if not bones.has(limb):
+			continue
+		todo.append([limb, int(bones[limb])])
+		# MMD の「足」と「足D」のように、同じ動きをさせたいボーンが2本あるとき
+		for extra in also.get(limb, []):
+			todo.append([limb, int(extra)])
+	for td in todo:
+		var limb: String = td[0]
+		var i: int = td[1]
+		var p := skin_sk.get_bone_parent(i)
+		var qpg := Quaternion()
+		if p >= 0:
+			qpg = skin_sk.get_bone_global_rest(p).basis.orthonormalized().get_rotation_quaternion()
+		var qrest := skin_sk.get_bone_rest(i).basis.orthonormalized().get_rotation_quaternion()
+		# 腕が横に開いた姿勢 (Aポーズ / Tポーズ) のモデルは、その分を戻して「気をつけ」を基準にする
+		var phi := 0.0
+		var g0: Vector3 = skin_sk.get_bone_global_rest(i).origin
+		for c in skin_sk.get_bone_children(i):
+			var d: Vector3 = skin_sk.get_bone_global_rest(c).origin - g0
+			if d.length() > 0.0001:
+				var dm: Vector3 = f * d
+				phi = atan2(dm.x, -dm.y)
+				break
+		if absf(phi) > 1.75 or not (limb in ["arm_r", "arm_l", "leg_r", "leg_l"]):
+			phi = 0.0
+		skin_rig.append({"bone": i, "pivot": pivots[limb], "qpg": qpg, "qrest": qrest, "phi": phi, "f": f})
+	_pose_skin()
+	return ""
+
+
+func _pose_skin() -> void:
+	if skin_sk == null or skin_rig.is_empty():
+		return
+	for r in skin_rig:
+		var e: Vector3 = (r["pivot"] as Node3D).rotation
+		var f: Basis = r["f"]
+		var rb: Basis = Basis.from_euler(e) * Basis(Vector3(0, 0, 1), -float(r["phi"]))
+		var rsk: Basis = f.inverse() * rb * f
+		var qpg: Quaternion = r["qpg"]
+		var q: Quaternion = qpg.inverse() * rsk.get_rotation_quaternion() * qpg * (r["qrest"] as Quaternion)
+		skin_sk.set_bone_pose_rotation(int(r["bone"]), q)
+
+
+func _tick(delta: float) -> void:
+	invuln = maxf(0.0, invuln - delta)
+	needle_cd = maxf(0.0, needle_cd - delta)
+	if needles < NEEDLE_MAX:
+		needle_regen += delta
+		if needle_regen >= NEEDLE_REGEN * (2.0 if gimmick() == "damp" else 1.0):
+			needle_regen = 0.0
+			needles += 1
+	else:
+		needle_regen = 0.0
+	dash_cd = maxf(0.0, dash_cd - delta)
+	squeak_cd = maxf(0.0, squeak_cd - delta)
+	throw_t = maxf(0.0, throw_t - delta)
+	spread_t = maxf(0.0, spread_t - delta)
+	ramp_msg_cd = maxf(0.0, ramp_msg_cd - delta)
+	for k in status.keys():
+		status[k] -= delta
+		if status[k] <= 0.0:
+			status.erase(k)
+	for i in 4:
+		limb_t[i] = maxf(0.0, limb_t[i] - delta)
+	pull_immune = maxf(0.0, pull_immune - delta)
+	gas_immune = maxf(0.0, gas_immune - delta)
+	sticky_cd = maxf(0.0, sticky_cd - delta)
+	land_stick = maxf(0.0, land_stick - delta)
+	land_msg_cd = maxf(0.0, land_msg_cd - delta)
+	var target_scale := 0.5 if has_status("shrink") else 1.0
+	size_scale = move_toward(size_scale, target_scale, delta * 2.0)
+	lantern.light_energy = move_toward(lantern.light_energy, 0.0 if has_status("dark") else 0.9, delta * 3.0)
+
+
+func _free_move(delta: float) -> void:
+	var ix := Input.get_axis("move_l", "move_r")
+	var iz := Input.get_axis("move_f", "move_b")
+	if has_status("confuse"):
+		ix = -ix
+		iz = -iz
+	var sleeping := has_status("sleep")
+	if sleeping:
+		ix = 0.0
+		iz = 0.0
+	var b := Basis(Vector3.UP, yaw)
+	var dir := b.x * ix + b.z * iz
+	dir.y = 0.0
+	if dir.length() > 1.0:
+		dir = dir.normalized()
+
+	var on_floor := is_on_floor()
+	var floor_t: String = game.level.floor_type_at(global_position) if on_floor else "."
+	if on_floor and floor_t == "." and gimmick() == "slick":
+		floor_t = "~"
+	var floating := has_status("float")
+	var sticky := has_status("sticky")
+	var speed := SPEED * speed_mult()
+	var accel := 60.0
+	if not on_floor:
+		accel = 5.0 if floating else 20.0
+	elif floor_t == "~":
+		accel = 4.5
+		speed *= 1.15
+	elif floor_t == "f":
+		speed *= 0.45
+	var hv := Vector3(velocity.x, 0, velocity.z)
+	if knock_t > 0.0:
+		knock_t -= delta
+		hv = hv.move_toward(dir * speed, 4.0 * delta)
+	elif dash_t > 0.0:
+		dash_t -= delta
+		hv = dash_dir * (10.0 if sticky else 17.0)
+	else:
+		hv = hv.move_toward(dir * speed, accel * delta)
+	velocity.x = hv.x + ext_vel.x
+	velocity.z = hv.z + ext_vel.z
+
+	if on_floor:
+		# 粘着: 着地すると足がねばっと床にくっつく
+		if sticky and air_t > 0.25:
+			land_stick = 0.45
+			hv = Vector3.ZERO
+			velocity.x = ext_vel.x
+			velocity.z = ext_vel.z
+			if land_msg_cd <= 0.0:
+				land_msg_cd = 4.0
+				game.message("着地した足が泡の膜でねばっと床にくっつく…!", 1.6)
+		air_t = 0.0
+		if knock_t <= 0.0:
+			var lc: Vector2i = game.level.cell_of(global_position)
+			if game.level.is_ground_cell(lc):
+				last_safe = global_position
+		if pad_v > 0.0:
+			velocity.y = pad_v
+			dash_t = 0.0
+		elif floating:
+			velocity.y = 2.8
+		elif Input.is_action_just_pressed("jump") and not sleeping:
+			if legs_bound():
+				game.message("両足が大きな泡玉に包まれている… ジャンプできない!")
+			else:
+				var jv := JUMP_V * (0.8 if has_status("heavy") else 1.0)
+				if sticky:
+					jv *= 0.72
+				velocity.y = jv
+				game.sfx.play("jump", -6.0)
+		elif has_status("hiccup"):
+			hic_t -= delta
+			if hic_t <= 0.0:
+				hic_t = randf_range(0.8, 1.6)
+				velocity.y = 6.2
+				dash_t = 0.0
+				game.sfx.play("hic", -2.0)
+				FX.pop(game.level, global_position + Vector3(0, 1.6 * size_scale, 0) - Basis(Vector3.UP, face_yaw).z * 0.3, FX.kind_color("hiccup"), 0.15)
+	else:
+		air_t += delta
+		velocity.y -= (4.0 if floating else GRAVITY) * delta
+	pad_v = 0.0
+
+	if Input.is_action_just_pressed("dash") and dash_cd <= 0.0 and dir.length() > 0.1 and knock_t <= 0.0 and not sleeping:
+		if legs_bound():
+			game.message("両足の泡玉を引きずっていて、ダッシュできない!")
+		elif game.level.is_ramp(global_position):
+			if ramp_msg_cd <= 0.0:
+				ramp_msg_cd = 2.0
+				game.message("坂の上では踏ん張りがきかず、ダッシュできない!")
+		elif not floating:
+			dash_t = 0.12 if sticky else 0.16
+			dash_cd = 0.85
+			dash_dir = dir.normalized()
+			game.sfx.play("dash", -8.0)
+
+	move_and_slide()
+
+	# 泡沼: 立っていると拘束の泡が増える
+	if on_floor and floor_t == "f":
+		foam_t += delta
+		if foam_t > 1.2:
+			foam_t = 0.0
+			add_bind(1, "泡沼の泡が手足にまとわりつく…")
+	else:
+		foam_t = maxf(0.0, foam_t - delta)
+
+	if Input.is_action_pressed("attack") and needle_cd <= 0.0 and not sleeping:
+		if has_status("shrink"):
+			if Input.is_action_just_pressed("attack"):
+				game.message("体が小さすぎて針を投げられない!")
+		elif arms_bound():
+			if Input.is_action_just_pressed("attack"):
+				game.message("両手が泡のグローブに包まれていて、針をつかめない!")
+		elif needles > 0:
+			_throw_needle()
+
+	if first_person:
+		face_yaw = yaw
+	elif dir.length() > 0.1 and throw_t <= 0.0:
+		face_yaw = lerp_angle(face_yaw, atan2(-dir.x, -dir.z), minf(1.0, 12.0 * delta))
+
+
+func _captured_move(delta: float) -> void:
+	cap_time += delta
+	# 運ばれている間はもがいても割れない
+	if not carry_path.is_empty():
+		hp -= DRAIN * 0.5 * delta * drain_mult()
+		var tgt: Vector3 = carry_path[0]
+		var to := tgt - global_position
+		var step := carry_speed * delta
+		if to.length() <= step:
+			global_position = tgt
+			carry_path.pop_front()
+			if carry_path.is_empty():
+				_carry_done()
+		else:
+			global_position += to.normalized() * step
+		velocity = Vector3.ZERO
+		cap_pulse = move_toward(cap_pulse, 0.0, delta * 4.0)
+		cap_mat.set_shader_parameter("pulse", cap_pulse)
+		return
+
+	hp -= DRAIN * delta * drain_mult()
+	var pressed := 0
+	for a in STRUGGLE_ACTIONS:
+		if Input.is_action_just_pressed(a):
+			pressed += 1
+	if pressed > 0:
+		struggle(float(mini(pressed, 2)))
+	cap_progress = maxf(0.0, cap_progress - 1.5 * delta * (HYPNO_DECAY if has_status("hypno") else 1.0))
+	cap_pulse = move_toward(cap_pulse, 0.0, delta * 4.0)
+	cap_mat.set_shader_parameter("pulse", cap_pulse)
+
+	if Input.is_action_just_pressed("charm"):
+		if charms > 0:
+			charms -= 1
+			game.message("泡除けの護符が輝き、シャボン玉がはじけ飛んだ!")
+			escape()
+			return
+		else:
+			game.message("護符を持っていない!")
+	if cap_progress >= cap_strength:
+		game.message("パチンッ! シャボン玉を割って脱出した!")
+		escape()
+		return
+	if return_t > 0.0:
+		return_t -= delta
+		if return_t <= 0.0:
+			return_t = 0.0
+			game.return_to_checkpoint()
+			return
+
+	# ふわふわ漂う (穴の上には流されない。穴の上なら安全な床へ戻る)
+	cap_drift_t -= delta
+	var lv = game.level
+	var here_ok: bool = lv.is_ground_cell(lv.cell_of(global_position))
+	var b = game.boss
+	if return_t > 0.0 and lv.def.get("return_to_boss", false) and b != null and is_instance_valid(b) and not b.dead:
+		# 魔女の帰還の泡: 魔女の方へ吸い寄せられていく
+		var tb: Vector3 = b.global_position - global_position
+		tb.y = 0.0
+		cap_drift = tb.normalized() * 3.2 if tb.length() > 2.6 else Vector3.ZERO
+		cap_drift_t = 1.0
+		if not lv.is_ground_cell(lv.cell_of(global_position + cap_drift.normalized() * 1.4)):
+			cap_drift = Vector3.ZERO
+	elif not here_ok:
+		var to_safe := last_safe - global_position
+		to_safe.y = 0.0
+		cap_drift = to_safe.normalized() * 1.6 if to_safe.length() > 0.3 else Vector3.ZERO
+	elif cap_drift_t <= 0.0:
+		cap_drift_t = randf_range(2.0, 4.0)
+		var a := randf() * TAU
+		cap_drift = Vector3(cos(a), 0, sin(a)) * 0.9
+	if here_ok and not lv.is_ground_cell(lv.cell_of(global_position + cap_drift.normalized() * 1.4)):
+		cap_drift = Vector3.ZERO
+	var base_h := maxf(lv.floor_h(global_position), 0.0) if here_ok else maxf(last_safe.y, 0.0)
+	var target_y := base_h + 0.9 + sin(cap_time * 1.6) * 0.15
+	var acc := 6.0 if return_t > 0.0 else 2.0
+	velocity.x = move_toward(velocity.x, cap_drift.x, delta * acc)
+	velocity.z = move_toward(velocity.z, cap_drift.z, delta * acc)
+	velocity.y = (target_y - global_position.y) * 3.0
+	move_and_slide()
+
+
+func _carry_done() -> void:
+	carry_roll = false
+	cap_strength = carry_after
+	cap_base = carry_after
+	cap_progress = 0.0
+	cap_drift = Vector3.ZERO
+	cap_drift_t = 1.5
+	last_safe = Vector3(global_position.x, game.level.floor_h(global_position), global_position.z)
+	game.sfx.play("blub", -2.0)
+	game.message("シャボン玉が止まった! 連打で割って脱出しよう!")
+
+
+func struggle(amount: float) -> void:
+	if not captured or not carry_path.is_empty():
+		return
+	cap_progress += amount
+	cap_pulse = 1.0
+	if squeak_cd <= 0.0:
+		squeak_cd = 0.07
+		game.sfx.play("squeak", -5.0, 0.9 + 0.5 * cap_progress / maxf(cap_strength, 1.0))
+
+
+func _throw_needle() -> void:
+	needle_cd = 0.3
+	needles = maxi(0, needles - 1)
+	needle_regen = 0.0
+	throw_t = 0.2
+	if needles == 0:
+		game.sfx.play("click", -6.0)
+	var muzzle := global_position + Vector3(0, 1.15 * size_scale, 0)
+	var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
+	var best_dir := fwd
+	var best_score := 999.0
+	for t in get_tree().get_nodes_in_group("target"):
+		var ap: Vector3 = t.aim_point()
+		var to := ap - muzzle
+		var flat := Vector3(to.x, 0, to.z)
+		var d := flat.length()
+		if d < 0.3 or d > 17.0:
+			continue
+		var ang := fwd.angle_to(flat / d)
+		if ang > 0.26 + 0.6 / d:
+			continue
+		if not game.level.los(muzzle, ap):
+			continue
+		var score := ang * 10.0 + d * 0.06
+		if score < best_score:
+			best_score = score
+			best_dir = to.normalized()
+	var dirs: Array = [best_dir]
+	if spread_t > 0.0:
+		# 散弾針: 3方向に投げる
+		dirs.append(best_dir.rotated(Vector3.UP, 0.2))
+		dirs.append(best_dir.rotated(Vector3.UP, -0.2))
+	for d in dirs:
+		var n: Node3D = NeedleScript.new()
+		n.game = game
+		n.dir = d
+		n.position = muzzle + (d as Vector3) * 0.5
+		game.level.add_child(n)
+	face_yaw = atan2(-best_dir.x, -best_dir.z)
+	game.sfx.play("needle", -7.0)
+
+
+# ---- シャボン玉からの効果 ----
+
+func hit_by_bubble(kind: String, power: float, dir: Vector3 = Vector3.ZERO) -> bool:
+	if frozen:
+		return false
+	if captured:
+		reinforce(power * 0.2)
+		return true
+	if invuln > 0.0:
+		return false
+	if _use_shield():
+		return true
+	match kind:
+		"capture":
+			capture(power)
+		"bind":
+			add_bind(1)
+		"return":
+			if game.level.def.get("return_to_boss", false):
+				capture(power, "オレンジの泡に包まれた! 魔女の方へ吸い寄せられていく…!", {"tint": FX.kind_color("return"), "return_t": 5.0})
+			else:
+				capture(power, "オレンジの泡に包まれた! 早く割らないと灯火まで運び戻される!", {"tint": FX.kind_color("return"), "return_t": 6.0})
+		"bounce":
+			var d := Vector3(dir.x, 0, dir.z)
+			if d.length() < 0.1:
+				d = Basis(Vector3.UP, face_yaw).z
+			knock(d.normalized() * 11.0 + Vector3(0, 4.0, 0), 0.5)
+			game.sfx.play("boing")
+			game.message("ぼよよんっ! 弾むシャボン玉に弾き飛ばされた!")
+		"rainbow":
+			var pool: Array = FX.EFFECT_KINDS
+			var k: String = pool[randi() % pool.size()]
+			game.message("虹色のシャボン玉… 何が起こるかはお楽しみ!", 1.5)
+			return hit_by_bubble(k, power, dir)
+		_:
+			apply_status(kind)
+	return true
+
+
+# opts: tint(色) / carry(運ばれる道筋) / speed / after(止まった後の膜の厚さ) / return_t(帰還までの秒数) / force(無敵を無視)
+func capture(power: float, msg: String = "", opts: Dictionary = {}) -> void:
+	if frozen:
+		return
+	if captured:
+		reinforce(power * 0.2)
+		return
+	if invuln > 0.0 and not opts.get("force", false):
+		return
+	if not opts.get("force", false) and _use_shield():
+		return
+	captured = true
+	if has_status("shrink"):
+		power *= 1.3
+	cap_base = power
+	cap_strength = power
+	cap_progress = 0.0
+	cap_time = 0.0
+	cap_drift_t = 0.0
+	cap_pulse = 0.0
+	limb_t.fill(0.0)
+	land_stick = 0.0
+	dash_t = 0.0
+	knock_t = 0.0
+	velocity *= 0.2
+	carry_path = opts.get("carry", []).duplicate()
+	carry_speed = opts.get("speed", 6.0)
+	carry_after = opts.get("after", 10.0)
+	carry_roll = opts.get("roll", false)
+	return_t = opts.get("return_t", 0.0)
+	return_max = return_t
+	var tint: Color = opts.get("tint", CAP_TINT)
+	if tint == CAP_TINT and has_status("allure"):
+		tint = FX.kind_color("allure")
+	cap_mat.set_shader_parameter("tint", tint)
+	cap_mat.set_shader_parameter("tint_amount", 0.12 if tint == CAP_TINT else 0.45)
+	cap_bubble.visible = true
+	cap_bubble.scale = Vector3.ONE * 0.3
+	var tw := create_tween()
+	tw.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(cap_bubble, "scale", Vector3.ONE * 1.3, 0.35)
+	game.stat_captures += 1
+	game.sfx.play("capture")
+	if msg == "":
+		msg = "ぷるんっ… シャボン玉に閉じ込められた!"
+	if has_status("allure") or has_status("hypno"):
+		msg = tr(msg)
+	if has_status("allure"):
+		msg += "  " + tr("(泡魅了で気力の減りが速い!)")
+	if has_status("hypno"):
+		msg += "  " + tr("(催眠でもがく力が抜けていく…)")
+	game.message(msg)
+
+
+# ころころ… シャボン玉ごと転がされて path の終わりまで運ばれる (ほかの泡に閉じ込められていても、包み直して運ぶ)
+func roll_away(path: Array, msg: String, speed: float = 7.5, after: float = 7.0) -> void:
+	if frozen:
+		return
+	if captured:
+		captured = false
+		carry_path.clear()
+		return_t = 0.0
+	capture(14.0, msg, {"carry": path, "speed": speed, "after": after, "roll": true, "force": true})
+
+
+func reinforce(amount: float) -> void:
+	if not captured:
+		return
+	var cap := cap_base * 1.7
+	if cap_strength >= cap:
+		return
+	cap_strength = minf(cap, cap_strength + amount)
+	cap_pulse = 1.0
+	game.sfx.play("blub", -4.0)
+	game.message("泡が重なって、シャボン玉の膜が厚くなった…!")
+
+
+func escape() -> void:
+	if not captured:
+		return
+	captured = false
+	carry_path.clear()
+	return_t = 0.0
+	cap_bubble.visible = false
+	cap_progress = 0.0
+	invuln = 2.0
+	pull_immune = PULL_IMMUNE
+	velocity = Vector3(0, 3.0, 0)
+	FX.pop(game.level, global_position + Vector3(0, 0.95, 0), CAP_TINT, 1.3)
+	game.sfx.play("bigpop")
+	game.stat_escapes += 1
+
+
+func knock(v: Vector3, t: float = 0.45) -> void:
+	if frozen or captured:
+		return
+	velocity = v
+	knock_t = t
+	dash_t = 0.0
+
+
+# 泡の手錠・足かせ: まだ自由な手足のどれかがランダムに泡で包まれる
+func add_bind(n: int = 1, msg: String = "") -> void:
+	if frozen or captured or invuln > 0.0:
+		return
+	var got: Array = []
+	var legs_before := legs_bound()
+	var arms_before := arms_bound()
+	for i in n:
+		var free: Array = []
+		for li in 4:
+			if limb_t[li] <= 0.0:
+				free.append(li)
+		if free.is_empty():
+			break
+		var li: int = free[randi() % free.size()]
+		limb_t[li] = BIND_DUR
+		got.append(LIMB_NAMES[li])
+	game.sfx.play("blub", -2.0)
+	if bind_count() >= MAX_BINDS:
+		limb_t.fill(0.0)
+		capture(18.0, "両手両足の泡がふくらんで… 全身を包み込んでしまった!")
+		return
+	var text: String = tr(msg if msg != "" else "泡が手足にくっついた!")
+	if not got.is_empty():
+		var hands := got.filter(func(s: String) -> bool: return s == LIMB_NAMES[0] or s == LIMB_NAMES[1]).size()
+		var what := "手錠" if hands == got.size() else ("足かせ" if hands == 0 else "手錠と足かせ")
+		text += tr("【%sに泡の%s】") % [Lang.join(got), tr(what)]
+	if legs_bound() and not legs_before:
+		text = "両足が大きな泡玉に包まれた! 引きずって歩くことしかできない (ジャンプ・ダッシュ不可)"
+	elif arms_bound() and not arms_before:
+		text = "両手が泡のグローブに包まれた! 針が投げられない!"
+	game.message(text)
+
+
+func apply_status(kind: String, dur: float = -1.0) -> void:
+	if frozen or captured or invuln > 0.0:
+		return
+	var d: float = dur if dur > 0.0 else float(STATUS_DUR.get(kind, 6.0))
+	status[kind] = maxf(float(status.get(kind, 0.0)), d)
+	if kind == "hiccup":
+		hic_t = 0.6
+	game.sfx.play("debuff", -2.0)
+	game.message(STATUS_MSG.get(kind, "泡の呪いを受けた!"))
+
+
+func heal(v: float) -> void:
+	hp = minf(max_hp, hp + v)
+
+
+func clear_effects() -> void:
+	captured = false
+	cap_bubble.visible = false
+	cap_progress = 0.0
+	carry_path.clear()
+	return_t = 0.0
+	limb_t.fill(0.0)
+	status.clear()
+	dash_t = 0.0
+	knock_t = 0.0
+	foam_t = 0.0
+	land_stick = 0.0
+	pad_v = 0.0
+	gas_immune = 0.0
+	pull_immune = 0.0
+	velocity = Vector3.ZERO
+	size_scale = 1.0
+
+
+func place(pos: Vector3, new_yaw: float) -> void:
+	clear_effects()
+	global_position = pos + Vector3(0, 0.05, 0)
+	last_safe = pos
+	yaw = new_yaw
+	face_yaw = new_yaw
+	pitch = -0.3
+	invuln = 1.5
+	needle_cd = 0.5
+	needles = NEEDLE_MAX
+	cam_pivot.global_position = global_position + Vector3(0, 1.5, 0)
+	update_camera(1.0)
+
+
+# ---- 見た目 ----
+
+func _animate(delta: float) -> void:
+	var legs := legs_bound() and not captured
+	var arms := arms_bound() and not captured
+	for i in bind_bubbles.size():
+		var bb: MeshInstance3D = bind_bubbles[i]
+		bb.visible = limb_t[i] > 0.0 and not captured and not (i >= 2 and legs)
+		# 両手とも捕まると、手首の泡がふくらんで泡のグローブになる
+		bb.scale = Vector3.ONE * (0.34 if (i < 2 and arms) else 0.24)
+	leg_ball.visible = legs
+	if legs:
+		leg_ball.scale = Vector3.ONE * 0.46 * (1.0 + sin(Time.get_ticks_msec() * 0.006) * 0.03)
+	var sticky := has_status("sticky") and not captured
+	var tt := Time.get_ticks_msec() * 0.001
+	for i in sticky_bits.size():
+		var sb: MeshInstance3D = sticky_bits[i]
+		sb.visible = sticky
+		if sticky:
+			# ねっとり ぷるぷる揺れる
+			var base_r: float = sb.get_meta("r", -1.0)
+			if base_r < 0.0:
+				base_r = sb.scale.x
+				sb.set_meta("r", base_r)
+			var w := 1.0 + sin(tt * 3.1 + i * 1.7) * 0.08
+			sb.scale = Vector3(w, 2.0 - w, w) * base_r
+	head_bubble.visible = has_status("blind")
+	allure_ring.visible = has_status("allure")
+	if allure_ring.visible:
+		allure_ring.rotation.y += delta * 3.0
+	hypno_ring.visible = has_status("hypno")
+	if hypno_ring.visible:
+		hypno_ring.rotation.y -= delta * 1.4
+		hypno_ring.position.y = 1.62 + sin(Time.get_ticks_msec() * 0.003) * 0.05
+	var sleeping := has_status("sleep") and not captured
+	for i in sleep_bubbles.size():
+		var zb: MeshInstance3D = sleep_bubbles[i]
+		zb.visible = sleeping
+		if sleeping:
+			var u := fposmod(Time.get_ticks_msec() * 0.0006 + i / 3.0, 1.0)
+			zb.position = Vector3(0.15 + u * 0.25, 1.75 + u * 0.7, 0.05)
+			zb.scale = Vector3.ONE * (0.05 + 0.03 * i) * (0.4 + u)
+	shield_bubble.visible = shield > 0 and not captured
+	tilt.scale = Vector3.ONE * size_scale
+	tilt.position.y = 0.95 * size_scale
+	cap_bubble.position.y = 0.95 * size_scale
+	model.visible = captured or invuln <= 0.0 or int(invuln * 14.0) % 2 == 0
+
+	if captured:
+		var s := cap_pulse
+		if carry_roll and not carry_path.is_empty():
+			# シャボン玉ごと転がされる
+			var mv: Vector3 = carry_path[0] - global_position
+			mv.y = 0.0
+			var ax := Vector3.UP.cross(mv.normalized()) if mv.length() > 0.05 else Vector3.RIGHT
+			tilt.rotate(ax.normalized(), delta * carry_speed / 1.2)
+			cap_bubble.rotate(ax.normalized(), delta * carry_speed / 1.3)
+		else:
+			# シャボン玉の中でゆっくり回りながらもがく
+			var bw := STRUGGLE_BODY
+			tilt.rotation = Vector3(sin(cap_time * 0.9) * bw.x, tilt.rotation.y + delta * bw.y, cos(cap_time * 0.7) * bw.z)
+		var parts := {"arm_r": arm_r, "arm_l": arm_l, "leg_r": leg_r, "leg_l": leg_l}
+		for k in STRUGGLE:
+			var node: Node3D = parts[k] if parts.has(k) else joints.get(k)
+			if node != null:
+				node.rotation = _struggle_rot(STRUGGLE[k], s)
+		return
+	for jn in joints:
+		var jv: Node3D = joints[jn]
+		jv.rotation = jv.rotation.lerp(Vector3.ZERO, minf(1.0, delta * 10.0))
+
+	tilt.rotation = Vector3(0, face_yaw, 0)
+	var hv := Vector2(velocity.x, velocity.z).length()
+	var ar := Vector3.ZERO
+	var al := Vector3.ZERO
+	var lr := Vector3.ZERO
+	var ll := Vector3.ZERO
+	if sleeping:
+		# 昏睡: こっくりこっくり、うなだれて立ち尽くす
+		tilt.rotation.x = -0.25 + sin(Time.get_ticks_msec() * 0.004) * 0.08
+		ar = Vector3(0, 0, 0.15)
+		al = Vector3(0, 0, -0.15)
+	elif legs and is_on_floor():
+		# 両足の泡玉を引きずる: 足はそろえたまま、体を左右に揺らしてずるずる進む
+		walk_phase += delta * hv * 1.6
+		var sway := sin(walk_phase) * minf(hv / SPEED, 1.0)
+		tilt.rotation.z = sway * 0.12
+		tilt.rotation.x = -0.12 * minf(hv / 2.0, 1.0)
+		lr = Vector3(0.05, 0, 0.06)
+		ll = Vector3(0.05, 0, -0.06)
+		ar = Vector3(-0.3 + sway * 0.4, 0, 0.6)
+		al = Vector3(-0.3 - sway * 0.4, 0, -0.6)
+	elif not is_on_floor() and air_t > 0.08:
+		ar = Vector3(0.3, 0, 0.9)
+		al = Vector3(0.3, 0, -0.9)
+		lr.x = 0.4
+		ll.x = -0.3
+	elif hv > 0.5:
+		walk_phase += delta * hv * 1.9
+		var sw := sin(walk_phase) * minf(hv / SPEED, 1.2) * 0.8
+		lr.x = sw
+		ll.x = -sw
+		ar.x = -sw * 0.8
+		al.x = sw * 0.8
+	else:
+		var br := sin(Time.get_ticks_msec() * 0.002) * 0.04
+		ar.z = 0.08 + br
+		al.z = -0.08 - br
+	if throw_t > 0.0:
+		ar = Vector3(2.4 * (throw_t / 0.2) + 0.4, 0, 0.1)
+	var k := minf(1.0, delta * 18.0)
+	arm_r.rotation = arm_r.rotation.lerp(ar, k)
+	arm_l.rotation = arm_l.rotation.lerp(al, k)
+	leg_r.rotation = leg_r.rotation.lerp(lr, k)
+	leg_l.rotation = leg_l.rotation.lerp(ll, k)
+
+
+# STRUGGLE の表から、その瞬間の関節の角度を求める (s = 連打の勢い 0〜1)
+func _struggle_rot(e: Dictionary, s: float) -> Vector3:
+	var r: Vector3 = e.get("base", Vector3.ZERO)
+	r += (e.get("push", Vector3.ZERO) as Vector3) * s
+	var ph: float = e.get("phase", 0.0)
+	r += (e.get("wave", Vector3.ZERO) as Vector3) * sin(cap_time * float(e.get("freq", 12.0)) + ph) * s
+	r += (e.get("idle", Vector3.ZERO) as Vector3) * sin(cap_time * float(e.get("idle_freq", 1.0)) + ph)
+	return r
+
+
+func update_camera(delta: float) -> void:
+	if first_person:
+		# 一人称: 目の高さにカメラ。自分の体は隠す
+		var eye := global_position + Vector3(0, 1.57 * size_scale, 0)
+		if captured:
+			eye += Vector3(0, sin(cap_time * 1.6) * 0.04, 0)
+		cam_pivot.global_position = cam_pivot.global_position.lerp(eye, 1.0 - exp(-delta * 30.0))
+		cam_pivot.rotation = Vector3(0, yaw, 0)
+		cam_arm.rotation = Vector3(pitch, 0, 0)
+		cam_arm.spring_length = 0.0
+		tilt.visible = false
+		return
+	var target := global_position + Vector3(0, 1.5 * maxf(size_scale, 0.7), 0)
+	cam_pivot.global_position = cam_pivot.global_position.lerp(target, 1.0 - exp(-delta * 16.0))
+	cam_pivot.rotation = Vector3(0, yaw, 0)
+	cam_arm.rotation = Vector3(pitch, 0, 0)
+	var want := cam_dist + (1.3 if captured and cam_dist < 7.0 else 0.0)
+	cam_arm.spring_length = lerpf(cam_arm.spring_length, want, minf(1.0, delta * 6.0))
+	# 壁際でカメラが体にめり込むときは体を隠す
+	var cd := camera.global_position.distance_to(cam_pivot.global_position)
+	tilt.visible = cd > 0.95 or captured

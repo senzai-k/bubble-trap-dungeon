@@ -1,0 +1,368 @@
+==============================================
+  Bubble Trap Dungeon
+  ~ 泡沫の迷宮 (Utakata no Meikyu) ~
+==============================================
+
+A 3D action game where you make your way through a dungeon full of bubble traps.
+Get trapped inside bubbles, have your hands and feet stuck in foam, get rolled down slopes...
+and reach the Bubble Witch waiting in the deepest chamber to defeat her.
+
+The layout of the dungeon changes every time you play.
+
+
+■ Language
+  The game starts in Japanese. Press L on the title screen (or the pause screen)
+  to switch to English. Press L again to switch back to Japanese.
+  Your choice is remembered the next time you start the game.
+
+
+■ Getting started
+  1. Right-click the ZIP file -> "Extract All" to extract it to a folder.
+     (Running it from inside the ZIP may not work properly)
+  2. Double-click "BubbleTrapDungeon.exe" inside the folder.
+  3. On the title screen, press Enter or click to start.
+
+  * If you see "Windows protected your PC", click "More info" -> "Run anyway"
+    (it appears because this is a game made by an individual).
+
+  On the title screen
+    Enter / Click      Start the game
+    L                  Switch language (Japanese / English)
+    G                  Go to the Gallery (an exhibit room where you can take your time viewing and trying out the bubbles and traps)
+    K                  Change your character's look (see "Playing as your favorite character")
+
+
+■ System requirements
+  Windows 10 / 11 (64-bit). Requires graphics that can run 3D (Vulkan support; most PCs from the last several years are fine).
+  If the game doesn't start or the screen is black, try updating your graphics driver.
+  No installation needed. To uninstall, just delete the folder.
+
+
+■ Controls
+  W A S D         Move
+  Mouse           Look around
+  Left click      Throw a needle (pops bubbles and attacks enemies; aim snaps slightly toward nearby targets)
+  SPACE           Jump
+  SHIFT           Dash (a short burst)
+  E               Open treasure chests / press a Gallery button again
+  Q               Use a Bubbleward Charm (instantly escape when trapped)
+  V               Switch between first-person and third-person view
+  Mouse wheel     Zoom the camera in / out (third-person view)
+  ESC             Pause (while paused: R = restart this floor / T = back to title / K = change look / L = language)
+  M               Sound ON / OFF
+  F11             Toggle fullscreen
+
+  During play, the mouse cursor is hidden and used to control the view.
+  To get the cursor back, press ESC (pause). To return to the game, press ESC again or click.
+
+
+■ Basics
+  ◇ Goal
+    - Step into the "blue magic circle" somewhere on each floor to go down to the next floor.
+    - 5 floors in total: Floor 1 -> Floor 2 -> Midboss floor -> Floor 3 -> The Bubble Witch's Chamber.
+    - If a path is blocked by a "rainbow film door", find a "Rainbow Drop" somewhere in the dungeon to open it.
+    - The map at the top right (minimap) fills in as you explore.
+
+  ◇ If you get trapped in a bubble
+    - MASH SPACE / click / the move keys! When the gauge at the bottom of the screen fills up, the bubble pops and you're free.
+    - Your "Spirit" (the pink gauge at the top left) only drains while you're trapped.
+    - While you're being carried away bubble and all ("Roll, roll..."), you can't struggle. Wait until it stops, then mash.
+    - If you have a Bubbleward Charm (found in treasure chests), press Q to escape instantly.
+    - For about 3.5 seconds after breaking free, Bubble Tornadoes and Bubble Vents can't pull you in.
+
+  ◇ Spirit and Flames (lives)
+    - When your Spirit runs out, one of the "Flames" in your heart (Flames ●●● at the top left) goes out,
+      and you restart from the last "Warding Lantern" you lit.
+    - When all your Flames go out, you start over from the entrance of a brand-new dungeon.
+    - Walk up to a "Warding Lantern" (a small flame on a stone pedestal) to light it; it also restores your Spirit.
+      Always light them when you find them.
+    - Collect 3 "Flame Shards" to gain one more Flame (up to 5).
+    - The only ways to restore Spirit are "Spirit Potions" and lighting a lantern.
+
+  ◇ Needles
+    - You can throw up to 4 in a row. Once they're used up, they come back one at a time about every 0.8 seconds.
+      ("Needles ◆◆◆◆" at the top left shows how many you have left)
+    - Most bubbles can be popped with a needle. Only gold-striped bubbles can't be popped. Dodge those.
+
+  ◇ Reading the screen
+    Top left    Spirit gauge / Flames (lives) / Flame Shards / needles left / current status effects and time left
+    Top right   Current floor name / Rainbow Drops / Bubbleward Charms / map / floor anomaly
+    Center      Messages (explanations of traps and enemies appear here too)
+
+  ◇ Tips for first-timers
+    - The ceiling, floor tiles with a different color, holes in the walls... anything suspicious is usually a trap. Look carefully as you go.
+    - When in doubt, find and light a Warding Lantern first. It's reassuring.
+    - To take a good look at traps and enemies, press G on the title screen to visit the Gallery.
+      You can't be defeated there, so you can try anything.
+
+
+■ Gallery (Bubble & Trap Exhibit)
+  Press G on the title screen. You can freely look at, touch and experience the bubbles, traps, enemies and bosses from the game.
+  If your Spirit runs out, it refills right away (no game over). The whole map is visible from the start.
+  To return to the title, press ESC -> T.
+
+  Each exhibit has a sign floating in the air above it.
+    Top row          Sample bubbles (15 colors; touch one to get its effect) / Treasure chests and mimics /
+                     Floor traps / Overhead and midair traps / Terrain and wind
+    2nd & 3rd rows   Rolling slope / Obstacle course / Bouncy bubbles / Chase Chamber / Forked path /
+                     Narrow bridge / Windy walkway / Narrow corridor / Bubble Grove
+    Bottom row       Enemy Room / Boss Hall
+
+  Just south of the starting point are two purple lights. Touch them to jump straight to the "Enemy Room" or the "Boss Hall".
+
+  Enemy Room
+    It's empty at first. Along the south wall is a row of buttons labeled with enemy names.
+    Step on a button and one of that enemy appears in the room. Press E while standing on it for one more each time.
+    The more you press, the more appear (up to 40 at once). The sign shows how many there are right now.
+    Step on "Clean Up" at the far right to remove all summoned enemies and any bubbles in the air.
+
+  Boss Hall
+    Lights for the 4 midbosses and the Bubble Witch are lined up here. Touch one to travel to the same arena as in the real game.
+    You can't be defeated in the arena either. Enter the purple "Back to Gallery" light next to the start,
+    or the magic circle that appears when you defeat the boss, to come back to the Boss Hall.
+
+  You can retry the Chase Chamber and the Forked Path as many times as you like by leaving the room.
+
+
+■ Playing as your favorite character
+  Put a 3D model into the "skins" folder (in the same folder as BubbleTrapDungeon.exe)
+  and the player will take on that model's look.
+  Press K on the title screen or the pause screen to cycle through them (your choice is remembered next time).
+    .pmx         MMD (MikuMikuDance) models. Put the whole folder in as distributed, texture images included
+    .vrm         VRM models made with VRoid and the like
+    .glb .gltf   glTF models
+  Height and facing are adjusted automatically. The arms and legs move along with walking, struggling and jumping
+  (facial expressions, hair/clothes physics and fingers don't move).
+  For details, see "How to add models.txt" in the skins folder.
+  * Please check each model's terms of use yourself (whether it may be used / modified in a game, etc.).
+  * In the browser version, drag & drop models onto the game screen instead of using the skins folder (see "Browser version").
+
+
+■ Browser version
+  The game can also be played in a desktop web browser (Chrome / Edge / Firefox, etc.). The content is the same as the Windows version.
+  Differences
+    - It uses a different renderer, so lighting and bubbles look slightly different. If it runs slowly, try closing other browser tabs.
+    - Pressing ESC first makes the browser release the mouse, and the game pauses.
+      To get back into the game, press ESC or click on the pause screen.
+    - The BGM is generated during the first few seconds, so the music starts a little late.
+  Using character models
+    On the title screen (or pause screen), drag & drop a model onto the game screen to load it.
+      .vrm / .glb   Just drop the single file
+      .pmx          Drop the whole folder as distributed, texture images included (a zip works too)
+    Dropped models are stored inside the browser, so you can pick them with K next time too.
+    Press Delete to remove the model that's currently selected.
+    * Old-style zips with Japanese file names may have unreadable names.
+      In that case, unzip it and drop the folder instead.
+    * Your files are never sent anywhere (they're only read inside your browser).
+
+
+■ Floor anomalies
+  On Floors 2 and 3, a random "anomaly" may occur that lasts as long as you're on that floor.
+  (It's shown below the map at the top right)
+    Bubble Fog          Fine bubbles hang in the air like fog, making it hard to see
+    Sweet Bubble Scent  Permanent [Bubble Allure] (your Spirit drains faster when trapped)
+    Drowsy Bubbles      Permanent [Hypnosis] (the struggle gauge slips back more easily when trapped)
+    Bubble Rain         Big bubbles fall from the ceiling now and then (pink rings on the floor mark where they'll land)
+    Soapy Floors        Every floor is slippery
+    Damp Air            Needles take longer to come back (about twice as long)
+
+
+■ Bubble colors and effects
+  The color tells you the effect. If you're unsure, try them out with the "Sample bubbles" in the Gallery.
+  Clear (rainbow sheen)  Trapped ... Your whole body is wrapped in a big bubble and floats. Mash to escape
+  Light blue        Cuffs & shackles ... Each hit wraps one of your free hands or feet in a bubble and slows you a little.
+                      Both feet wrapped  -> you can only drag your feet and walk (no jumping or dashing)
+                      Both hands wrapped -> you can't throw needles
+                      All four           -> your whole body gets wrapped (the bubbles disappear one at a time, about every 9 seconds)
+  Blue              Slow ......... You move slowly
+  Pink              Confused ..... Your controls are reversed
+  Green             Float ........ Your body floats lightly and is hard to control
+  White             Bubble Vision  Your head is covered by a bubble and it's hard to see
+  Purple            Shrunk ....... Your body shrinks and you can't throw needles
+  Red               Hiccups ...... You hop around on your own
+  Black             Darkness ..... The lights go out and everything around you goes dark
+  Cream             Sticky ....... Gooey foam sticks to your body; jumping and dashing get weaker.
+                                   Your feet stick for a moment when you land.
+                                   Even when popped, it leaves goo on the floor, and stepping on it makes you sticky
+  Lavender          Hypnosis ..... Your eyelids grow heavy. If you get trapped meanwhile, the struggle gauge slips back more easily.
+                                   Popping it with a needle leaves a lavender gas; breathing it in leaves you completely unable
+                                   to move for a short time. Pop it from a distance!
+  Cherry pink (sparkly)  Bubble Allure ... Your head feels fuzzy. If you get trapped meanwhile, your Spirit drains very fast
+  Orange            Return ....... It wraps you up; if you don't pop it within about 6 seconds, you're carried back to the last lantern
+  Yellow            Bounce ....... Knocks you far away on contact (on narrow bridges and floating islands, you'll fall in!)
+  Rainbow           ??? .......... You won't know what happens until it hits you
+  Gold-striped      Unpoppable ... Needles can't pop it. Your only option is to dodge
+
+  If you're trapped while in first-person view, you see the world through a hazy white bubble film.
+
+
+■ Traps
+  Bubble Vent           Pillars of bubbles shoot up irregularly from holes in the floor. Watch out when it glows:
+                        just before erupting it sucks in everything around it, and when it erupts it scatters small
+                        bubbles all around. Orange vents shoot return bubbles.
+  Ceiling Bubble Vent   An upside-down vent on the ceiling. There's a faint wet ring on the floor below it,
+                        and the ring lights up just before it blasts downward. If you're right underneath, you get wrapped up.
+  Pressure Plate        Looks almost exactly like the floor. Only a thin, faintly glowing ring gives it away.
+                        The moment you step on it, a bubble dome swells up. Dash away right away or you'll be wrapped up.
+                        Ones with a purplish ring release 5 chasing bubbles instead.
+  Hidden Switch         Look closely and one flagstone is faintly pink. Step on it and you're wrapped up instantly.
+  Pitfall               Look closely: a slightly darker flagstone with seams. Step on it and it crumbles,
+                        dropping you into a bubble pool.
+  Bubble Pool (pit)     Fall in and you're taken by the bubbles and carried back to the floor where you fell.
+  Fan                   A wall-mounted fan. Its strong wind pushes you around. Dangerous near pits!
+                        The lamp above the frame and the arrows on the floor show what it's doing:
+                          Lamp off, arrows faint                 = stopped
+                          Lamp blinking yellow, arrows flickering = about to blow
+                          Lamp light blue, glowing arrows flowing = blowing
+  Bubble Cannon         Keeps firing big bubbles out of the wall. How it fires depends on its look:
+                          Gold = single shot / Copper = 3-shot bursts in 2 rows / Silver = aims at you / Double ring = 3 directions
+  Bubble Turret         A metal nozzle sticking up from the floor.
+                          Single nozzle       = slowly turns and takes aimed shots. It turns slowly between glowing and firing,
+                                                so running sideways lets you dodge
+                          Triple nozzle       = spins around scattering small bubbles in a spiral
+                          Thick upward barrel = lobs bubbles in an arc. They land where a colored ring appears on the floor
+                        Hit it with a needle and the nozzle clogs with foam, so it can't fire for a while.
+  Soap Floor            A rainbow-colored floor. Very slippery.
+  Foam Bog              A white pool of foam. Slows you down, and if you linger, foam clings to your hands and feet.
+  Ceiling Bubble        Half-buried in the ceiling and only faintly visible. Pass right underneath and it drops all at once.
+                        Small drips that fall now and then give it away. Look up and pop it with a needle.
+  Patrolling Big Bubble A big bubble that drifts back and forth along a corridor. Touch it and it swallows you. Can be popped.
+  Soap Film Hoop        A hoop that blocks the corridor. Pop the film with a needle, then go through (it reforms in a few seconds).
+  Bubble Wall           A big bubble blocking the way. Needles pop it, but it swells back after a while.
+                        Gold-striped ones can't be popped.
+  Bubble Flower         A budding flower on the floor. Step on it and the petals burst open, wrapping you in a bubble.
+                        Even if you don't step on it, it opens every few seconds and scatters bubbles around
+                        (the bud trembles and glows just before it opens).
+  Bubble Cocoon         A white lump of foam crouching on the floor. Get close and a bubble film rises up, trapping you in a dome.
+                        You can walk around inside but can't get out. Hit the film with needles 4 times to break it
+                        (it also pops on its own after a while).
+  Mimic                 Looks exactly like a real treasure chest. The only tell is small bubbles leaking from the gap under its lid.
+                        Defeat it with 3 needle hits.
+
+
+■ Special rooms (they appear somewhere in the dungeon)
+  Rolling Slope         A long slope two rooms long. Unpoppable bubbles keep rolling down from the top.
+                        Get caught and you're rolled down to the bottom. The alcoves in the walls are safe.
+                        You can't dash on the slope.
+  Obstacle Course       Jump across platforms over a bubble pool. Greenish platforms sink when you stand on them.
+                        Some platforms move. Fall off and you're carried back to the start.
+                        Big yellowish bubbles with a gold ring on top bounce you high when you land on them
+                        (hold SPACE as you bounce to go even higher).
+  Chase Chamber         A room with a pink ring emblem on the floor. Walk into the middle and the whole room is sealed
+                        inside a giant bubble cocoon, and you can't get out.
+                        An unpoppable pink bubble follows exactly the path you walked a little earlier.
+                        If it catches you, you're rolled out of the room, bubble and all ("Roll, roll...").
+                        Now and then foam wells up from the floor and the level rises. Wading in foam slows you,
+                        so climb onto the slightly higher stone blocks.
+                        Survive 28 seconds and the cocoon pops and a treasure chest appears.
+  Forked Path           The path splits in two, and both ways are blocked by a light-blue bubble film (they rejoin at the end).
+                        Step on the button in front of a film to open that path, but what you get is either
+                        a "treasure chest" or a "trap". Once you open one, the other can no longer be opened.
+  Narrow Bridge         A narrow bridge with bubble pools on both sides. Cannons on both walls fire bouncy yellow bubbles.
+                        Get hit and you're knocked off. Time your crossing carefully.
+  Narrow Corridor       Enter and a giant unpoppable bubble rolls after you. Stop and it catches you,
+                        rolling you back to the entrance. Pop the hoops along the way with needles while running,
+                        and jump over the foam bogs.
+  Windy Walkway         A narrow, winding path over a bubble pool. Fans on both sides take turns blowing,
+                        trying to push you into the pit. Cross while the blades are stopped.
+                        No wind reaches you inside the green "windbreak bubbles" along the way.
+  Bubble Grove          A room filled with big bubble pillars. Weave through the gaps, or pop them with needles to make a path.
+                        The pillars are colored; touching one gives you that bubble's effect. Gold-striped pillars can't be popped.
+
+
+■ Enemies
+  Bubble Slime          Sticks bubbles to you on contact. Passes on the effect of its body color.
+  Soap Mage             Fires big chasing bubbles and colored bubbles. Teleports when hit by a needle.
+  Bubble Crab           Sidesteps to keep its distance and sprays colorful bubbles in a fan from its mouth.
+                        Get close and it smears bubbles on you with its claws.
+  Bubble Jelly          Drifts overhead toward you and rains colored bubbles from directly above.
+  Bubble Bat            Hangs from the ceiling; when you get close, it swoops down and hits you with a bubble.
+  Bubble Tornado        A swirl of colorful bubbles. Stay close and you're pulled hard sideways;
+                        get drawn into the center and you're trapped.
+                        You can outrun it. 4 needle hits scatter it, but it swirls up again after a while.
+  Soap Fairy            A small fairy with soap-film wings. When the bubble on the tip of her wand swells, it's the signal
+                        for her "Bubble Ring": colorful bubbles circle around you and close in as they spin
+                        (a pink ring on the floor marks it). The ring has exactly one gap.
+                        Slip out through the gap, or pop the ring's bubbles with needles to make a hole.
+                        Get left in the middle and you're wrapped in a big bubble. 2 needle hits make her vanish.
+
+
+■ Treasure chest contents
+  Bubbleward Charm      Press Q to escape instantly when trapped.
+  Spread Needles        For 30 seconds, throw 3 needles at a time.
+  Bubble Shield         Deflects bubbles twice (you can see a golden film around your body).
+  Flame Shard           Collect 3 to gain one Flame (life). Also found lying around the dungeon.
+
+
+■ Troubleshooting
+  - The mouse doesn't move the view           -> Click the game screen once.
+  - The screen is whitish and hard to see     -> That's the white bubble (Bubble Vision) effect.
+                                                 It goes back to normal when the timer at the top left runs out.
+  - The screen is pitch black                 -> That's the black bubble (Darkness) effect. It goes back to normal after a while.
+  - The controls are reversed                 -> That's the pink bubble (Confused) effect.
+  - I'm trapped and can't get out             -> Just keep mashing! If you have a charm, press Q.
+  - I don't know where to go                  -> Check the map at the top right. Rainbow film doors need a "Rainbow Drop".
+  - I want to reset my settings (view, camera distance, character, language)
+      -> Delete this folder:
+        %APPDATA%\Godot\app_userdata\泡沫の迷宮 Bubble Trap Dungeon
+        (you can open it by pasting it straight into the File Explorer address bar)
+
+
+==============================================
+■ Strategy hints (SPOILERS!)
+  This section describes the bosses' attacks in detail. Skip it if you'd rather discover them yourself.
+==============================================
+
+■ Midbosses (one of the 4 appears each time you play)
+ ◆ Giant Soap Crab  ...... An island of soap floor floating on a bubble pool
+  - Summons lots of crab minions.
+  - Bubble breath: sweeps the area with bouncy yellow bubbles. Get knocked away on the slippery floor and you'll fall into the pit.
+  - Charge: shakes its body, then rushes straight at you. It stops short at the edge of the island and gets dizzy
+            -> while it's dizzy, needles do double damage!
+  - Floor smash: when it slams its claws down, the floor around you glows red and crumbles.
+  - Below half health, it releases bubble rings and summons even more minions.
+ ◆ Bubble Jelly Queen  ...... 9 small stone islands floating on a bubble pool
+  - There are no bridges between the islands. Hop across the stone pillars from island to island.
+  - Drifts up high and uses bubble rain, spiral bubbles and baby-jelly summons.
+  - When she slams her tentacles down, the platforms around you glow red and crumble. Jump to a neighboring island to escape.
+  - Every so often she swoops down -> while she's low, needles do double damage (but touching her wraps you up).
+ ◆ Bubble Golem  ...... An engine room lined with bubble cannons and fans
+  - Once the golem starts moving, the bubble cannons on the walls and the bubble turrets on the floor all start firing too.
+  - The stone mask on its front deflects needles. It can only turn slowly, so get around behind it and aim for
+    the core on its back (double damage). It's also open to attack while kneeling after a stomp.
+  - Stomp: a ring of bubbles runs along the ground -> jump over it.
+  - Big bubble throw: flies in a fast, low arc and splits into small bubbles when it bursts.
+  - Charges / summons Bubble Slimes.
+ ◆ Bubble Dragon  ...... A huge, high-ceilinged cavern with Bubble Vents and Foam Bogs all over the floor
+  - Bubble breath: when it raises its head and its mouth glows, it spews a huge fan of colorful bubbles.
+                   Hide behind a pillar or get outside the fan.
+  - Flight: it takes to the air, circling overhead and raining bubbles on the ground (pink circles at your feet mark where
+            they'll land). Needles can't reach it while it's flying. Right after it lands it's out of breath,
+            and needles do double damage.
+  - Tail spin: get too close and it spins its whole body around once, spreading a bubble ring at its feet -> jump to dodge.
+  - Bubble eggs: it lays eggs, and after a while Bubble Slimes come out of them.
+  - Below half health, its breath gets thicker and longer, and it "dives" at you after flying.
+    When a glowing ring appears on the floor, get away from it.
+
+■ Boss: The Bubble Witch (deepest floor)
+  Every bubble the witch fires is "unpoppable" (gold-striped). Dodge them while landing needles on the witch herself.
+  - Homing bubbles: keep chasing you even during her other attacks (more of them as the fight progresses).
+  - Bubble pillars: she places big unpoppable bubbles on the floor that block the way for a while.
+                    Each pillar has the effect of its color; touch one and you get that effect and are pushed back
+                    (light-blue pillars trap you just by touching them!).
+  - Barrages / bubble rain / bubble rings / colored slime summons (crabs and bats too from phase 2)
+  - Get wrapped in an orange (Return) bubble and you're drawn toward the witch.
+    If you don't pop it in time, she drains your Spirit and recovers her own health!
+  - Phase 2: Bubble cage (a surrounding ring shrinks in on you; slip out through a gap)
+             Giant bouncing bubble
+             Clones (see-through fakes; one needle makes each vanish)
+  - Phase 3: Bubble barrier (deflects needles). Pop the 4 rainbow cores circling her to shatter the barrier,
+             and the witch gets dizzy -> double needle damage!
+             Phantoms: purple phantoms that needles can't touch surround you from 3 directions and take turns firing bubbles.
+             They vanish after a while, so keep moving so you don't get boxed in.
+
+
+■ About this game
+  - Made with the Godot Engine. Godot Engine's license notice is in "ライセンス.txt" (License).
+  - No image or audio files are used. All visuals and sounds are generated by code.
+  - Only the browser version bundles the font "Noto Sans JP" (SIL Open Font License) to display Japanese text.

@@ -1,0 +1,30 @@
+Put a 3D model of your favorite character into this folder to use it as the player's look.
+
+■ Supported formats
+  .pmx  ... MMD (MikuMikuDance) models. Can be used as-is, no conversion needed.
+            Put the whole folder in as it was distributed, together with its texture images.
+            (e.g. skins\Miku\Miku.pmx plus the tex folder next to it)
+            * The old .pmd format can't be read. Re-save it as .pmx with PMX Editor.
+  .vrm  ... VRM models made with VRoid and the like (VRM 0.x / 1.0)
+  .glb / .gltf ... glTF models (exported from Blender, etc.)
+
+  Subfolders are searched up to 2 levels deep.
+
+■ How to use
+  Each time you press K on the title screen (or the pause screen), it cycles through
+  "Default" -> the models in this folder -> ... and so on.
+  The model you choose is used again the next time you start the game.
+
+■ How it works / notes
+  - Height is adjusted automatically (about 1.6 m). The facing direction is matched automatically too.
+  - Only the body's bones (arms, legs, etc.) are animated (walking, struggling, jumping and so on).
+    Facial expressions, hair/clothes physics and fingers don't move.
+  - MMD material colors, textures, double-sided drawing and outlines are loaded.
+    Sphere maps, toon textures, morphs and physics are not used.
+  - VRM's MToon look isn't reproduced; models get an ordinary material look instead.
+  - Please check each model's terms of use yourself (whether it may be used / modified in a game, etc.).
+
+■ In the browser version
+  This folder isn't used. On the title screen (or pause screen), drag & drop the model
+  (a .pmx together with its whole folder, or a zip) onto the game screen.
+  It's stored inside the browser, so you can pick it with K next time too. Press Delete to remove it.

@@ -1,0 +1,12 @@
+# Godot が作るキャッシュ
+.godot/
+# 書き出したもの (exe・ブラウザ版・配布 zip) は GitHub の Releases / Pages で配る
+build/
+*.exe
+*.pck
+# skins に入れたモデル (再配布できないものが多い)。説明の txt だけ入れる
+skins/*
+!skins/.gdignore
+!skins/*.txt
+# このパソコン専用の起動用ファイル
+ゲーム起動.bat

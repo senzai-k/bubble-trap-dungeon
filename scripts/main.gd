@@ -1,0 +1,2924 @@
+extends Node3D
+# 泡沫の迷宮 - Bubble Trap Dungeon
+# ゲーム全体の進行管理
+
+const Levels = preload("res://scripts/levels.gd")
+const LevelScript = preload("res://scripts/level.gd")
+const PlayerScript = preload("res://scripts/player.gd")
+const HudScript = preload("res://scripts/hud.gd")
+const SfxScript = preload("res://scripts/sfx.gd")
+const GenScript = preload("res://scripts/dungeon_gen.gd")
+const FX = preload("res://scripts/fx.gd")
+const SkinLoader = preload("res://scripts/skin_loader.gd")
+const Lang = preload("res://scripts/lang.gd")
+const SETTINGS_PATH := "user://settings.cfg"
+
+enum { TITLE, PLAY, PAUSE, GAMEOVER, CLEAR, TRANSITION }
+
+var state := TITLE
+var level = null
+var player = null
+var hud = null
+var sfx = null
+var boss = null
+var env: Environment
+var floor_index := 0
+var run_seed := 0
+var force_variant := -1
+var shot_only: Array = []   # --only=n,r,F,mid3,boss : 撮るスクリーンショットをしぼる
+var respawn_pos := Vector3.ZERO
+var respawn_yaw := 0.0
+const MAX_LIVES := 5
+const START_LIVES := 3
+var lives := START_LIVES     # 残りの灯 (0 になると迷宮の入口からやり直し)
+var embers := 0              # 灯火のかけら (3つで灯が1つ増える)
+var prompt_text := ""
+var prompt_t := 0.0
+var event_text := ""         # 追跡の間の残り時間など (画面上部に大きく出す)
+var ambient_bubbles: CPUParticles3D
+
+# フロアギミック: 第1層とボス部屋以外の層に入ると、ランダムで1つ。その層にいる間ずっと続く
+const GIMMICKS := {
+	"fog": ["泡の霧", "細かな泡が霧のように立ちこめて、見通しが悪い…"],
+	"allure": ["甘い泡の香り", "甘い香りが満ちている… この層にいる間はずっと【泡魅了】(閉じ込められると気力の減りが速い)"],
+	"hypno": ["まどろみの泡", "眠気を誘う泡の香り… この層にいる間はずっと【催眠】(閉じ込められると連打ゲージの戻りが速い)"],
+	"rain": ["泡の雨", "天井からときどき大きなシャボン玉が降ってくる! 床の桃色の輪に注意"],
+	"slick": ["石けんの床", "床一面に石けん水が流れている… どこもつるつる滑る!"],
+	"damp": ["湿った空気", "空気が湿って針がふやける… 針が戻ってくるのが遅い"],
+}
+var gimmick := ""
+var gimmick_t := 0.0
+var skins: Array = []        # skins フォルダのモデル (絶対パス)
+var skin_index := -1         # -1 = 標準の体
+var skin_busy := false
+var gallery_mode := false    # ギャラリー (見学室): ゲームオーバーなし
+var gallery_arena := ""      # ギャラリーから来た戦いの場 ("" = 見学室, "mid0".."mid3" = 中ボス, "boss" = 泡の魔女)
+var gallery_back := Vector3.ZERO
+
+var stat_time := 0.0
+var stat_captures := 0
+var stat_escapes := 0
+var stat_pops := 0
+var stat_kills := 0
+var stat_defeats := 0
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	# ブラウザ版は OS のフォントが使えないので、同梱の日本語フォントを全体の既定にする
+	if OS.has_feature("web"):
+		ThemeDB.fallback_font = FX.ui_font()
+	randomize()
+	run_seed = randi() % 1000000
+	var mode := ""
+	var mode_arg := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--seed="):
+			run_seed = int(a.split("=")[1])
+		elif a.begins_with("--only="):
+			shot_only = Array(a.split("=")[1].split(","))
+		elif a.begins_with("--autotest") or a.begins_with("--playtest") or a.begins_with("--gentest") or a.begins_with("--perftest") or a.begins_with("--skintest"):
+			mode = a.split("=")[0]
+			mode_arg = a.split("=", true, 1)[1] if a.contains("=") else ""
+	if mode == "--gentest":
+		_gentest(int(mode_arg) if mode_arg != "" else 300)
+		return
+	# 言語 (自動テストでは日本語。--lang=en で英語にできる)
+	Lang.setup(mode == "")
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--lang="):
+			Lang.set_lang(a.split("=")[1])
+	_setup_input()
+	_setup_env()
+
+	sfx = SfxScript.new()
+	sfx.game = self
+	add_child(sfx)
+
+	player = PlayerScript.new()
+	player.game = self
+	player.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(player)
+
+	hud = HudScript.new()
+	hud.game = self
+	add_child(hud)
+
+	_setup_ambient()
+	if OS.has_feature("web"):
+		get_window().files_dropped.connect(_on_files_dropped)
+	load_floor(0)
+	_enter_title()
+	if mode == "":
+		_load_settings()
+	else:
+		_update_skin_label()
+	if mode == "--skintest":
+		_skintest(mode_arg)
+		return
+
+	if mode == "--autotest":
+		_autotest(mode_arg if mode_arg != "" else "user://shots")
+	elif mode == "--playtest":
+		if mode_arg == "quick":
+			_playtest_quick()
+		elif mode_arg == "new":
+			_playtest_batch5()
+		elif mode_arg == "lang":
+			_playtest_lang()
+		elif mode_arg == "prev":
+			_playtest_batch4()
+		elif mode_arg == "prev2":
+			_playtest_batch3()
+		elif mode_arg == "prev3":
+			_playtest_new()
+		else:
+			_playtest()
+	elif mode == "--perftest":
+		_perftest(int(mode_arg) if mode_arg != "" else 4)
+
+
+# 負荷の計測 (開発用): 指定した層のボスと自動で戦いながら数値を出す
+func _perftest(fi: int) -> void:
+	await _wait(0.5)
+	start_game()
+	await _goto_floor(fi)
+	var b = boss
+	if b == null:
+		print("[perf] no boss on floor ", fi)
+		get_tree().quit()
+		return
+	player.place(level.center(level.cell_of(b.position) + Vector2i(0, 6)), 0.0)
+	Input.action_press("attack")
+	var t := 0.0
+	var next := 0.0
+	while t < 90.0 and is_instance_valid(b) and not b.dead:
+		player.invuln = 1.0
+		player.hp = player.max_hp
+		if player.captured and not player.is_carried():
+			player.escape()
+		var to: Vector3 = b.global_position - player.global_position
+		player.yaw = atan2(-to.x, -to.z)
+		await _wait(0.1)
+		t += 0.1
+		if Engine.get_frames_per_second() < 40 and t > 1.0:
+			print("[perf] DROP t=%.1f fps=%d shots=%d clones=%d barrier=%s" % [t, Engine.get_frames_per_second(), get_tree().get_nodes_in_group("shot").size(),
+				get_tree().get_nodes_in_group("boss_clone").size(), str(b.get("barrier"))])
+		if t >= next:
+			next += 2.0
+			print("[perf] t=%.0f fps=%d shots=%d nodes=%d draws=%d prims=%d stage=%s hp=%d" % [t, Engine.get_frames_per_second(),
+				get_tree().get_nodes_in_group("shot").size(), int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),
+				int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)), int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)),
+				str(b.get("stage")), b.hp])
+	Input.action_release("attack")
+	get_tree().quit()
+
+
+func floor_seed(i: int) -> int:
+	return hash(str(run_seed) + ":" + str(i)) & 0x7fffffff
+
+
+# 層の設定 ("variants" の層は種で1つ選ぶ)
+func floor_def(i: int) -> Dictionary:
+	if gallery_mode:
+		if gallery_arena != "":
+			return _arena_def(gallery_arena)
+		return Levels.GALLERY
+	var d: Dictionary = Levels.FLOORS[i]
+	if d.has("variants"):
+		var vs: Array = d["variants"]
+		var vi := force_variant if force_variant >= 0 else floor_seed(i) % vs.size()
+		return vs[vi % vs.size()]
+	return d
+
+
+# ギャラリーから行く中ボス / ラスボスの戦いの場 (本来の層の地図そのまま。力尽きない)
+func _arena_def(a: String) -> Dictionary:
+	var d: Dictionary
+	if a == "boss":
+		d = (Levels.FLOORS[4] as Dictionary).duplicate()
+	else:
+		var vs: Array = Levels.FLOORS[2]["variants"]
+		d = (vs[clampi(int(a.substr(3)), 0, vs.size() - 1)] as Dictionary).duplicate()
+	# 名前と説明は、表示するときに floor_title / floor_intro で訳して組み立てる
+	d["base_name"] = String(d["name"])
+	d["base_intro"] = String(d["intro"])
+	d["name"] = "ギャラリー" + "  " + String(d["name"])
+	d["intro"] = String(d["intro"]) + "\n" + "(ギャラリー: 力尽きない。スタート横の紫の光、または倒すと出る魔法陣でギャラリーへ戻れる)"
+	d["gallery_arena"] = true
+	return d
+
+
+# 層の名前・説明 (いまの言語で)
+func floor_title(def: Dictionary) -> String:
+	if def.has("base_name"):
+		return tr("ギャラリー") + "  " + tr(def["base_name"])
+	return tr(def.get("name", ""))
+
+
+func floor_intro(def: Dictionary) -> String:
+	if def.has("base_intro"):
+		return tr(def["base_intro"]) + "\n" + tr("(ギャラリー: 力尽きない。スタート横の紫の光、または倒すと出る魔法陣でギャラリーへ戻れる)")
+	return tr(def.get("intro", ""))
+
+
+# L キー: 日本語 ⇔ 英語。ふつうの文は Label が自動で切り替わる。組み立てた文だけここで作り直す
+func toggle_language() -> void:
+	Lang.toggle(OS.get_cmdline_user_args().is_empty())
+	sfx.play("click")
+	hud.show_message("", 0.0)   # 前の言語で組み立てたメッセージは消す
+	_update_skin_label()
+	if level != null:
+		hud.set_floor(floor_title(level.def))
+	if state == PAUSE:
+		hud.update_seed_label()
+
+
+func _arena_floor(a: String) -> int:
+	if a == "boss":
+		return 4
+	return 2 if a != "" else 0
+
+
+# ギャラリー ⇔ 中ボス / ラスボスの戦いの場 (光に触れて移動)
+func gallery_travel(a: String, back: Vector3 = Vector3.INF) -> void:
+	if state != PLAY or not gallery_mode:
+		return
+	state = TRANSITION
+	player.frozen = true
+	sfx.play("warp")
+	await hud.fade_to(1.0, 0.5)
+	for s in get_tree().get_nodes_in_group("shot"):
+		s.queue_free()
+	for s in get_tree().get_nodes_in_group("summoned") + get_tree().get_nodes_in_group("boss_prop"):
+		s.queue_free()
+	player.hp = player.max_hp
+	var was := gallery_arena
+	gallery_arena = a
+	if a != "" and back != Vector3.INF:
+		gallery_back = back
+	load_floor(_arena_floor(a))
+	if a == "" and was != "":
+		player.place(gallery_back, 0.0)
+	await hud.fade_to(0.0, 0.5)
+	player.frozen = false
+	state = PLAY
+	if a != "":
+		_floor_intro()
+	else:
+		hud.show_banner(floor_title(level.def))
+		message("ギャラリーに戻ってきた。", 3.0)
+
+
+# ギャラリーの中の移動の光 (同じ層の別の場所へ)
+func gallery_jump(pos: Vector3, yaw: float) -> void:
+	if state != PLAY:
+		return
+	state = TRANSITION
+	player.frozen = true
+	sfx.play("warp")
+	await hud.fade_to(1.0, 0.3)
+	player.place(pos, yaw)
+	await hud.fade_to(0.0, 0.3)
+	player.frozen = false
+	if state == TRANSITION:
+		state = PLAY
+
+
+# 戦いの場のスタートの横に、ギャラリーへ戻る光を置く
+func _add_arena_return() -> void:
+	var sc: Vector2i = level.cell_of(level.start_pos)
+	for dv in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(2, 0), Vector2i(-2, 0), Vector2i(0, -1)]:
+		var c: Vector2i = sc + dv
+		if level.ch(c) == "." and not level.solid_cell(c) and level.is_ground_cell(c):
+			level._spawn_set_piece({"type": "gwarp", "cell": c, "arena": "", "label": "ギャラリーへ戻る"})
+			return
+
+
+func _setup_input() -> void:
+	_bind("move_f", [KEY_W, KEY_UP])
+	_bind("move_b", [KEY_S, KEY_DOWN])
+	_bind("move_l", [KEY_A, KEY_LEFT])
+	_bind("move_r", [KEY_D, KEY_RIGHT])
+	_bind("jump", [KEY_SPACE])
+	_bind("dash", [KEY_SHIFT])
+	_bind("interact", [KEY_E])
+	_bind("charm", [KEY_Q])
+	_bind("pause", [KEY_ESCAPE])
+	_bind("mute", [KEY_M])
+	_bind("fullscreen", [KEY_F11])
+	_bind("confirm", [KEY_ENTER, KEY_KP_ENTER])
+	_bind("attack", [KEY_J])
+	_bind("view", [KEY_V])
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_LEFT
+	InputMap.action_add_event("attack", mb)
+
+
+func _bind(action: String, keys: Array) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action)
+	for k in keys:
+		var ev := InputEventKey.new()
+		ev.physical_keycode = k
+		InputMap.action_add_event(action, ev)
+
+
+func _setup_env() -> void:
+	env = Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.02, 0.02, 0.05)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.3, 0.3, 0.5)
+	env.ambient_light_energy = 0.5
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.glow_enabled = true
+	env.glow_intensity = 0.7
+	env.glow_bloom = 0.08
+	env.glow_hdr_threshold = 1.0
+	env.fog_enabled = true
+	env.fog_density = 0.008
+	env.fog_light_color = Color(0.1, 0.1, 0.2)
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+
+# プレイヤーの周りをただよう小さな泡 (雰囲気づくり)
+func _setup_ambient() -> void:
+	ambient_bubbles = CPUParticles3D.new()
+	ambient_bubbles.mesh = FX.sphere(0.07, 10)
+	ambient_bubbles.material_override = FX.bubble_mat(Color(0.8, 0.95, 1.0), 0.2, 0.0)
+	ambient_bubbles.amount = 46
+	ambient_bubbles.lifetime = 7.0
+	ambient_bubbles.preprocess = 7.0
+	ambient_bubbles.local_coords = false
+	ambient_bubbles.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	ambient_bubbles.emission_box_extents = Vector3(14, 0.3, 14)
+	ambient_bubbles.direction = Vector3.UP
+	ambient_bubbles.spread = 25.0
+	ambient_bubbles.gravity = Vector3.ZERO
+	ambient_bubbles.initial_velocity_min = 0.25
+	ambient_bubbles.initial_velocity_max = 0.7
+	ambient_bubbles.scale_amount_min = 0.5
+	ambient_bubbles.scale_amount_max = 2.2
+	ambient_bubbles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ambient_bubbles.position = Vector3(0, 0.4, 0)
+	player.add_child(ambient_bubbles)
+
+
+# ---- 層の読み込みと進行 ----
+
+func load_floor(i: int) -> void:
+	floor_index = i
+	if level != null:
+		var old: Node = level
+		remove_child(old)
+		old.queue_free()
+	var def: Dictionary = floor_def(i)
+	level = LevelScript.new()
+	level.game = self
+	level.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(level)
+	level.build(def, i, floor_seed(i))
+	boss = level.boss
+	event_text = ""
+	_pick_gimmick(i, def)
+	env.ambient_light_color = def["ambient"]
+	env.fog_light_color = def["fog"]
+	env.background_color = (def["fog"] as Color).darkened(0.3)
+	env.fog_density = 0.008
+	if gimmick == "fog":
+		env.fog_density = 0.05
+		env.fog_light_color = (def["fog"] as Color).lerp(Color(0.75, 0.8, 0.9), 0.55)
+		env.background_color = env.fog_light_color.darkened(0.2)
+	respawn_pos = level.start_pos
+	respawn_yaw = _open_yaw(level.start_pos) if not def.has("start_yaw") else float(def["start_yaw"])
+	level.start_yaw = respawn_yaw
+	player.keys = 0
+	if gallery_mode:
+		# 見学室は最初から地図が全部見える
+		for z in level.h:
+			for x in level.w:
+				level.explored[Vector2i(x, z)] = true
+		if def.get("gallery_arena", false):
+			_add_arena_return()
+	player.place(level.start_pos, respawn_yaw)
+	hud.set_floor(floor_title(def))
+	sfx.play_bgm(def["bgm"])
+
+
+# ---- キャラクター (スキン) ----
+
+func _load_settings() -> void:
+	skins = SkinLoader.list_skins()
+	var cf := ConfigFile.new()
+	if cf.load(SETTINGS_PATH) == OK:
+		var want := String(cf.get_value("player", "skin", ""))
+		player.first_person = bool(cf.get_value("player", "first_person", false))
+		player.cam_dist = clampf(float(cf.get_value("player", "cam_dist", 5.0)), player.CAM_MIN, player.CAM_MAX)
+		for i in skins.size():
+			if String(skins[i]).get_file() == want or String(skins[i]) == want:
+				skin_index = i
+				var err: String = player.apply_skin(skins[i])
+				if err != "":
+					skin_index = -1
+					hud.set_skin_text(tr("前回のキャラクターを読み込めませんでした: ") + tr(err))
+					return
+	_update_skin_label()
+
+
+func _save_settings() -> void:
+	var cf := ConfigFile.new()
+	cf.load(SETTINGS_PATH)
+	cf.set_value("player", "skin", String(skins[skin_index]).get_file() if skin_index >= 0 else "")
+	cf.set_value("player", "first_person", player.first_person)
+	cf.set_value("player", "cam_dist", player.cam_dist)
+	cf.save(SETTINGS_PATH)
+
+
+func _update_skin_label(extra: String = "") -> void:
+	var nm: String = tr(SkinLoader.display_name(skins[skin_index] if skin_index >= 0 else ""))
+	var t := tr("K : キャラクター変更   【 %s 】  (%d / %d)") % [nm, skin_index + 2, skins.size() + 1]
+	if OS.has_feature("web"):
+		if skins.is_empty():
+			t = tr("K : キャラクター変更   【 標準 】   ※ MMD (.pmx のフォルダ) / VRM / glb をこの画面にドラッグ&ドロップすると使えます")
+		elif skin_index >= 0:
+			t += "   " + tr("Delete : このモデルを消す")
+	elif skins.is_empty():
+		t = tr("K : キャラクター変更   【 標準 】   ※ skins フォルダに MMD (.pmx) / VRM / glb を入れると選べます")
+	if extra != "":
+		t += "\n" + extra
+	hud.set_skin_text(t)
+
+
+func cycle_skin() -> void:
+	if skin_busy:
+		return
+	skins = SkinLoader.list_skins()
+	if skins.is_empty():
+		skin_index = -1
+		player.apply_skin("")
+		if OS.has_feature("web"):
+			_update_skin_label()
+			return
+		# 配布版 (exe) では exe と同じ場所の skins フォルダ、開発中はプロジェクトの skins フォルダ
+		var sd := OS.get_executable_path().get_base_dir().path_join("skins") if OS.has_feature("template") else ProjectSettings.globalize_path("res://skins")
+		_update_skin_label(tr("モデルが見つかりません。次のフォルダに入れてください: ") + sd)
+		return
+	skin_busy = true
+	skin_index += 1
+	if skin_index >= skins.size():
+		skin_index = -1
+	var extra := ""
+	if skin_index >= 0:
+		hud.set_skin_text(tr("読み込み中… ") + SkinLoader.display_name(skins[skin_index]))
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var err: String = player.apply_skin(skins[skin_index])
+		if err != "":
+			extra = tr("読み込めませんでした: ") + tr(err)
+	else:
+		player.apply_skin("")
+	skin_busy = false
+	_update_skin_label(extra)
+	_save_settings()
+
+
+# ---- ブラウザ版: モデルをドラッグ&ドロップで読み込む ----
+# 取り込んだモデルはブラウザの保存領域に残るので、次に開いたときも K で選べる
+func _on_files_dropped(files: PackedStringArray) -> void:
+	# ドロップされたファイルはこの関数が終わると消されるので、await より前にコピーする
+	var res: Dictionary = SkinLoader.import_dropped(files)
+	var added: Array = res["models"]
+	var err: String = res["error"]
+	skins = SkinLoader.list_skins()
+	if added.is_empty():
+		var msg := tr(err) if err != "" else tr("モデル (.pmx / .vrm / .glb) が見つかりませんでした")
+		if state == TITLE or state == PAUSE:
+			_update_skin_label(msg)
+		else:
+			message(msg)
+		return
+	if (state != TITLE and state != PAUSE) or skin_busy:
+		message(tr("モデルを追加しました。タイトルかポーズ画面の K で選べます"))
+		return
+	# 追加したモデルに切り替える (cycle_skin は 1 つ進めるので、1 つ手前にしておく)
+	skin_index = skins.find(added[0]) - 1
+	await cycle_skin()
+	if err != "":
+		_update_skin_label(tr(err))
+
+
+func delete_skin() -> void:
+	if not OS.has_feature("web") or skin_busy or skin_index < 0 or skin_index >= skins.size():
+		return
+	var nm := SkinLoader.display_name(skins[skin_index])
+	SkinLoader.remove_imported(skins[skin_index])
+	skins = SkinLoader.list_skins()
+	skin_index = -1
+	player.apply_skin("")
+	_update_skin_label(tr("モデルを消しました: %s") % nm)
+	_save_settings()
+
+
+# フロアギミックを決める (ランダム生成の層のうち、第1層以外)
+func _pick_gimmick(i: int, def: Dictionary) -> void:
+	gimmick = ""
+	gimmick_t = 6.0
+	if i == 0 or not def.has("gen"):
+		return
+	var r := RandomNumberGenerator.new()
+	r.seed = floor_seed(i) + 4242
+	var keys: Array = GIMMICKS.keys()
+	gimmick = keys[r.randi() % keys.size()]
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--gimmick="):
+			gimmick = a.split("=")[1]
+
+
+func gimmick_name() -> String:
+	return String(GIMMICKS[gimmick][0]) if GIMMICKS.has(gimmick) else ""
+
+
+func _tick_gimmick(delta: float) -> void:
+	if gimmick == "":
+		return
+	var p = player
+	if gimmick == "allure" or gimmick == "hypno":
+		p.status[gimmick] = 99.0
+	elif gimmick == "rain":
+		gimmick_t -= delta
+		if gimmick_t <= 0.0:
+			gimmick_t = randf_range(4.5, 7.5)
+			if p.captured or p.frozen:
+				return
+			var pp: Vector3 = p.global_position
+			# 少し先回りした所に降らせる
+			var ahead: Vector3 = pp + Vector3(p.velocity.x, 0, p.velocity.z) * 0.6
+			ahead.y = 0.0
+			var c: Vector2i = level.cell_of(ahead)
+			if not level.is_ground_cell(c) or level.ceil_h(c) < 4.0:
+				ahead = Vector3(pp.x, 0, pp.z)
+				c = level.cell_of(ahead)
+			if level.is_ground_cell(c) and level.ceil_h(c) >= 4.0 and level.cell_h(c) < 0.1:
+				level.spawn_rain(ahead, 1.3, 15.0)
+
+
+# スタート地点から一番開けている方向を向く
+func _open_yaw(pos: Vector3) -> float:
+	var best := 0.0
+	var best_run := -1
+	for i in 4:
+		var d: Vector3 = [Vector3.FORWARD, Vector3.RIGHT, Vector3.BACK, Vector3.LEFT][i]
+		var run := 0
+		var p := pos
+		while run < 8:
+			p += d * 4.0
+			if level.solid_at(p):
+				break
+			run += 1
+		if run > best_run:
+			best_run = run
+			best = atan2(-d.x, -d.z)
+	return best
+
+
+func _enter_title() -> void:
+	state = TITLE
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	hud.show_screen("title")
+
+
+func start_game() -> void:
+	if state != TITLE:
+		return
+	hud.show_screen("")
+	get_tree().paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	player.place(level.start_pos, level.start_yaw)
+	state = PLAY
+	sfx.play("pickup")
+	_floor_intro()
+
+
+# タイトル画面の G: ギャラリー (泡と罠の見学室) へ
+func start_gallery() -> void:
+	if state != TITLE:
+		return
+	gallery_mode = true
+	load_floor(0)
+	start_game()
+
+
+func _floor_intro() -> void:
+	var def: Dictionary = level.def
+	hud.show_banner(floor_title(def))
+	if gimmick != "":
+		message(floor_intro(def) + "\n" + tr("《層の異変: %s》 %s") % [tr(GIMMICKS[gimmick][0]), tr(GIMMICKS[gimmick][1])], 7.0)
+	else:
+		message(floor_intro(def), 5.0)
+
+
+func next_floor() -> void:
+	if state != PLAY:
+		return
+	if gallery_mode:
+		# ギャラリーの戦いの場で中ボスを倒した → 魔法陣でギャラリーへ戻る
+		gallery_travel("")
+		return
+	if floor_index + 1 >= Levels.FLOORS.size():
+		show_clear()
+		return
+	state = TRANSITION
+	player.frozen = true
+	sfx.play("clear", -4.0)
+	await hud.fade_to(1.0, 0.5)
+	for s in get_tree().get_nodes_in_group("shot"):
+		s.queue_free()
+	load_floor(floor_index + 1)
+	await hud.fade_to(0.0, 0.5)
+	player.frozen = false
+	state = PLAY
+	_floor_intro()
+
+
+func set_respawn(pos: Vector3, _source: Node) -> void:
+	respawn_pos = pos + Vector3(0, 0, 1.6)
+	if level.solid_at(respawn_pos, 0.5) or not level.is_ground_cell(level.cell_of(respawn_pos)):
+		respawn_pos = pos + Vector3(1.6, 0, 0)
+	if level.solid_at(respawn_pos, 0.5) or not level.is_ground_cell(level.cell_of(respawn_pos)):
+		respawn_pos = pos
+	respawn_yaw = player.yaw
+
+
+# 帰還の泡: 時間内に割れなかった → 最後の灯火まで運ばれる
+func return_to_checkpoint() -> void:
+	if state != PLAY:
+		return
+	# 魔女の間では、灯火へ戻る代わりに魔女に気力を吸い取られる
+	if level.def.get("return_to_boss", false) and boss != null and is_instance_valid(boss) and not boss.dead:
+		boss.absorb_player()
+		return
+	state = TRANSITION
+	player.frozen = true
+	sfx.play("warp")
+	message("帰還の泡はふわふわと漂い… 灯火のところまで運び戻されてしまった!", 4.0)
+	await hud.fade_to(1.0, 0.45)
+	player.place(respawn_pos, respawn_yaw)
+	await hud.fade_to(0.0, 0.45)
+	player.frozen = false
+	if state == TRANSITION:
+		state = PLAY
+
+
+func on_player_defeated() -> void:
+	if state != PLAY:
+		return
+	if gallery_mode:
+		# 見学室では力尽きない
+		player.hp = player.max_hp
+		if player.captured:
+			player.escape()
+		message("ギャラリーでは力尽きない… 気力が満タンに戻った。", 3.0)
+		return
+	state = GAMEOVER
+	stat_defeats += 1
+	lives -= 1
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	hud.set_over(lives)
+	hud.show_screen("over")
+	sfx.play("gameover")
+
+
+# 灯火のかけら: 3つ集めると灯 (残機) が1つ増える
+func add_ember() -> void:
+	embers += 1
+	sfx.play("heal")
+	if embers >= 3:
+		embers = 0
+		if lives < MAX_LIVES:
+			lives += 1
+			message(tr("灯火のかけらが3つそろった! 胸の灯が1つ増えた (残りの灯 %d)") % lives, 4.0)
+		else:
+			player.heal(40.0)
+			message("灯火のかけらが3つそろった! (灯はもういっぱい… 気力が回復した)", 4.0)
+	else:
+		message(tr("「灯火のかけら」を手に入れた! (%d / 3)  3つ集めると灯が1つ増える。") % embers, 3.5)
+
+
+# 灯がすべて消えた: 新しい迷宮の入口からやり直し
+func restart_run() -> void:
+	hud.show_screen("")
+	for s in get_tree().get_nodes_in_group("shot"):
+		s.queue_free()
+	for s in get_tree().get_nodes_in_group("summoned") + get_tree().get_nodes_in_group("boss_prop"):
+		s.queue_free()
+	run_seed = randi() % 1000000
+	lives = START_LIVES
+	embers = 0
+	stat_time = 0.0
+	stat_captures = 0
+	stat_escapes = 0
+	stat_pops = 0
+	stat_kills = 0
+	stat_defeats = 0
+	player.charms = 1
+	player.shield = 0
+	player.spread_t = 0.0
+	player.hp = player.max_hp
+	load_floor(0)
+	get_tree().paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	state = PLAY
+	_floor_intro()
+
+
+func retry() -> void:
+	if state != GAMEOVER:
+		return
+	if lives <= 0:
+		restart_run()
+		return
+	hud.show_screen("")
+	for s in get_tree().get_nodes_in_group("shot"):
+		s.queue_free()
+	for s in get_tree().get_nodes_in_group("summoned") + get_tree().get_nodes_in_group("boss_prop"):
+		s.queue_free()
+	if boss != null and is_instance_valid(boss):
+		boss.reset_fight()
+	level.reset_tiles()
+	player.hp = player.max_hp
+	player.place(respawn_pos, respawn_yaw)
+	get_tree().paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	state = PLAY
+	message(tr("灯火の力で目を覚ました。もう一度挑もう!  (残りの灯 %d)") % lives)
+
+
+func _clear_fight() -> void:
+	for s in get_tree().get_nodes_in_group("shot"):
+		s.pop(false)
+	for s in get_tree().get_nodes_in_group("summoned") + get_tree().get_nodes_in_group("boss_prop"):
+		s.queue_free()
+	boss = null
+
+
+func on_midboss_defeated(pos: Vector3, text: String) -> void:
+	_clear_fight()
+	level.reset_tiles()
+	message(text, 5.0)
+	var c: Vector2i = level.cell_of(pos)
+	# 泡噴出孔のすぐそばには魔法陣を出さない (乗ろうとして包まれないように)
+	if _near_geyser(level.center(c)):
+		var best := c
+		var best_d := 999.0
+		for dz in range(-4, 5):
+			for dx in range(-4, 5):
+				var cc: Vector2i = c + Vector2i(dx, dz)
+				if level.ch(cc) == "." and not _near_geyser(level.center(cc)) and Vector2(dx, dz).length() < best_d:
+					best_d = Vector2(dx, dz).length()
+					best = cc
+		c = best
+	level.exit_cell = c
+	level.spawn_pickup("portal", level.center(c))
+	sfx.play("clear")
+	sfx.play_bgm("dungeon")
+
+
+func _near_geyser(wp: Vector3) -> bool:
+	for g in level.spawned.get("^", []) + level.spawned.get("v", []):
+		if is_instance_valid(g) and Vector2(g.position.x - wp.x, g.position.z - wp.z).length() < 3.5:
+			return true
+	return false
+
+
+func on_boss_defeated(pos: Vector3) -> void:
+	_clear_fight()
+	message("泡の魔女「そんな… わたしのシャボンが…!」  魔女は無数の泡になってはじけた!", 6.0)
+	var gp: Vector3 = level.center(level.cell_of(pos))
+	if level.floor_type_at(gp) != "." or level.solid_at(gp):
+		gp = level.random_free_near(pos, 2, false)
+	level.spawn_pickup("goal", gp)
+	sfx.play("clear")
+	sfx.play_bgm("dungeon")
+
+
+func show_clear() -> void:
+	if state == CLEAR:
+		return
+	if gallery_mode:
+		gallery_travel("")
+		return
+	state = CLEAR
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var m := int(stat_time) / 60
+	var s := int(stat_time) % 60
+	var rank := "S  シャボン玉マスター"
+	if stat_defeats > 0 or stat_captures > 20:
+		rank = "A  泡まみれの冒険者"
+	if stat_defeats > 2 or stat_captures > 40:
+		rank = "B  シャボン玉のお気に入り"
+	var text := tr("クリアタイム   %d分 %02d秒\n閉じ込められた回数   %d 回\n自力で脱出した回数   %d 回\n割ったシャボン玉   %d 個\n倒した敵   %d 体\n力尽きた回数   %d 回\n迷宮の種   %d\n\nランク :  %s") % [m, s, stat_captures, stat_escapes, stat_pops, stat_kills, stat_defeats, run_seed, tr(rank)]
+	hud.set_clear_stats(text)
+	hud.show_screen("clear")
+	sfx.play("clear")
+
+
+func set_pause(on: bool) -> void:
+	if on and state == PLAY:
+		if OS.get_cmdline_user_args().is_empty():
+			_save_settings()
+		state = PAUSE
+		get_tree().paused = true
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		hud.show_screen("pause")
+	elif not on and state == PAUSE:
+		state = PLAY
+		get_tree().paused = false
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		hud.show_screen("")
+
+
+func restart_floor() -> void:
+	if state != PAUSE:
+		return
+	hud.show_screen("")
+	load_floor(floor_index)
+	player.hp = player.max_hp
+	get_tree().paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	state = PLAY
+	_floor_intro()
+
+
+func to_title() -> void:
+	get_tree().paused = false
+	get_tree().reload_current_scene()
+
+
+# ---- メッセージ類 ----
+
+func message(text: String, dur: float = 3.0) -> void:
+	if hud != null:
+		hud.show_message(text, dur)
+
+
+func set_prompt(text: String) -> void:
+	prompt_text = text
+	prompt_t = 0.12
+
+
+# ---- 入力 ----
+
+func _input(event: InputEvent) -> void:
+	if event.is_action_pressed("fullscreen"):
+		var w := get_window()
+		if w.mode == Window.MODE_FULLSCREEN or w.mode == Window.MODE_EXCLUSIVE_FULLSCREEN:
+			w.mode = Window.MODE_WINDOWED
+		else:
+			w.mode = Window.MODE_FULLSCREEN
+		return
+	if event.is_action_pressed("mute"):
+		sfx.toggle_mute()
+		return
+	var click: bool = event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT
+	match state:
+		TITLE:
+			if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_K:
+				cycle_skin()
+			elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_DELETE:
+				delete_skin()
+			elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_L:
+				toggle_language()
+			elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_G:
+				start_gallery()
+			elif event.is_action_pressed("confirm") or click:
+				start_game()
+		PLAY:
+			if event.is_action_pressed("pause"):
+				set_pause(true)
+			elif event.is_action_pressed("view"):
+				player.toggle_view()
+				_save_settings()
+			elif click and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		PAUSE:
+			if event.is_action_pressed("pause"):
+				set_pause(false)
+			elif event is InputEventKey and event.pressed and not event.echo:
+				if event.physical_keycode == KEY_K:
+					cycle_skin()
+				elif event.physical_keycode == KEY_DELETE:
+					delete_skin()
+				elif event.physical_keycode == KEY_L:
+					toggle_language()
+				elif event.physical_keycode == KEY_R:
+					restart_floor()
+				elif event.physical_keycode == KEY_T:
+					to_title()
+		GAMEOVER:
+			if event.is_action_pressed("confirm") or click:
+				retry()
+		CLEAR:
+			if event.is_action_pressed("confirm"):
+				to_title()
+
+
+func _process(delta: float) -> void:
+	if player == null:
+		return
+	_web_pointer_check()
+	if state == PLAY:
+		stat_time += delta
+		_tick_gimmick(delta)
+		prompt_t -= delta
+		if prompt_t <= 0.0:
+			prompt_text = ""
+	elif state == TITLE:
+		# タイトル中はカメラがゆっくり回る
+		player.yaw += delta * 0.12
+		player.refresh_pose(delta)
+		player.update_camera(delta)
+
+
+# ブラウザ版: ESC はブラウザがマウスの固定を外すのに使い、ゲームには届かない。
+# 遊んでいる途中で固定が外れたらポーズにする (固定は非同期なので、一度固定されたのを見てから)
+var _web_locked := false
+
+
+func _web_pointer_check() -> void:
+	if not OS.has_feature("web"):
+		return
+	if state != PLAY:
+		_web_locked = false
+	elif Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		_web_locked = true
+	elif _web_locked:
+		_web_locked = false
+		set_pause(true)
+
+
+# =====================================================================
+# 開発用テスト
+#   --gentest=N   : ランダム生成を N 通りの種で検証
+#   --playtest    : 入力をシミュレートして罠・敵・ボスの動作を確認
+#   --autotest=DIR: 各場面のスクリーンショットを保存
+# =====================================================================
+
+func _gentest(n: int) -> void:
+	print("[gentest] templates: ", GenScript.check_templates())
+	var fails := 0
+	var max_att := 0
+	var counts := {}
+	for fi in Levels.FLOORS.size():
+		var def: Dictionary = Levels.FLOORS[fi]
+		if not def.has("gen"):
+			continue
+		var cfg: Dictionary = def["gen"]
+		for sd in range(1, n + 1):
+			var r: Dictionary = GenScript.generate(cfg, sd * 7919 + fi)
+			if r.is_empty():
+				fails += 1
+				print("[gentest] FAIL floor %d seed %d" % [fi, sd])
+				continue
+			max_att = maxi(max_att, int(r["attempts"]))
+			for info in r["rooms"]:
+				var k := "%d:%s" % [fi, info["template"]]
+				counts[k] = int(counts.get(k, 0)) + 1
+			for sp in cfg.get("set_pieces", []):
+				var found := false
+				for info in r["rooms"]:
+					if GenScript.TEMPLATES[info["template"]].get("set", "") == sp:
+						found = true
+				if not found:
+					fails += 1
+					print("[gentest] FAIL floor %d seed %d: missing %s" % [fi, sd, sp])
+		var first: Dictionary = GenScript.generate(cfg, 7919 + fi)
+		print("[gentest] floor %d sample (seed 1):" % fi)
+		for line in first["map"]:
+			print("    ", line)
+	print("[gentest] template usage: ", counts)
+	print("[gentest] %s  fails=%d  max_attempts=%d" % ["PASS" if fails == 0 else "FAIL", fails, max_att])
+	get_tree().quit()
+
+
+func _wait(t: float) -> void:
+	await get_tree().create_timer(t, true).timeout
+
+
+func _shot(dir: String, sname: String) -> void:
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	img.save_png(dir.path_join(sname + ".png"))
+	print("[autotest] shot ", sname)
+
+
+func _look_at_node(n: Node3D, dist: float = 6.0) -> void:
+	# n の近くの空きマスにプレイヤーを置き、n の方を向かせる
+	var target: Vector3 = n.global_position
+	var best := target
+	var best_d := 999.0
+	for dz in range(-2, 3):
+		for dx in range(-2, 3):
+			var c: Vector2i = level.cell_of(target) + Vector2i(dx, dz)
+			if not level.is_ground_cell(c) or level.ch(c) == "D":
+				continue
+			var wp: Vector3 = level.center(c, level.cell_h(c))
+			var d := absf(wp.distance_to(target) - dist)
+			if wp.distance_to(target) > 2.5 and level.los(wp + Vector3(0, 1, 0), target + Vector3(0, 1, 0)) and d < best_d:
+				best_d = d
+				best = wp
+	var to := target - best
+	player.place(best, atan2(-to.x, -to.z))
+	player.invuln = 0.0
+
+
+func _report(what: String, ok: bool, detail: String = "") -> void:
+	print("[playtest] %s  %s  %s" % ["PASS" if ok else "FAIL", what, detail])
+
+
+func _skip(what: String) -> void:
+	print("[playtest] SKIP  %s  (この種では生成されなかった)" % what)
+
+
+func _wait_until(cond: Callable, timeout: float) -> bool:
+	var t := 0.0
+	while t < timeout:
+		if cond.call():
+			return true
+		await _wait(0.1)
+		t += 0.1
+	return cond.call()
+
+
+func _first(key: String) -> Node3D:
+	if not level.spawned.has(key):
+		return null
+	for n in level.spawned[key]:
+		if is_instance_valid(n):
+			return n
+	return null
+
+
+func _goto_floor(i: int) -> void:
+	for s in get_tree().get_nodes_in_group("shot"):
+		s.queue_free()
+	for s in get_tree().get_nodes_in_group("summoned") + get_tree().get_nodes_in_group("boss_prop"):
+		s.queue_free()
+	load_floor(i)
+	state = PLAY
+	get_tree().paused = false
+	await _wait(0.8)
+
+
+# 自動戦闘: 無敵状態でボスの方を向いて針を投げ続ける
+func _bot_fight(b: Node3D, limit: float) -> Array:
+	Input.action_press("attack")
+	var t := 0.0
+	var far_t := 0.0
+	var min_fps := 999.0
+	while t < limit and is_instance_valid(b) and not b.dead:
+		player.invuln = 1.0
+		player.hp = player.max_hp
+		if player.captured and not player.is_carried():
+			player.escape()
+		var tgt: Vector3 = b.global_position
+		if b.get("barrier"):
+			for c in b.cores:
+				if is_instance_valid(c):
+					tgt = c.global_position
+					break
+		var to: Vector3 = tgt - player.global_position
+		player.yaw = atan2(-to.x, -to.z)
+		# 針の届かない所にいたら近づく (テスト用の瞬間移動)
+		far_t += 0.1
+		if far_t > 3.0 and Vector2(to.x, to.z).length() > 13.0:
+			far_t = 0.0
+			player.global_position = level.random_free_near(b.global_position, 2, true) + Vector3(0, 0.05, 0)
+		await _wait(0.1)
+		t += 0.1
+		if t > 3.0:
+			min_fps = minf(min_fps, Engine.get_frames_per_second())
+			if Engine.get_frames_per_second() < 40:
+				print("[playtest] fps drop t=%.1f fps=%d shots=%d nodes=%d draws=%d" % [t, Engine.get_frames_per_second(), get_tree().get_nodes_in_group("shot").size(),
+					int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)), int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))])
+	Input.action_release("attack")
+	return [t, min_fps]
+
+
+var _fan_tested := false
+var _bat_tested := false
+var _new_tested: Dictionary = {}
+
+
+# 新しい罠・敵 (天井の噴出孔 / 泡の壁 / 灯火のかけら / 床の泡砲台 / 泡の竜巻) の確認
+func _test_new_stuff() -> void:
+	var cg: Node3D = _first("v")
+	if cg != null and not _new_tested.has("v"):
+		_new_tested["v"] = true
+		player.place(cg.position, 0.0)
+		player.invuln = 0.0
+		# 風などで流されないよう、真下に立たせ続ける
+		var ok: bool = await _wait_until(func() -> bool:
+			if not player.captured and Vector2(player.global_position.x - cg.position.x, player.global_position.z - cg.position.z).length() > 0.8:
+				player.global_position = cg.position + Vector3(0, 0.05, 0)
+			return player.captured, 8.0)
+		_report("ceiling geyser captures", ok, "d=%.1f y=%.1f inv=%.1f frozen=%s cell=%s ceil=%.1f" % [Vector2(player.global_position.x - cg.position.x, player.global_position.z - cg.position.z).length(),
+			player.global_position.y, player.invuln, str(player.frozen), level.ch(level.cell_of(cg.position)), level.ceil_h(level.cell_of(cg.position))])
+		player.clear_effects()
+	var wl: Node3D = _first("U")
+	if wl != null and not _new_tested.has("U"):
+		_new_tested["U"] = true
+		# 割れない泡の壁に向かって歩いても、通り抜けられない
+		var from: Vector3 = wl.global_position + Vector3(0, 0, 3.6)
+		if level.is_ground_cell(level.cell_of(from)) and not level.solid_at(from, 0.5):
+			player.place(from, 0.0)
+			player.invuln = 99.0
+			Input.action_press("move_f")
+			await _wait(1.5)
+			Input.action_release("move_f")
+			var dz: float = player.global_position.z - wl.global_position.z
+			_report("hard bubble wall blocks the way", dz > 1.2, "dz=%.2f" % dz)
+			player.invuln = 0.0
+	var sw: Node3D = _first("Q")
+	if sw != null and not _new_tested.has("Q"):
+		_new_tested["Q"] = true
+		sw.on_needle(Vector3.FORWARD)
+		_report("soft bubble wall pops", not sw.alive)
+	var em: Node3D = _first("e")
+	if em != null and not _new_tested.has("e"):
+		_new_tested["e"] = true
+		var e0 := embers
+		var l0 := lives
+		player.clear_effects()
+		player.place(em.position, 0.0)
+		player.invuln = 99.0
+		var eref: WeakRef = weakref(em)
+		await _wait_until(func() -> bool:
+			if player.captured:
+				player.escape()
+			return eref.get_ref() == null, 2.0)
+		player.invuln = 0.0
+		_report("ember pickup", embers == e0 + 1 or lives == l0 + 1, "embers=%d lives=%d cap=%s" % [embers, lives, str(player.captured)])
+	var tr: Node3D = _first("n")
+	if tr != null and not _new_tested.has("n"):
+		_new_tested["n"] = true
+		# 床の泡砲台: 正面に立って待つと撃ってくる / 針を当てるとノズルが詰まる
+		_look_at_node(tr, 7.0)
+		player.invuln = 99.0
+		var tref: WeakRef = weakref(tr)
+		var i0: int = tr.idx
+		var ok3: bool = await _wait_until(func() -> bool:
+			player.invuln = 99.0
+			return tref.get_ref() == null or tr.idx > i0, 9.0)
+		_report("floor turret fires [%s]" % tr.mode, ok3, "idx=%d" % tr.idx)
+		tr.on_needle(Vector3.FORWARD)
+		_report("needle clogs floor turret", tr.clog > 0.0)
+		player.invuln = 0.0
+		player.clear_effects()
+	var tn: Node3D = _first("r")
+	if tn != null and not _new_tested.has("r"):
+		_new_tested["r"] = true
+		# 泡の竜巻: 近くに立っているだけで吸い寄せられて、巻き込まれる
+		var spot: Vector3 = level.safe_point_near(tn.global_position + Vector3(2.6, 0, 0))
+		player.place(spot, 0.0)
+		player.invuln = 0.0
+		var d0: float = Vector2(spot.x - tn.global_position.x, spot.z - tn.global_position.z).length()
+		var ok4: bool = await _wait_until(func() -> bool: return player.captured, 7.0)
+		var d1: float = Vector2(player.global_position.x - tn.global_position.x, player.global_position.z - tn.global_position.z).length()
+		_report("tornado pulls in and captures", ok4, "d0=%.1f d1=%.1f y=%.2f" % [d0, d1, player.global_position.y])
+		_report("tornado pull keeps player grounded", player.global_position.y < spot.y + 2.0, "y=%.2f" % player.global_position.y)
+		player.clear_effects()
+		for k in 4:
+			tn.on_needle(Vector3.FORWARD)
+		_report("needles scatter tornado", tn.gone > 0.0)
+
+func _test_fan_and_bat() -> void:
+	var fn: Node3D = _first("F")
+	if fn != null and not _fan_tested:
+		_fan_tested = true
+		# 風の通り道に立って、風が来るまで待つ
+		var spot: Vector3 = fn.global_position + fn.dir * 2.0
+		for k in 4:
+			var cand: Vector3 = fn.global_position + fn.dir * (2.0 + k * 4.0)
+			cand.y = 0.0
+			if level.is_ground_cell(level.cell_of(cand)) and level.is_ground_cell(level.cell_of(cand + fn.dir * 3.0)):
+				spot = cand
+				break
+		spot.y = 0.0
+		player.place(spot, 0.0)
+		player.invuln = 99.0
+		var p0: Vector3 = player.global_position
+		var ok: bool = await _wait_until(func() -> bool: return (player.global_position - p0).dot(fn.dir) > 1.5 or player.captured, 7.0)
+		_report("fan blows player", ok, "moved=%.1f" % (player.global_position - p0).dot(fn.dir))
+		player.clear_effects()
+		player.invuln = 0.0
+	var bt: Node3D = _first("Z")
+	if bt != null and not _bat_tested:
+		_bat_tested = true
+		var below: Vector3 = level.safe_point_near(Vector3(bt.global_position.x, 0, bt.global_position.z) + Vector3(3, 0, 0))
+		player.place(below, 0.0)
+		player.invuln = 0.0
+		var ok2: bool = await _wait_until(func() -> bool: return bt.state == 1, 5.0)
+		_report("bat swoops", ok2)
+		# 風などで流されないよう、その場に立たせ続ける
+		var ok3: bool = await _wait_until(func() -> bool:
+			if not player.captured and player.knock_t <= 0.0 and Vector2(player.global_position.x - below.x, player.global_position.z - below.z).length() > 0.8:
+				player.global_position = below + Vector3(0, 0.05, 0)
+			return player.captured or player.bind_count() > 0 or not player.status.is_empty() or player.knock_t > 0.0, 4.0)
+		_report("bat hits with bubble", ok3, "inv=%.1f frozen=%s state=%d shield=%d cap=%s" % [player.invuln, str(player.frozen), state, player.shield, str(player.captured)])
+		player.clear_effects()
+
+
+# うまく走り抜ければ逃げ切れるか (狙える的があるときだけ針を投げ、泡沼は跳び、ダッシュを使い、
+# 横の大砲が光ったら一瞬ブレーキして先読みの弾をやり過ごす)。捕まったら、そのときのメッセージを返す
+func _chase_run(chs: Node3D, react: bool = true) -> String:
+	player.place(level.center(chs.out_a), 0.0)
+	await _wait(0.4)
+	player.invuln = 0.0
+	var cells: Array = chs.cells
+	var why := ""
+	var dash_t := 0.0
+	for i in cells.size():
+		var target: Vector3 = level.center(cells[i])
+		var guard := 0.0
+		while Vector2(player.global_position.x - target.x, player.global_position.z - target.z).length() > 0.6 and guard < 4.0:
+			if player.captured:
+				break
+			var to: Vector3 = target - player.global_position
+			player.yaw = atan2(-to.x, -to.z)
+			var fwd := Vector3(-sin(player.yaw), 0, -cos(player.yaw))
+			var aim := false
+			for tg in get_tree().get_nodes_in_group("target"):
+				var tv: Vector3 = (tg.aim_point() as Vector3) - player.global_position
+				tv.y = 0.0
+				if tv.length() < 11.0 and tv.length() > 0.5 and fwd.dot(tv.normalized()) > 0.8 and level.los(player.global_position + Vector3(0, 1.1, 0), tg.aim_point()):
+					aim = true
+			if aim:
+				Input.action_press("attack")
+			else:
+				Input.action_release("attack")
+			var brake := false
+			for cn in level.spawned.get(">", []):
+				if is_instance_valid(cn) and cn.sensor and cn.sense_t >= 0.0 and cn.global_position.distance_to(player.global_position) < 12.0:
+					brake = true
+			if brake and react:
+				Input.action_release("move_f")
+				await _wait(0.05)
+				guard += 0.05
+				continue
+			Input.action_press("move_f")
+			# 次のマスが泡沼ならジャンプ
+			var here_f: bool = level.ch(level.cell_of(player.global_position)) == "f"
+			var next_f: bool = level.ch(cells[i]) == "f" or (i + 1 < cells.size() and level.ch(cells[i + 1]) == "f" and Vector2(to.x, to.z).length() < 1.0)
+			if player.is_on_floor() and (here_f or next_f) and not Input.is_action_pressed("jump"):
+				Input.action_press("jump")
+			else:
+				Input.action_release("jump")
+			dash_t -= 0.05
+			if dash_t <= 0.0 and to.length() > 3.0:
+				dash_t = 0.9
+				Input.action_press("dash")
+			else:
+				Input.action_release("dash")
+			await _wait(0.05)
+			guard += 0.05
+		if player.captured:
+			why = "caught at cell %d/%d: %s" % [i, cells.size(), hud.msg_label.text]
+			break
+	Input.action_release("move_f")
+	Input.action_release("attack")
+	Input.action_release("jump")
+	Input.action_release("dash")
+	return why
+
+
+# 今回の新要素だけをすばやく確認する (--playtest=new)
+func _playtest_new() -> void:
+	print("[playtest] new start  seed=%d" % run_seed)
+	await _wait(0.8)
+	start_game()
+	for fi in [0, 1, 3]:
+		await _goto_floor(fi)
+		_fan_tested = false
+		await _test_fan_and_bat()
+		_new_tested.clear()
+		await _test_new_stuff()
+	# 泡ドラゴン (中ボス)
+	force_variant = 3
+	await _goto_floor(2)
+	var mb = boss
+	_report("dragon is the midboss", mb != null and mb.display_name == "泡ドラゴン")
+	if mb != null:
+		player.place(level.safe_point_near(level.center(level.cell_of(mb.position) + Vector2i(0, 3))), 0.0)
+		await _wait(0.6)
+		_report("dragon activates", mb.active)
+		var okb: bool = await _wait_until(func() -> bool:
+			player.invuln = 99.0
+			if player.captured:
+				player.escape()
+			return mb.flights > 0, 20.0)
+		_report("dragon takes off", okb)
+		mb.hp = mb.max_hp / 2 + 1
+		mb.cd = 0.1
+		var dived: bool = await _wait_until(func() -> bool:
+			player.invuln = 99.0
+			if player.captured:
+				player.escape()
+			if mb.targetable and mb.hp > mb.max_hp / 2:
+				mb.on_needle(Vector3.FORWARD)
+			return mb.mode == "dive", 40.0)
+		_report("enraged dragon dives", dived, "mode=%s hp=%d" % [mb.mode, mb.hp])
+		mb.hp = mb.max_hp
+		var res: Array = await _bot_fight(mb, 240.0)
+		_report("midboss defeated [泡ドラゴン]", not is_instance_valid(mb) or mb.dead, "time=%.1fs min_fps=%d" % [res[0], int(res[1])])
+		await _wait(0.5)
+		var portal: Node3D = null
+		for n in level.get_children():
+			if n.get("kind") == "portal":
+				portal = n
+		_report("dragon portal spawned", portal != null)
+		if floor_index == 3:
+			_report("dragon portal -> floor 3 (bot stepped on it)", true)
+		elif portal != null:
+			_report("dragon portal is away from geysers", not _near_geyser(portal.position))
+			player.clear_effects()
+			player.place(portal.position, 0.0)
+			var okp: bool = await _wait_until(func() -> bool: return floor_index == 3 and state == PLAY, 4.0)
+			_report("dragon portal -> floor 3", okp, "cap=%s state=%d frozen=%s fi=%d d=%s used=%s" % [str(player.captured), state, str(player.frozen), floor_index,
+				str(Vector2(player.global_position.x - portal.position.x, player.global_position.z - portal.position.z).length()) if is_instance_valid(portal) else "-", str(portal.used) if is_instance_valid(portal) else "-"])
+	force_variant = -1
+	# 魔女の泡の柱
+	await _goto_floor(4)
+	player.place(level.center(Vector2i(9, 8)), 0.0)
+	await _wait(0.3)
+	player.invuln = 0.0
+	var pil: Node3D = level.spawn_bubble_wall(player.global_position + Vector3(0, 0, -3.2), 1.5, true, 8.0, "heavy", true)
+	await _wait(0.6)
+	Input.action_press("move_f")
+	var ok: bool = await _wait_until(func() -> bool: return player.has_status("heavy"), 3.0)
+	Input.action_release("move_f")
+	_report("witch pillar applies its effect on touch", ok)
+	pil.queue_free()
+	player.clear_effects()
+	# 泡魅了: 吸い寄せられず、気力の減りだけが速くなる
+	var s1: Node3D = level.shoot("capture", player.global_position + Vector3(4, 1, 0), Vector3.ZERO, 0.5, 5.0, 0.0, 10.0, {"hard": true})
+	player.invuln = 0.0
+	player.hit_by_bubble("allure", 12.0)
+	var pa: Vector3 = player.global_position
+	await _wait(1.5)
+	_report("allure no longer pulls toward bubbles", Vector2(player.global_position.x - pa.x, player.global_position.z - pa.z).length() < 0.3, "moved=%.2f" % Vector2(player.global_position.x - pa.x, player.global_position.z - pa.z).length())
+	s1.queue_free()
+	print("[playtest] done")
+	get_tree().quit()
+
+# キャラクターモデル読み込みのテスト (--skintest=DIR)
+func _skintest(dir: String) -> void:
+	const SkinTest = preload("res://scripts/skin_test.gd")
+	DirAccess.make_dir_recursive_absolute(dir.path_join("モデル/tex"))
+	var pmx := dir.path_join("モデル/テスト人形.pmx")
+	SkinTest.write_test_texture(dir.path_join("モデル/tex/body.png"))
+	SkinTest.write_test_pmx(pmx, "tex\\body.png")
+	await _wait(0.5)
+	var t0 := Time.get_ticks_msec()
+	var res: Dictionary = SkinLoader.load_skin(pmx)
+	_report("pmx loads", res.get("error", "?") == "", "%s  %d ms" % [res.get("error", ""), Time.get_ticks_msec() - t0])
+	var bd: Dictionary = res.get("bones", {})
+	_report("pmx limb bones found", bd.has("arm_r") and bd.has("arm_l") and bd.has("leg_r") and bd.has("leg_l") and bd.has("knee_r") and bd.has("elbow_l"), str(bd))
+	if res.get("root") != null:
+		(res["root"] as Node).free()
+	var err: String = player.apply_skin(pmx)
+	_report("apply pmx skin", err == "" and player.skin_root != null, err)
+	start_game()
+	await _wait(0.5)
+	player.place(level.start_pos, 0.0)
+	await _wait(0.3)
+	player.frozen = true
+	player.face_yaw = player.yaw + PI
+	player.pitch = -0.15
+	await _wait(0.6)
+	# 腕は「気をつけ」の姿勢 (A ポーズの開きが戻っている) か
+	var sk: Skeleton3D = player.skin_sk
+	var sh: Vector3 = (sk.global_transform * sk.get_bone_global_pose(sk.find_bone("右腕"))).origin
+	var el: Vector3 = (sk.global_transform * sk.get_bone_global_pose(sk.find_bone("右ひじ"))).origin
+	var lsh: Vector3 = player.model.to_local(sh)
+	var lel: Vector3 = player.model.to_local(el)
+	_report("A-pose arm hangs down at idle", absf(lel.x - lsh.x) < 0.08 and lel.y < lsh.y, "dx=%.3f dy=%.3f" % [lel.x - lsh.x, lel.y - lsh.y])
+	_report("right arm on the right side", lsh.x > 0.05, "x=%.2f" % lsh.x)
+	var top: float = SkinLoader._aabb(player.skin_root, Transform3D.IDENTITY).end.y
+	_report("skin height normalized", absf(top - SkinLoader.TARGET_H) < 0.05, "h=%.2f" % top)
+	await _shot(dir, "skin_front")
+	player.velocity = Vector3(6, 0, 0)
+	await _wait(0.4)
+	await _shot(dir, "skin_walk")
+	player.velocity = Vector3.ZERO
+	player.face_yaw = player.yaw
+	await _wait(0.3)
+	await _shot(dir, "skin_back")
+	player.frozen = false
+	player.invuln = 0.0
+	player.capture(99.0, "", {"force": true})
+	await _wait(1.2)
+	player.face_yaw = player.yaw + PI
+	await _shot(dir, "skin_captured")
+	player.clear_effects()
+	player.limb_t[2] = 9.0
+	player.limb_t[3] = 9.0
+	player.limb_t[0] = 9.0
+	await _wait(0.6)
+	player.frozen = true
+	player.face_yaw = player.yaw + PI
+	await _wait(0.3)
+	await _shot(dir, "skin_shackles")
+	player.frozen = false
+	player.clear_effects()
+	# glb に書き出して読み戻す (VRM / glTF の読み込み経路)
+	var doc := GLTFDocument.new()
+	var st := GLTFState.new()
+	var glb := dir.path_join("モデル/テスト人形.glb")
+	var e1 := doc.append_from_scene(player.skin_root.get_child(0), st)
+	var e2 := doc.write_to_filesystem(st, glb) if e1 == OK else e1
+	_report("export test glb", e2 == OK, "err=%d" % e2)
+	var err2: String = player.apply_skin(glb)
+	_report("apply glb skin", err2 == "" and player.skin_root != null, err2)
+	_report("glb limb bones found", player.skin_rig.size() >= 4, "rig=%d" % player.skin_rig.size())
+	player.frozen = true
+	player.face_yaw = player.yaw + PI
+	player.velocity = Vector3(6, 0, 0)
+	await _wait(0.5)
+	await _shot(dir, "skin_glb_walk")
+	player.velocity = Vector3.ZERO
+	player.apply_skin("")
+	_report("back to default body", player.skin_root == null and player.body_meshes[0].visible)
+	print("[playtest] done")
+	get_tree().quit()
+
+
+# 英語モードの確認 (--playtest=lang --shotdir=DIR): L キーでの切り替えと、各画面の英語の表示
+func _playtest_lang() -> void:
+	print("[playtest] lang start")
+	await _wait(0.8)
+	_report("starts in Japanese", not Lang.is_en() and tr("泡の魔女") == "泡の魔女")
+	await _pt_shot("lang00_title_ja")
+	toggle_language()
+	await _wait(0.3)
+	_report("L switches to English", Lang.is_en() and tr("泡の魔女") == "Bubble Witch", tr("泡の魔女"))
+	_report("title label follows", (hud.start_label as Label).get_minimum_size().x > 400.0, str((hud.start_label as Label).get_minimum_size().x))
+	await _pt_shot("lang01_title_en")
+	start_game()
+	await _wait(1.0)
+	await _pt_shot("lang02_floor_intro")
+	# Label.text は日本語のまま (表示だけ訳される) なので、tr() を通した文で確かめる
+	player.invuln = 0.0
+	player.add_bind(2)
+	var bm := tr((hud.msg_label as Label).text)
+	_report("bind message is English", bm.contains("caught in bubble") or bm.begins_with("Both"), bm)
+	player.invuln = 0.0
+	player.apply_status("hiccup")
+	player.invuln = 0.0
+	player.apply_status("sticky")
+	player.spread_t = 10.0
+	player.shield = 2
+	await _wait(0.6)
+	await _pt_shot("lang03_hud_status")
+	player.clear_effects()
+	player.shield = 0
+	player.invuln = 0.0
+	player.status["allure"] = 5.0
+	player.capture(14.0, "", {"tint": FX.kind_color("return"), "return_t": 6.0})
+	await _wait(1.0)
+	var cm := tr((hud.msg_label as Label).text)
+	_report("capture message is English", cm.begins_with("Blub") and cm.contains("Allure"), cm)
+	await _pt_shot("lang04_captured")
+	player.clear_effects()
+	player.status.clear()
+	set_pause(true)
+	await _wait(0.3)
+	await _pt_shot("lang05_pause_en")
+	toggle_language()
+	await _wait(0.3)
+	_report("L in pause switches back to Japanese", not Lang.is_en() and tr("泡の魔女") == "泡の魔女")
+	await _pt_shot("lang06_pause_ja")
+	toggle_language()
+	set_pause(false)
+	# ギャラリー (案内板 = Label3D)
+	gallery_mode = true
+	load_floor(0)
+	_floor_intro()
+	await _wait(1.0)
+	await _pt_shot("lang07_gallery")
+	var gb: Node3D = _first("gb")
+	if gb != null:
+		gallery_jump(gb.global_position + Vector3(2.0, 0, -5.0), 0.0)
+		await _wait(0.8)
+		player.yaw = atan2(-(gb.global_position.x + 2.0 - player.global_position.x), -(gb.global_position.z - player.global_position.z))
+		player.pitch = 0.1
+		await _wait(0.6)
+		await _pt_shot("lang07b_gallery_signs")
+	gallery_travel("mid1", player.global_position)
+	await _wait(1.6)
+	_report("arena floor name is English", (hud.floor_label as Label).text.begins_with("Gallery  "), (hud.floor_label as Label).text)
+	await _pt_shot("lang08_arena")
+	gallery_mode = false
+	gallery_arena = ""
+	load_floor(0)
+	state = PLAY
+	on_player_defeated()
+	await _wait(0.4)
+	await _pt_shot("lang09_over")
+	state = PLAY
+	show_clear()
+	await _wait(0.4)
+	await _pt_shot("lang10_clear")
+	print("[playtest] done")
+	get_tree().quit()
+
+
+# 第3弾の新要素 (--playtest=new)
+# 第4弾の確認 (--playtest=new): ギャラリーの中で、新しい仕掛けをまとめて試す
+func _pt_shot(sname: String) -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shotdir="):
+			await _wait(0.15)
+			await _shot(a.split("=", true, 1)[1], sname)
+
+
+# 第5弾の確認 (--playtest=new): 一人称の閉じ込め視界 / 追跡の間の四隅 / 送風機の向き / ギャラリーの敵の部屋とボスの間 / シャボンの妖精
+func _playtest_batch5() -> void:
+	print("[playtest] batch5 start  seed=%d" % run_seed)
+	await _wait(0.8)
+	start_gallery()
+	await _wait(0.6)
+	var GalleryScript = load("res://scripts/gallery.gd")
+	_report("gallery has an enemy room", not level.enemy_room.is_empty(), str(level.enemy_room))
+	_report("enemy room buttons", level.spawned.get("gb", []).size() == 9, "n=%d" % level.spawned.get("gb", []).size())
+	_report("gallery warp lights", level.spawned.get("gw", []).size() == 9, "n=%d" % level.spawned.get("gw", []).size())
+	_report("enemy room starts empty", get_tree().get_nodes_in_group("gallery_enemy").is_empty() and get_tree().get_nodes_in_group("enemy").is_empty(),
+		"enemies=%d" % get_tree().get_nodes_in_group("enemy").size())
+	# ---- 送風機: 風の泡が風下へ流れ、壁の手前で消える ----
+	var bad: Array = []
+	for fan in level.spawned.get("F", []):
+		var gdir: Vector3 = (fan.global_transform.basis * fan.stream.direction).normalized()
+		var travel: float = fan.stream.lifetime * fan.stream.initial_velocity_max + 0.9 + fan.stream.emission_sphere_radius
+		var travel2: float = fan.streaks.lifetime * fan.streaks.initial_velocity_max + 1.0 + fan.streaks.emission_sphere_radius + 0.45
+		if gdir.dot(fan.dir) < 0.99 or travel > fan.reach + 0.05 or travel2 > fan.reach + 0.05:
+			bad.append("%s dot=%.2f travel=%.1f/%.1f reach=%.1f" % [str(fan.dir), gdir.dot(fan.dir), travel, travel2, fan.reach])
+	_report("fan particles blow downwind and stop before the wall", bad.is_empty() and level.spawned.get("F", []).size() > 0, str(bad))
+	for fan in level.spawned.get("F", []):
+		fan.state = 1
+		fan.t = 0.05
+	var f0: Node3D = _first("F")
+	if f0 != null:
+		var side := Vector3(-f0.dir.z, 0, f0.dir.x)
+		var spot: Vector3 = f0.global_position + f0.dir * 5.0 + side * 6.0
+		spot.y = 0.0
+		var to0: Vector3 = f0.global_position + f0.dir * 5.0 - spot
+		player.place(spot, atan2(-to0.x, -to0.z))
+		player.invuln = 99.0
+		await _wait(1.2)
+		await _pt_shot("fan_side")
+	# ---- 一人称の閉じ込め: 泡視界を強くしたような白い視界 ----
+	player.place(level.start_pos, 0.0)
+	player.first_person = true
+	player.capture(99.0, "", {"force": true})
+	await _wait(1.0)
+	await _pt_shot("fp_capture")
+	var hole: float = cap_param("hole")
+	_report("first person capture looks like a strong bubble-blind view", hud.cap_fp > 0.9 and hole < 0.06 and cap_param("min_alpha") > 0.15 and cap_param("irid_mix") < 0.4,
+		"hole=%.2f min=%.2f irid=%.2f" % [hole, cap_param("min_alpha"), cap_param("irid_mix")])
+	player.clear_effects()
+	player.invuln = 0.0
+	player.apply_status("blind")
+	await _wait(1.0)
+	await _pt_shot("fp_blind_reference")
+	player.clear_effects()
+	player.first_person = false
+	await _wait(0.3)
+	# ---- 追跡の間: 四隅まで繭の中 ----
+	var ta: Node3D = _first("I")
+	if ta != null:
+		var mid: Vector3 = level.center(ta.room_org + Vector2i(3, 3))
+		player.place(level.center(ta.open_cells[0]), 0.0)
+		await _wait(0.2)
+		player.place(mid, 0.0)
+		player.invuln = 99.0
+		var ok1: bool = await _wait_until(func() -> bool: return ta.state == 1, 1.5)
+		player.cam_dist = 6.0
+		player.pitch = -0.1
+		await _wait(1.0)
+		await _pt_shot("trail_dome_mid")
+		var worst := 0.0
+		for cc in [Vector2i(0, 0), Vector2i(6, 0), Vector2i(0, 6), Vector2i(6, 6)]:
+			var cp: Vector3 = level.center(ta.room_org + cc, level.cell_h(ta.room_org + cc))
+			player.global_position = cp + Vector3(0, 0.05, 0)
+			player.velocity = Vector3.ZERO
+			await _wait(0.25)
+			worst = maxf(worst, Vector2(player.global_position.x - cp.x, player.global_position.z - cp.z).length())
+		_report("trail: the dome reaches the room's corners", ok1 and worst < 0.5 and ta.state == 1, "worst=%.2f" % worst)
+		player.global_position = mid + Vector3(-11.0, 0.05, -11.0)
+		player.yaw = atan2(-1.0, -1.0) + PI
+		player.cam_dist = 7.0
+		player.pitch = -0.3
+		await _wait(0.8)
+		await _pt_shot("trail_corner")
+		player.cam_dist = 5.0
+		player.global_position = mid + Vector3(ta.DOME_LIM + 0.5, 0.05, 0.0)
+		player.velocity = Vector3(8.0, 0, 0)
+		await _wait(0.3)
+		_report("trail: still can't leave through a doorway", ta.state == 1 and player.global_position.x - mid.x <= ta.DOME_LIM + 0.05, "dx=%.2f" % (player.global_position.x - mid.x))
+		ta._abort()
+		player.invuln = 0.0
+	# ---- 敵の部屋のボタン ----
+	var btn: Node3D = null
+	for b in level.spawned.get("gb", []):
+		if b.code == "s":
+			btn = b
+	player.place(btn.global_position + Vector3(0, 0, -3.0), PI)
+	player.invuln = 99.0
+	await _wait(0.3)
+	player.global_position = btn.global_position + Vector3(0, 0.05, 0)
+	await _wait(0.4)
+	_report("stepping on a button spawns that enemy", level.gallery_count("s") == 1, "slimes=%d" % level.gallery_count("s"))
+	for i in 2:
+		var ev := InputEventAction.new()
+		ev.action = "interact"
+		ev.pressed = true
+		Input.parse_input_event(ev)
+		await _wait(0.15)
+		var ev2 := InputEventAction.new()
+		ev2.action = "interact"
+		ev2.pressed = false
+		Input.parse_input_event(ev2)
+		await _wait(0.15)
+	await _wait(0.2)
+	_report("pressing E on the button spawns more", level.gallery_count("s") == 3, "slimes=%d" % level.gallery_count("s"))
+	player.global_position = btn.global_position + Vector3(0, 0.05, -3.0)
+	await _wait(0.3)
+	player.global_position = btn.global_position + Vector3(0, 0.05, 0)
+	await _wait(0.4)
+	_report("stepping on again spawns another", level.gallery_count("s") == 4, "slimes=%d" % level.gallery_count("s"))
+	var codes: Array = []
+	for e in GalleryScript.ENEMY_BUTTONS:
+		codes.append(e[0])
+	var fail: Array = []
+	for c in codes:
+		if c != "s" and level.gallery_spawn(c) == null:
+			fail.append(c)
+	_report("every enemy button's enemy can be spawned", fail.is_empty(), str(fail))
+	var inside := 0
+	for e in get_tree().get_nodes_in_group("gallery_enemy"):
+		if level.in_room(e.global_position, level.enemy_room[0], level.enemy_room[1]):
+			inside += 1
+	_report("spawned enemies appear in the enemy room", inside == get_tree().get_nodes_in_group("gallery_enemy").size(), "%d/%d" % [inside, get_tree().get_nodes_in_group("gallery_enemy").size()])
+	player.global_position = btn.global_position + Vector3(0, 0.05, -8.0)
+	player.yaw = 0.0
+	player.cam_dist = 8.0
+	await _wait(1.5)
+	await _pt_shot("enemy_room")
+	player.cam_dist = 5.0
+	var clr: Node3D = null
+	for b in level.spawned.get("gb", []):
+		if b.code == "clear":
+			clr = b
+	player.global_position = clr.global_position + Vector3(0, 0.05, 0)
+	await _wait(0.4)
+	_report("the tidy-up button removes the enemies", get_tree().get_nodes_in_group("gallery_enemy").is_empty(), "left=%d" % get_tree().get_nodes_in_group("gallery_enemy").size())
+	player.global_position = clr.global_position + Vector3(0, 0.05, -4.0)
+	await _wait(0.3)
+	# ---- シャボンの妖精: 泡の輪 ----
+	player.clear_effects()
+	player.invuln = 0.0
+	var fy: Node3D = level.gallery_spawn("L")
+	fy.position = level.center(level.cell_of(player.global_position) + Vector2i(1, -1))
+	fy.cd = 0.0
+	var okr: bool = await _wait_until(func() -> bool: return fy.state == 2, 3.0)
+	_report("fairy makes a ring of bubbles with a gap", okr and fy.ring_shots.size() == fy.RING_N - 2, "state=%d n=%d" % [fy.state, fy.ring_shots.size()])
+	player.pitch = -0.6
+	player.cam_dist = 7.0
+	await _wait(0.6)
+	await _pt_shot("fairy_ring")
+	player.cam_dist = 5.0
+	var okc: bool = await _wait_until(func() -> bool: return player.captured, 3.5)
+	_report("staying inside the ring gets you captured", okc)
+	player.clear_effects()
+	await _wait(0.3)
+	fy.cd = 0.0
+	okr = await _wait_until(func() -> bool: return fy.state == 2, 4.0)
+	# 輪の外へ逃げる
+	var away: Vector3 = fy.ring_c + Vector3(0, 0.05, 0)
+	for dv in [Vector3(7, 0, 0), Vector3(-7, 0, 0), Vector3(0, 0, -7), Vector3(0, 0, 7)]:
+		if level.is_ground_cell(level.cell_of(fy.ring_c + dv)) and not level.solid_at(fy.ring_c + dv, 0.5):
+			away = fy.ring_c + dv + Vector3(0, 0.05, 0)
+			break
+	player.global_position = away
+	player.invuln = 99.0
+	await _wait(fy.CLOSE_T + 0.5)
+	_report("escaping the ring avoids capture", okr and not player.captured and fy.state != 2)
+	player.invuln = 0.0
+	fy.on_needle(Vector3.ZERO)
+	fy.on_needle(Vector3.ZERO)
+	await _wait(0.2)
+	_report("fairy pops after 2 needles", not is_instance_valid(fy) or fy.is_queued_for_deletion())
+	player.clear_effects()
+	# ---- ロビーの光で敵の部屋へ ----
+	var lw: Node3D = null
+	for w in level.spawned.get("gw", []):
+		if level.cell_of(w.global_position) == Vector2i(2, 6):
+			lw = w
+	player.place(lw.global_position + Vector3(0, 0, -3.0), PI)
+	await _wait(0.3)
+	player.global_position = lw.global_position + Vector3(0, 0.05, 0)
+	var okw: bool = await _wait_until(func() -> bool: return state == PLAY and level.in_room(player.global_position, level.enemy_room[0], level.enemy_room[1]), 3.0)
+	_report("lobby light jumps to the enemy room", okw, str(level.cell_of(player.global_position)))
+	# ---- ボスの間の光 → 本来の戦いの場 → 戻る ----
+	for bl in GalleryScript.BOSS_LIGHTS:
+		var a: String = bl[0]
+		var light: Node3D = null
+		for w in level.spawned.get("gw", []):
+			if w.arena == a:
+				light = w
+		if light == null:
+			_report("boss light %s exists" % a, false)
+			continue
+		player.place(light.global_position + Vector3(0, 0, -5.0), PI)
+		await _wait(0.3)
+		var back_pos: Vector3 = light.global_position + Vector3(0, 0, -6.0)
+		player.global_position = light.global_position + Vector3(0, 0.05, 0)
+		var oka: bool = await _wait_until(func() -> bool: return state == PLAY and gallery_arena == a and level.def.get("gallery_arena", false), 4.0)
+		var bname: String = str(boss.display_name) if boss != null and is_instance_valid(boss) and boss.get("display_name") != null else "?"
+		_report("light %s -> its arena" % a, oka and boss != null and level.spawned.get("gw", []).size() == 1, "%s / %s" % [level.def.get("name", ""), bname])
+		player.pitch = -0.15
+		await _wait(0.8)
+		await _pt_shot("arena_" + a)
+		player.hp = 0.0
+		on_player_defeated()
+		await _wait(0.3)
+		_report("arena %s: no game over" % a, state == PLAY and player.hp > 90.0)
+		var rw: Node3D = level.spawned["gw"][0]
+		if a == "mid0":
+			# 倒すと出る魔法陣でも戻れる
+			on_midboss_defeated(boss.global_position if boss != null else level.start_pos + Vector3(0, 0, -12), "テスト")
+			await _wait(0.3)
+			var portal: Node3D = null
+			for n in level.get_children():
+				if n.get("kind") == "portal":
+					portal = n
+			player.global_position = portal.global_position + Vector3(0, 0.05, 0) if portal != null else rw.global_position
+		else:
+			player.global_position = rw.global_position + Vector3(0, 0.05, 0)
+		var okb: bool = await _wait_until(func() -> bool: return state == PLAY and gallery_arena == "" and level.def.get("gallery", false), 4.0)
+		var dback: float = Vector2(player.global_position.x - back_pos.x, player.global_position.z - back_pos.z).length()
+		_report("arena %s -> back to the gallery hall" % a, okb and dback < 1.5, "d=%.2f" % dback)
+	print("[playtest] done")
+	get_tree().quit()
+
+
+func cap_param(nm: String) -> float:
+	return float(hud.cap_mat.get_shader_parameter(nm))
+
+
+func _playtest_batch4() -> void:
+	print("[playtest] batch4 start  seed=%d" % run_seed)
+	await _wait(0.8)
+	start_gallery()
+	await _wait(0.6)
+	_report("gallery starts", state == PLAY and gallery_mode and level.def.get("gallery", false), level.def.get("name", ""))
+	player.yaw = PI
+	player.pitch = -0.25
+	await _wait(0.5)
+	await _pt_shot("g_lobby0")
+	player.place(level.center(Vector2i(20, 4)), PI * 0.5)
+	await _wait(0.6)
+	await _pt_shot("g_lobby2")
+	player.place(level.center(Vector2i(28, 4)), -PI * 0.5)
+	await _wait(0.6)
+	await _pt_shot("g_lobby3")
+	var stands: Array = level.spawned.get("i", [])
+	_report("gallery has every sample bubble", stands.size() == 15, "stands=%d" % stands.size())
+	var need := {"I": "trail", "Y": "fork", "R": "slope", "H": "chase", "F": "fan", "Q": "bubble pillar", "^": "geyser", "&": "flower", "@": "cocoon", "r": "tornado", "a": "bounce pad"}
+	var miss: Array = []
+	for k in need:
+		if _first(k) == null:
+			miss.append(need[k])
+	_report("gallery has all exhibits", miss.is_empty(), str(miss))
+	# ---- ズーム ----
+	player.first_person = false
+	var d0: float = player.cam_dist
+	for i in 4:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_WHEEL_UP
+		ev.pressed = true
+		player._input(ev)
+	await _wait(0.8)
+	var arm_len: float = player.cam_arm.spring_length
+	_report("mouse wheel zooms in", player.cam_dist < d0 - 1.0 and arm_len < d0 - 0.8, "dist %.2f -> %.2f arm=%.2f" % [d0, player.cam_dist, arm_len])
+	player.cam_dist = 5.0
+	# ---- 見本の泡 ----
+	var sb: Node3D = stands[0]
+	player.place(sb.global_position + Vector3(0, 0, 3.0), 0.0)
+	player.invuln = 0.0
+	await _wait(0.2)
+	player.global_position = sb.global_position + Vector3(0, 0, 1.0)
+	var okc: bool = await _wait_until(func() -> bool: return player.captured, 1.5)
+	_report("touching the sample capture bubble captures", okc, sb.kind)
+	# ---- 力尽きない ----
+	player.hp = 0.5
+	await _wait(1.0)
+	_report("gallery: no game over", state == PLAY and player.hp > 90.0, "state=%d hp=%.0f" % [state, player.hp])
+	player.clear_effects()
+	# ---- 一人称の虹色 ----
+	player.first_person = true
+	player.capture(99.0, "", {"force": true})
+	await _wait(0.8)
+	await _pt_shot("fp_capture")
+	_report("first person capture overlay is dense", hud.cap_fp > 0.9 and hud.cap_amount > 0.9, "fp=%.2f amt=%.2f" % [hud.cap_fp, hud.cap_amount])
+	player.clear_effects()
+	player.first_person = false
+	# ---- 粘着の見た目 ----
+	player.invuln = 0.0
+	player.apply_status("sticky")
+	player.cam_dist = 2.2
+	player.pitch = -0.2
+	await _wait(0.8)
+	await _pt_shot("sticky")
+	player.cam_dist = 5.0
+	var vis := 0
+	for b in player.sticky_bits:
+		if (b as Node3D).visible:
+			vis += 1
+	_report("sticky bubbles cling to the body", vis >= 8 and player.sticky_bits[0] is MeshInstance3D, "visible=%d" % vis)
+	player.clear_effects()
+	await _wait(0.3)
+	# ---- 分岐路: 片方を開けたら、もう片方は押せない ----
+	var fk: Node3D = _first("Y")
+	if fk != null:
+		var g0: Dictionary = fk.gates[0]
+		var g1: Dictionary = fk.gates[1]
+		player.place(level.center(g0["buttons"][0]), 0.0)
+		player.invuln = 99.0
+		await _wait(0.4)
+		_report("fork: pressed gate opens", g0["open"])
+		_report("fork: other gate is locked", g1["locked"] and not g1["open"])
+		player.clear_effects()
+		player.place(level.center(g1["buttons"][0]), 0.0)
+		await _wait(0.5)
+		_report("fork: locked gate's button does nothing", not g1["open"] and is_instance_valid(g1["body"]))
+		player.clear_effects()
+		for n in get_tree().get_nodes_in_group("cocoon"):
+			if n.one_time:
+				n.queue_free()
+		for s in get_tree().get_nodes_in_group("summoned") + get_tree().get_nodes_in_group("shot"):
+			s.queue_free()
+		player.place(level.start_pos, 0.0)
+		await _wait(0.4)
+		_report("fork resets in the gallery after leaving", not g0["open"] and not g1["locked"] and is_instance_valid(g0["body"]))
+	# ---- 泡の林: 柱に触れると効果 ----
+	var pil: Node3D = null
+	for key in ["Q", "U"]:
+		for n in level.spawned.get(key, []):
+			if is_instance_valid(n) and n.touch and n.kind != "capture":
+				pil = n
+				break
+		if pil != null:
+			break
+	if pil != null:
+		player.clear_effects()
+		var walls: Array = level.spawned.get("Q", []) + level.spawned.get("U", [])
+		var from: Vector3 = pil.global_position + Vector3(3.2, 0, 0)
+		for dv in [Vector3(3.2, 0, 0), Vector3(-3.2, 0, 0), Vector3(0, 0, 3.2), Vector3(0, 0, -3.2), Vector3(2.3, 0, 2.3), Vector3(-2.3, 0, -2.3)]:
+			var cand: Vector3 = pil.global_position + dv
+			var clear: bool = level.is_ground_cell(level.cell_of(cand))
+			for wn in walls:
+				if wn != pil and Vector2(wn.global_position.x - cand.x, wn.global_position.z - cand.z).length() < 2.8:
+					clear = false
+			if clear:
+				from = cand
+				break
+		player.place(from, 0.0)
+		player.invuln = 0.0
+		await _wait(0.3)
+		var to: Vector3 = pil.global_position - player.global_position
+		player.yaw = atan2(-to.x, -to.z)
+		Input.action_press("move_f")
+		var okp: bool = await _wait_until(func() -> bool: return player.captured or player.bind_count() > 0 or not player.status.is_empty(), 3.0)
+		Input.action_release("move_f")
+		_report("touching a bubble pillar gives its effect", okp, "kind=%s status=%s binds=%d" % [pil.kind, str(player.status.keys()), player.bind_count()])
+		player.clear_effects()
+	else:
+		_skip("bubble pillar with an effect")
+	# ---- 風の渡り廊下 ----
+	var fans_long := 0
+	var wind_fans := 0
+	for fan in level.spawned.get("F", []):
+		if fan.off_time > 3.0:
+			fans_long += 1
+	_report("wind corridor fans rest longer", fans_long >= 4, "fans=%d" % fans_long)
+	_report("wind corridor has a safe bubble", level.wind_safe.size() >= 1)
+	if level.wind_safe.size() > 0:
+		var spot: Vector3 = level.wind_safe[0]
+		player.place(spot, 0.0)
+		player.invuln = 99.0
+		for fan in level.spawned.get("F", []):
+			if fan.off_time > 3.0:
+				fan.state = 2
+				fan.t = 3.0
+				wind_fans += 1
+		await _wait(1.5)
+		await _pt_shot("wind_safe")
+		var moved: float = Vector2(player.global_position.x - spot.x, player.global_position.z - spot.z).length()
+		_report("no wind inside the safe bubble", moved < 0.3 and not player.captured, "moved=%.2f" % moved)
+		player.invuln = 0.0
+	# ---- 追跡の間 ----
+	var ta: Node3D = _first("I")
+	if ta != null:
+		var mid: Vector3 = level.center(ta.room_org + Vector2i(3, 3))
+		player.clear_effects()
+		player.place(level.center(ta.open_cells[0]), 0.0)
+		await _wait(0.2)
+		player.place(mid, 0.0)
+		player.invuln = 0.0
+		var ok1: bool = await _wait_until(func() -> bool: return ta.state == 1, 1.5)
+		_report("trail: dome seals the room", ok1 and ta.is_sealed() and ta.flood.active)
+		player.cam_dist = 8.0
+		player.pitch = -0.35
+		await _wait(1.0)
+		await _pt_shot("trail_dome")
+		player.cam_dist = 5.0
+		# 繭から出られない
+		player.global_position = mid + Vector3(ta.DOME_LIM + 2.0, 0.05, 0)
+		await _wait(0.2)
+		var dd: float = Vector2(player.global_position.x - mid.x, player.global_position.z - mid.z).length()
+		_report("trail: dome keeps the player inside", dd < ta.DOME_LIM + 0.1, "d=%.2f" % dd)
+		player.global_position = mid + Vector3(0, 0.05, 0)
+		# 別の泡に閉じ込められていても、追いつかれたら外へ転がし出される
+		player.capture(30.0, "", {"force": true})
+		var okr: bool = await _wait_until(func() -> bool: return player.is_carried() and player.carry_roll, 8.0)
+		await _pt_shot("trail_rolled")
+		_report("trail: caught while captured -> rolled away", okr)
+		var oko: bool = await _wait_until(func() -> bool: return not player.is_carried(), 8.0)
+		var outside: bool = not level.in_room(player.global_position, ta.room_org)
+		_report("trail: rolled out of the room", oko and outside, "pos=%s" % str(level.cell_of(player.global_position)))
+		_report("trail: arena resets after rolling out", ta.state == 0 and not ta.is_sealed() and not ta.flood.active)
+		player.clear_effects()
+		# 泡があふれると足を取られる
+		player.place(mid, 0.0)
+		player.invuln = 99.0
+		await _wait_until(func() -> bool: return ta.state == 1, 1.5)
+		ta.flood.t = 0.1
+		var okf: bool = await _wait_until(func() -> bool: return ta.flood.state == 3, 6.0)
+		await _wait(0.3)
+		_report("trail: flood slows a player on the floor", okf and player.has_status("heavy"), "flood=%d" % ta.flood.state)
+		ta.t = 0.3
+		var okc2: bool = await _wait_until(func() -> bool: return ta.state == 3, 3.0)
+		_report("trail: surviving opens the dome (repeatable in gallery)", okc2 and not ta.is_sealed())
+		player.invuln = 0.0
+	print("[playtest] done")
+	get_tree().quit()
+
+
+func _playtest_batch3() -> void:
+	print("[playtest] batch3 start  seed=%d" % run_seed)
+	await _wait(0.8)
+	start_game()
+	await _wait(0.5)
+	_report("no gimmick on floor 0", gimmick == "", gimmick)
+	# ---- 新しい泡 ----
+	player.place(level.start_pos, 0.0)
+	await _wait(0.4)
+	player.invuln = 0.0
+	player.hit_by_bubble("sticky", 12.0)
+	_report("sticky status applied", player.has_status("sticky"))
+	Input.action_press("jump")
+	await _wait(0.06)
+	Input.action_release("jump")
+	_report("sticky weakens jump", player.velocity.y > 0.5 and player.velocity.y < player.JUMP_V * 0.8, "vy=%.2f" % player.velocity.y)
+	await _wait(1.0)
+	player.clear_effects()
+	var spot: Vector3 = player.global_position
+	level.spawn_lingering("sticky", spot + Vector3(0, 1, 0))
+	await _wait(0.1)
+	player.invuln = 0.0
+	await _wait(0.4)
+	_report("sticky residue sticks", player.has_status("sticky"))
+	player.clear_effects()
+	for n in get_tree().get_nodes_in_group("lingering"):
+		n.queue_free()
+	await _wait(0.1)
+	player.invuln = 0.0
+	player.hit_by_bubble("hypno", 12.0)
+	_report("hypno status applied", player.has_status("hypno"))
+	player.capture(99.0, "", {"force": true})
+	player.struggle(6.0)
+	await _wait(1.0)
+	_report("hypno drains struggle gauge faster", player.cap_progress < 2.2, "progress=%.2f" % player.cap_progress)
+	player.clear_effects()
+	player.invuln = 0.0
+	var p0: Vector3 = player.global_position
+	level.spawn_lingering("hypno", p0 + Vector3(0, 1.0, 0))
+	await _wait(0.5)
+	_report("hypno gas puts player to sleep", player.has_status("sleep"))
+	Input.action_press("move_f")
+	await _wait(0.8)
+	Input.action_release("move_f")
+	_report("sleeping player cannot move", Vector2(player.global_position.x - p0.x, player.global_position.z - p0.z).length() < 0.3)
+	player.clear_effects()
+	for n in get_tree().get_nodes_in_group("lingering"):
+		n.queue_free()
+	# ---- 泡の手錠・足かせ ----
+	await _wait(0.2)
+	player.invuln = 0.0
+	player.add_bind(1)
+	player.invuln = 0.0
+	player.add_bind(1)
+	_report("binds go to two different limbs", player.bind_count() == 2)
+	player.clear_effects()
+	player.limb_t[2] = 9.0
+	player.limb_t[3] = 9.0
+	await _wait(0.3)
+	var y0: float = player.global_position.y
+	Input.action_press("jump")
+	await _wait(0.3)
+	Input.action_release("jump")
+	_report("both legs bound: no jump", player.global_position.y < y0 + 0.2, "dy=%.2f" % (player.global_position.y - y0))
+	player.clear_effects()
+	player.limb_t[0] = 9.0
+	player.limb_t[1] = 9.0
+	var nn: int = player.needles
+	Input.action_press("attack")
+	await _wait(0.3)
+	Input.action_release("attack")
+	_report("both arms bound: no needles", player.needles == nn)
+	player.clear_effects()
+	# ---- 一人称 ----
+	player.toggle_view()
+	await _wait(0.3)
+	var cd: float = player.camera.global_position.distance_to(player.global_position + Vector3(0, 1.57, 0))
+	_report("first person camera at the eyes", cd < 0.3, "d=%.2f" % cd)
+	player.toggle_view()
+	await _wait(0.6)
+	_report("third person camera back", player.camera.global_position.distance_to(player.global_position) > 2.5)
+	# ---- 第1層・第2層の新しい部屋と罠 ----
+	for fi in [0, 1, 3]:
+		await _goto_floor(fi)
+		print("[playtest] INFO  floor %d gimmick=%s" % [fi, gimmick])
+		if fi > 0:
+			_report("floor %d has a gimmick" % fi, gimmick != "")
+		await _test_batch3_floor(fi)
+	print("[playtest] done")
+	get_tree().quit()
+
+
+func _test_batch3_floor(fi: int) -> void:
+	var fk: Node3D = _first("Y")
+	if fk != null and not _new_tested.has("Y"):
+		_new_tested["Y"] = true
+		var g: Dictionary = fk.gates[0]
+		var bc: Vector2i = g["buttons"][0]
+		player.place(level.center(bc), 0.0)
+		player.invuln = 99.0
+		await _wait(0.4)
+		_report("fork button opens its gate [%s]" % g["outcome"], g["open"] and not is_instance_valid(g["body"]))
+		await _wait(2.0)
+		player.invuln = 0.0
+		player.clear_effects()
+		for n in get_tree().get_nodes_in_group("cocoon"):
+			if n.one_time:
+				n.queue_free()
+	var fl: Node3D = _first("&")
+	if fl != null and not _new_tested.has("&"):
+		_new_tested["&"] = true
+		player.place(level.safe_point_near(fl.position + Vector3(3, 0, 0)), 0.0)
+		await _wait(0.3)
+		player.global_position = fl.position + Vector3(0, 0.05, 0)
+		player.invuln = 0.0
+		var ok: bool = await _wait_until(func() -> bool: return player.captured, 2.0)
+		_report("bubble flower captures when stepped on", ok)
+		player.clear_effects()
+		var n0 := get_tree().get_nodes_in_group("shot").size()
+		player.place(level.safe_point_near(fl.position + Vector3(0, 0, 8)), 0.0)
+		player.invuln = 99.0
+		var ok2: bool = await _wait_until(func() -> bool: return fl.state == 2, 10.0)
+		_report("bubble flower opens on its own", ok2, "shots %d -> %d" % [n0, get_tree().get_nodes_in_group("shot").size()])
+		player.invuln = 0.0
+	var cc: Node3D = _first("@")
+	if cc != null and not _new_tested.has("@"):
+		_new_tested["@"] = true
+		player.place(level.safe_point_near(cc.position + Vector3(4, 0, 0)), 0.0)
+		await _wait(0.3)
+		player.invuln = 0.0
+		player.global_position = cc.position + Vector3(1.0, 0.05, 0)
+		var ok: bool = await _wait_until(func() -> bool: return cc.is_closed(), 2.0)
+		_report("cocoon closes around player", ok)
+		player.yaw = -PI * 0.5   # 繭の中心と反対 (+x) を向いて歩く
+		Input.action_press("move_f")
+		await _wait(1.5)
+		Input.action_release("move_f")
+		var d: float = Vector2(player.global_position.x - cc.position.x, player.global_position.z - cc.position.z).length()
+		_report("cocoon keeps player inside", d < cc.R, "d=%.2f" % d)
+		var hp0: int = cc.hp
+		player.needles = player.NEEDLE_MAX
+		player._throw_needle()
+		await _wait(0.4)
+		_report("needle hits cocoon film from inside", cc.hp < hp0 or not cc.is_closed(), "hp %d -> %d" % [hp0, cc.hp])
+		for i in 5:
+			cc.on_needle(Vector3.FORWARD)
+		_report("cocoon breaks after hits", not cc.is_closed())
+		player.clear_effects()
+	var fd: Node3D = _first("L")
+	if fd != null and not _new_tested.has("L"):
+		_new_tested["L"] = true
+		var low := Vector2i(-1, -1)
+		var high := Vector2i(-1, -1)
+		for dz in 7:
+			for dx in 7:
+				var c: Vector2i = fd.room_org + Vector2i(dx, dz)
+				if level.cell_h(c) > 1.0 and high.x < 0:
+					high = c
+				elif level.ch(c) == "." and level.cell_h(c) < 0.1 and level.cell_of(level.center(c)) == c and dx > 0 and dz > 0 and dx < 6 and dz < 6 and low.x < 0:
+					low = c
+		player.place(level.center(low), 0.0)
+		player.invuln = 0.0
+		var ok: bool = await _wait_until(func() -> bool:
+			if player.global_position.distance_to(level.center(low)) > 1.0 and not player.captured:
+				player.global_position = level.center(low) + Vector3(0, 0.05, 0)
+			return player.captured, 14.0)
+		_report("flood swallows player on the floor", ok, "state=%d level=%.2f" % [fd.state, fd.level_y])
+		player.clear_effects()
+		player.place(level.center(high, 1.3), 0.0)
+		player.invuln = 0.0
+		await _wait_until(func() -> bool: return fd.state == 3, 16.0)
+		await _wait(1.0)
+		_report("standing on a raised block avoids the flood", not player.captured and fd.state >= 3, "state=%d y=%.2f" % [fd.state, player.global_position.y])
+		player.clear_effects()
+	var ta: Node3D = _first("I")
+	if ta != null and not _new_tested.has("I"):
+		_new_tested["I"] = true
+		var mid: Vector3 = level.center(ta.room_org + Vector2i(3, 3))
+		player.place(mid, 0.0)
+		player.invuln = 0.0
+		var ok: bool = await _wait_until(func() -> bool: return ta.state == 1, 1.5)
+		_report("trail arena seals the room", ok and ta.is_sealed())
+		var ok2: bool = await _wait_until(func() -> bool: return player.captured, 7.0)
+		_report("trail bubble catches an idle player", ok2)
+		player.clear_effects()
+		player.place(mid, 0.0)
+		player.invuln = 99.0
+		await _wait_until(func() -> bool: return ta.state == 1, 1.5)
+		ta.t = 0.6
+		var ok3: bool = await _wait_until(func() -> bool: return ta.state == 2, 3.0)
+		_report("surviving the trail arena opens it", ok3 and not ta.is_sealed())
+		player.place(level.safe_point_near(level.center(ta.open_cells[0]) + Vector3(0, 0, 0)), 0.0)
+		await _wait(0.3)
+		player.place(mid, 0.0)
+		await _wait(0.6)
+		_report("cleared trail arena does not trigger again", ta.state == 2)
+		player.invuln = 0.0
+	var bp: Node3D = _first("a")
+	if bp != null and not _new_tested.has("a"):
+		_new_tested["a"] = true
+		player.place(bp.global_position + Vector3(0, 0.3, 0), 0.0)
+		player.invuln = 99.0
+		var maxy := -99.0
+		for i in 30:
+			await _wait(0.05)
+			maxy = maxf(maxy, player.global_position.y)
+		_report("bounce bubble launches player high", maxy > bp.global_position.y + 2.5, "maxy=%.2f pad=%.2f" % [maxy, bp.global_position.y])
+		player.clear_effects()
+		player.invuln = 0.0
+	var tn: Node3D = _first("r")
+	if tn != null and not _new_tested.has("r2"):
+		_new_tested["r2"] = true
+		var spot: Vector3 = level.safe_point_near(tn.global_position + Vector3(1.5, 0, 0))
+		player.place(spot, 0.0)
+		player.invuln = 0.0
+		var okc: bool = await _wait_until(func() -> bool: return player.captured, 7.0)
+		if okc:
+			player.escape()
+			var again: bool = await _wait_until(func() -> bool: return player.captured, 3.0)
+			_report("no tornado re-capture right after escaping", not again)
+		else:
+			_skip("tornado re-capture (not captured)")
+		player.clear_effects()
+
+
+# 狭い通路だけをすばやく確認する (--playtest=quick)
+func _playtest_quick() -> void:
+	print("[playtest] quick start  seed=%d" % run_seed)
+	await _wait(0.8)
+	start_game()
+	for fi in [1, 3]:
+		await _goto_floor(fi)
+		var chs: Node3D = _first("H")
+		if chs != null:
+			for k in 3:
+				var why: String = await _chase_run(chs)
+				_report("skilled run escapes the chaser (floor %d try %d)" % [fi, k], why == "", why)
+				player.clear_effects()
+				await _wait(1.0)
+			var hits := 0
+			for k in 3:
+				var why2: String = await _chase_run(chs, false)
+				if why2 != "":
+					hits += 1
+					print("[playtest] INFO  careless run: ", why2)
+				player.clear_effects()
+				await _wait(1.0)
+			var nf := 0
+			var ns := 0
+			for cn in level.spawned.get(">", []):
+				if cn.sensor:
+					ns += 1
+					nf += cn.fired
+			print("[playtest] INFO  careless runs caught %d / 3 (floor %d)  sensor cannons=%d fired=%d pops=%d" % [hits, fi, ns, nf, stat_pops])
+		if fi == 1:
+			# 全体テストと同じ順番: 帰還の泡 → 送風機・コウモリ → 新しい罠
+			player.place(level.start_pos, 0.0)
+			await _wait(0.3)
+			player.invuln = 0.0
+			player.hit_by_bubble("return", 10.0)
+			await _wait_until(func() -> bool: return not player.captured and state == PLAY, 9.0)
+			print("[playtest] INFO  after return: frozen=%s state=%d inv=%.1f" % [str(player.frozen), state, player.invuln])
+			_fan_tested = false
+			_bat_tested = false
+			await _test_fan_and_bat()
+		_new_tested.clear()
+		await _test_new_stuff()
+	print("[playtest] done")
+	get_tree().quit()
+
+
+func _playtest() -> void:
+	print("[playtest] start  seed=%d" % run_seed)
+	await _wait(0.8)
+	start_game()
+	await _wait(0.6)
+	var p0: Vector3 = player.global_position
+	Input.action_press("move_f")
+	await _wait(1.0)
+	Input.action_release("move_f")
+	_report("move", player.global_position.distance_to(p0) > 2.0, "dist=%.1f" % player.global_position.distance_to(p0))
+	player.place(level.start_pos, 0.0)
+	await _wait(0.3)
+	Input.action_press("jump")
+	await _wait(0.3)
+	Input.action_release("jump")
+	_report("jump", player.global_position.y > 0.5, "y=%.2f" % player.global_position.y)
+	await _wait(1.0)
+	_report("fps floor0", Engine.get_frames_per_second() > 30.0, "fps=%d" % Engine.get_frames_per_second())
+
+	player.invuln = 0.0
+	player.capture(14.0)
+	var hp0: float = player.hp
+	for i in 60:
+		Input.action_press("jump")
+		await _wait(0.04)
+		Input.action_release("jump")
+		await _wait(0.04)
+		if not player.captured:
+			break
+	_report("struggle escape", not player.captured, "hp lost=%.1f" % (hp0 - player.hp))
+	await _wait(0.3)
+
+	# ---- 第1層 ----
+	var ok := false
+	var ro: Node3D = _first("R")
+	if ro != null:
+		# 坂の途中に立って待つ → 転がるシャボン玉に巻き込まれて坂の下へ
+		var mid: Vector3 = ro.global_position.lerp(ro.bottom, 0.45)
+		mid.y = level.floor_h(mid)
+		var to: Vector3 = ro.global_position - mid
+		player.place(mid, atan2(-to.x, -to.z))
+		player.invuln = 0.0
+		ok = await _wait_until(func() -> bool: return player.captured, 20.0)
+		_report("roller captures", ok)
+		ok = await _wait_until(func() -> bool: return player.captured and not player.is_carried(), 6.0)
+		var dbot: float = Vector2(player.global_position.x - ro.bottom.x, player.global_position.z - ro.bottom.z).length()
+		_report("roller carries to slope bottom", ok and dbot < 1.5, "dist=%.2f" % dbot)
+		player.clear_effects()
+		# 坂のくぼみ (安全地帯) にいれば当たらない
+		var alc: Vector3 = Vector3.ZERO
+		var found := false
+		for dz in 7:
+			for dx in 7:
+				var c: Vector2i = level.cell_of(mid) + Vector2i(dx - 3, dz - 3)
+				var cc: Vector3 = level.center(c)
+				var lat: float = absf((cc - ro.global_position).dot(ro.lateral))
+				if level.hmap.has(c) and lat > 7.0 and absf(level.hmap[c].y) + absf(level.hmap[c].z) > 0.01:
+					alc = cc
+					found = true
+		if found:
+			alc.y = level.floor_h(alc)
+			player.place(alc, 0.0)
+			player.invuln = 0.0
+			await _wait(6.0)
+			_report("slope alcove is safe", not player.captured)
+			player.clear_effects()
+		# 坂を歩いて登れるか / 上側の急な坂を登れるか
+		player.place(ro.bottom, atan2(-(ro.global_position - ro.bottom).x, -(ro.global_position - ro.bottom).z))
+		player.invuln = 99.0
+		Input.action_press("move_f")
+		ok = await _wait_until(func() -> bool: return player.global_position.y > 2.8, 6.0)
+		Input.action_release("move_f")
+		_report("walk up the slope", ok, "y=%.2f" % player.global_position.y)
+		# 急な坂の下の方 (行き止まりの部屋でも坂自体はある)
+		var behind: Vector3 = ro.global_position - ro.down * 5.6
+		behind.y = level.floor_h(behind)
+		if level.hmap.has(level.cell_of(behind)):
+			var to2: Vector3 = ro.global_position - behind
+			player.place(behind, atan2(-to2.x, -to2.z))
+			player.invuln = 99.0
+			Input.action_press("move_f")
+			ok = await _wait_until(func() -> bool: return player.global_position.y > 2.8, 4.0)
+			Input.action_release("move_f")
+			_report("climb the steep back ramp", ok, "y=%.2f" % player.global_position.y)
+		player.invuln = 0.0
+		player.clear_effects()
+	else:
+		_skip("roller")
+
+	var gy: Node3D = _first("^")
+	if gy != null:
+		player.place(gy.position, 0.0)
+		player.invuln = 0.0
+		ok = await _wait_until(func() -> bool: return player.captured, 6.0)
+		_report("geyser captures", ok)
+		player.charms = 1
+		Input.action_press("charm")
+		await _wait(0.1)
+		Input.action_release("charm")
+		_report("charm escape", not player.captured and player.charms == 0)
+		# 予兆中に吸い寄せられる
+		player.clear_effects()
+		await _wait_until(func() -> bool: return gy.stage == 0, 6.0)
+		var sp: Vector3 = level.safe_point_near(gy.position + Vector3(3.2, 0, 0))
+		for dv in [Vector3(3.2, 0, 0), Vector3(-3.2, 0, 0), Vector3(0, 0, 3.2), Vector3(0, 0, -3.2)]:
+			var cand: Vector3 = gy.position + dv
+			if level.is_ground_cell(level.cell_of(cand)) and not level.solid_at(cand, 0.4):
+				sp = cand
+				break
+		player.place(sp, 0.0)
+		player.invuln = 99.0
+		await _wait_until(func() -> bool: return gy.stage == 1, 6.0)
+		var dg0: float = Vector2(player.global_position.x - gy.position.x, player.global_position.z - gy.position.z).length()
+		await _wait(0.5)
+		var dg1: float = Vector2(player.global_position.x - gy.position.x, player.global_position.z - gy.position.z).length()
+		_report("geyser sucks player in", dg1 < dg0 - 0.6, "d %.1f -> %.1f" % [dg0, dg1])
+		player.invuln = 0.0
+		player.clear_effects()
+	else:
+		_skip("geyser")
+
+	var pl: Node3D = _first("P")
+	if pl != null:
+		# 踏んですぐ歩いて離れても、泡のドームに捕まる
+		player.place(pl.position + Vector3(1.6, 0, 0), PI * 0.5)
+		await _wait(0.4)
+		player.invuln = 0.0
+		player.global_position = pl.position + Vector3(1.0, 0.05, 0)
+		player.yaw = -PI * 0.5
+		Input.action_press("move_f")
+		ok = await _wait_until(func() -> bool: return player.captured or pl.state == 2, 2.0)
+		await _wait(0.6)
+		Input.action_release("move_f")
+		_report("plate dome catches walking player", player.captured)
+		player.clear_effects()
+	else:
+		_skip("plate")
+
+	var dr: Node3D = _first("C")
+	if dr != null:
+		var cy: float = level.ceil_h(level.cell_of(dr.global_position))
+		_report("ceiling bubble is embedded", dr.bub.position.y > cy - 0.4, "y=%.2f ceil=%.1f" % [dr.bub.position.y, cy])
+		player.place(level.safe_point_near(dr.global_position), 0.0)
+		player.invuln = 0.0
+		ok = await _wait_until(func() -> bool: return player.captured, 3.0)
+		_report("ceiling bubble drops on player", ok)
+		player.clear_effects()
+	else:
+		_skip("ceiling bubble")
+
+	# パワーアップ
+	player.place(level.start_pos, 0.0)
+	await _wait(0.3)
+	player.shield = 1
+	player.invuln = 0.0
+	player.hit_by_bubble("capture", 14.0)
+	_report("shield blocks a bubble", not player.captured and player.shield == 0)
+	player.spread_t = 5.0
+	var nb := 0
+	for n in level.get_children():
+		if n.get("max_dist") != null:
+			nb += 1
+	player._throw_needle()
+	var na := 0
+	for n in level.get_children():
+		if n.get("max_dist") != null:
+			na += 1
+	_report("spread needle throws 3", na - nb >= 3, "n=%d" % (na - nb))
+	player.spread_t = 0.0
+	player.clear_effects()
+	# 針の残数: 連続で投げると尽きて、少し待つと戻る
+	player.needles = player.NEEDLE_MAX
+	for i in player.NEEDLE_MAX:
+		player._throw_needle()
+	_report("needle stock runs out", player.needles == 0)
+	await _wait(player.NEEDLE_REGEN * 1.6)
+	_report("needle stock regenerates", player.needles >= 1, "n=%d" % player.needles)
+	# 泡魅了: 閉じ込められると気力の減りが速い
+	player.invuln = 0.0
+	player.hp = player.max_hp
+	player.hit_by_bubble("allure", 12.0)
+	_report("allure status applied", player.has_status("allure"))
+	player.capture(99.0, "", {"force": true})
+	var hpa: float = player.hp
+	await _wait(1.0)
+	_report("allure speeds up stamina drain", hpa - player.hp > player.DRAIN * 1.8, "lost=%.1f/s" % (hpa - player.hp))
+	player.clear_effects()
+	player.hp = player.max_hp
+
+	var hs: Node3D = _first("x")
+	if hs != null:
+		player.place(hs.position, 0.0)
+		player.invuln = 0.0
+		ok = await _wait_until(func() -> bool: return player.captured, 3.0)
+		_report("hidden switch captures", ok)
+		player.clear_effects()
+	else:
+		_skip("hidden switch")
+
+	var td: Node3D = _first("t")
+	if td != null:
+		var tc: Vector2i = td.cell
+		var safe: Vector3 = level.safe_point_near(level.center(tc))
+		player.place(safe, 0.0)
+		await _wait(0.3)
+		player.place(level.center(tc), 0.0)
+		player.last_safe = safe
+		player.invuln = 0.0
+		ok = await _wait_until(func() -> bool: return player.captured, 4.0)
+		_report("trapdoor drops into pit", ok and td.is_open())
+		ok = await _wait_until(func() -> bool: return player.captured and not player.is_carried(), 6.0)
+		_report("pit returns player to ground", ok and player.global_position.y > 0.3 and level.is_ground_cell(level.cell_of(player.global_position)), "pos=%s" % str(player.global_position))
+		player.clear_effects()
+	else:
+		_skip("trapdoor")
+
+	var cr: Node3D = _first("K")
+	if cr != null:
+		_look_at_node(cr, 6.0)
+		player.invuln = 0.0
+		var nshots := get_tree().get_nodes_in_group("shot").size()
+		ok = await _wait_until(func() -> bool: return get_tree().get_nodes_in_group("shot").size() > nshots, 8.0)
+		_report("crab blows bubbles", ok)
+		player.clear_effects()
+		var k0 := stat_kills
+		var cr_ref: WeakRef = weakref(cr)
+		_look_at_node(cr, 5.0)
+		player.invuln = 99.0
+		Input.action_press("attack")
+		ok = false
+		for i in 80:
+			if stat_kills > k0 or cr_ref.get_ref() == null:
+				ok = true
+				break
+			var to: Vector3 = cr.global_position - player.global_position
+			player.yaw = atan2(-to.x, -to.z)
+			await _wait(0.1)
+		Input.action_release("attack")
+		player.invuln = 0.0
+		_report("needle kills crab", ok)
+	else:
+		_skip("crab")
+
+	# 新しい色の泡
+	player.place(level.start_pos, 0.0)
+	await _wait(0.2)
+	player.invuln = 0.0
+	player.hit_by_bubble("bounce", 12.0, Vector3.RIGHT * 6.0)
+	await _wait(0.1)
+	_report("bounce knocks back", Vector2(player.velocity.x, player.velocity.z).length() > 4.0 or player.knock_t > 0.0)
+	player.clear_effects()
+	player.invuln = 0.0
+	player.hit_by_bubble("hiccup", 12.0)
+	var y0: float = player.global_position.y
+	var maxy := y0
+	for i in 60:
+		await _wait(0.05)
+		maxy = maxf(maxy, player.global_position.y)
+	_report("hiccup makes you hop", maxy > y0 + 0.4, "dy=%.2f" % (maxy - y0))
+	player.clear_effects()
+	player.invuln = 0.0
+	player.hit_by_bubble("dark", 12.0)
+	await _wait(1.0)
+	_report("dark dims lantern", player.lantern.light_energy < 0.2)
+	player.clear_effects()
+
+	var dc: Vector2i = level.doors.keys()[0]
+	player.keys = 1
+	var dside: Vector3 = level.safe_point_near(level.center(dc) + Vector3(0, 0, -4.0))
+	for dv in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)]:
+		if level.is_ground_cell(dc + dv):
+			dside = level.center(dc + dv) - Vector3(dv.x, 0, dv.y) * 1.5
+			break
+	player.place(dside, 0.0)
+	await _wait(0.5)
+	_report("door opens with key", level.doors.is_empty() and player.keys == 0)
+	player.place(level.center(level.exit_cell), 0.0)
+	ok = await _wait_until(func() -> bool: return floor_index == 1 and state == PLAY, 4.0)
+	_report("portal -> floor 1", ok)
+
+	# ---- 第2層 ----
+	await _wait(0.5)
+	_report("fps floor1", Engine.get_frames_per_second() > 30.0, "fps=%d" % Engine.get_frames_per_second())
+	var pil: Node3D = _first("o")
+	if pil != null:
+		# 足場に乗ってから穴へ落ちる → 手前の床に戻される
+		var safe2: Vector3 = level.safe_point_near(pil.position)
+		player.place(safe2, 0.0)
+		await _wait(0.3)
+		player.place(pil.position, 0.0)
+		await _wait(0.4)
+		_report("pillar holds player", player.is_on_floor() and player.global_position.y > -0.3, "y=%.2f" % player.global_position.y)
+		player.global_position += Vector3(2.2, 0, 0) if level.ch(level.cell_of(pil.position + Vector3(4, 0, 0))) == "p" else Vector3(0, 0, 2.2)
+		player.invuln = 0.0
+		ok = await _wait_until(func() -> bool: return player.captured, 3.0)
+		_report("falling into bubble pool captures", ok)
+		ok = await _wait_until(func() -> bool: return player.captured and not player.is_carried(), 8.0)
+		var dsafe: float = player.global_position.distance_to(safe2 + Vector3(0, 0.9, 0))
+		_report("pool returns player before athletic", ok and level.is_ground_cell(level.cell_of(player.global_position)), "dist=%.1f" % dsafe)
+		player.clear_effects()
+	else:
+		_skip("athletic")
+	var mv: Node3D = _first("u")
+	if mv != null:
+		var a0: Vector3 = mv.global_position
+		await _wait(1.0)
+		_report("moving platform moves", mv.global_position.distance_to(a0) > 0.5)
+	var sk: Node3D = _first("q")
+	if sk != null:
+		player.place(sk.position, 0.0)
+		player.invuln = 99.0
+		ok = await _wait_until(func() -> bool: return sk.position.y < -1.0, 3.0)
+		_report("sinking pillar sinks", ok)
+		player.invuln = 0.0
+		await _wait(1.5)
+		player.clear_effects()
+
+	var chs: Node3D = _first("H")
+	if chs != null:
+		player.place(level.center(chs.out_a), 0.0)
+		await _wait(0.3)
+		player.global_position = level.center(chs.cells[0]) + Vector3(0, 0.05, 0)
+		player.invuln = 0.0
+		ok = await _wait_until(func() -> bool: return chs.state == 1, 2.0)
+		_report("chase corridor triggers", ok)
+		ok = await _wait_until(func() -> bool: return player.captured, 6.0)
+		_report("chaser catches idle player", ok)
+		ok = await _wait_until(func() -> bool: return player.captured and not player.is_carried(), 8.0)
+		var dout: float = Vector2(player.global_position.x - level.center(chs.out_a).x, player.global_position.z - level.center(chs.out_a).z).length()
+		_report("chaser rolls player back to entrance", ok and dout < 1.5, "dist=%.2f" % dout)
+		player.clear_effects()
+		var why: String = await _chase_run(chs)
+		_report("skilled run escapes the chaser", why == "", why)
+		player.clear_effects()
+		await _wait(0.5)
+	else:
+		_skip("chase corridor")
+
+	var jl: Node3D = _first("J")
+	if jl != null:
+		player.place(level.safe_point_near(jl.global_position), 0.0)
+		player.invuln = 0.0
+		var ns := get_tree().get_nodes_in_group("shot").size()
+		ok = await _wait_until(func() -> bool: return get_tree().get_nodes_in_group("shot").size() > ns, 8.0)
+		_report("jellyfish drops bubbles", ok)
+		player.clear_effects()
+	else:
+		_skip("jellyfish")
+
+	# 帰還の泡: 時間切れで灯火へ
+	var far: Vector3 = respawn_pos
+	for z in level.h:
+		for x in level.w:
+			var c := Vector2i(x, z)
+			if level.ch(c) != "." or level.hmap.has(c) or absi(c.x - level.exit_cell.x) + absi(c.y - level.exit_cell.y) < 4:
+				continue
+			var wp: Vector3 = level.center(c)
+			if wp.distance_to(respawn_pos) > far.distance_to(respawn_pos):
+				far = wp
+	player.place(far, 0.0)
+	await _wait(0.2)
+	player.invuln = 0.0
+	player.hit_by_bubble("return", 10.0)
+	_report("return bubble captures", player.captured and player.return_t > 0.0)
+	ok = await _wait_until(func() -> bool: return not player.captured and state == PLAY and player.global_position.distance_to(respawn_pos) < 2.0, 9.0)
+	_report("return bubble sends to checkpoint", ok, "d=%.1f" % player.global_position.distance_to(respawn_pos))
+
+	# 送風機・コウモリ (この層か次の層にあれば)
+	await _test_fan_and_bat()
+	await _test_new_stuff()
+
+	# ---- 中ボス (4種類すべて) ----
+	for vi in 4:
+		force_variant = vi
+		await _goto_floor(2)
+		var mb = boss
+		var nm: String = mb.display_name if mb != null else "?"
+		_report("fps midboss floor [%s]" % nm, Engine.get_frames_per_second() > 30.0, "fps=%d" % Engine.get_frames_per_second())
+		if mb == null:
+			_report("midboss exists [%d]" % vi, false)
+			continue
+		player.place(level.safe_point_near(level.center(level.cell_of(mb.position) + Vector2i(0, 3))), 0.0)
+		await _wait(0.6)
+		_report("midboss activates [%s]" % nm, mb.active)
+		await _wait(3.0)
+		_report("midboss summons minions [%s]" % nm, get_tree().get_nodes_in_group("summoned").size() > 0 or vi >= 2, "n=%d" % get_tree().get_nodes_in_group("summoned").size())
+		if vi == 3:
+			# 泡ドラゴン: ブレスと飛行を見てから戦う
+			var ns0 := get_tree().get_nodes_in_group("shot").size()
+			var okb: bool = await _wait_until(func() -> bool:
+				player.invuln = 99.0
+				return mb.flights > 0, 20.0)
+			_report("dragon takes off", okb, "shots=%d (before %d)" % [get_tree().get_nodes_in_group("shot").size(), ns0])
+			player.invuln = 0.0
+		var res: Array = await _bot_fight(mb, 200.0)
+		_report("midboss defeated [%s]" % nm, not is_instance_valid(mb) or mb.dead, "time=%.1fs min_fps=%d" % [res[0], int(res[1])])
+		await _wait(0.5)
+		var portal: Node3D = null
+		for n in level.get_children():
+			if n.get("kind") == "portal":
+				portal = n
+		_report("midboss portal spawned [%s]" % nm, portal != null or floor_index == 3)
+		if floor_index == 3:
+			# ボットが倒した場所にそのまま魔法陣が出て、乗ってしまった
+			if vi != 3:
+				force_variant = vi + 1
+				await _goto_floor(2)
+		elif portal != null and vi == 3:
+			player.clear_effects()
+			player.place(portal.position, 0.0)
+			ok = await _wait_until(func() -> bool: return floor_index == 3 and state == PLAY, 4.0)
+			_report("portal -> floor 3", ok, "cap=%s frozen=%s state=%d near_geyser=%s" % [str(player.captured), str(player.frozen), state, str(_near_geyser(portal.position)) if is_instance_valid(portal) else "-"])
+	force_variant = -1
+	await _test_fan_and_bat()
+	await _test_new_stuff()
+	# ---- 第3層 ----
+	if floor_index != 3:
+		await _goto_floor(3)
+	await _wait(0.5)
+	_report("fps floor3", Engine.get_frames_per_second() > 30.0, "fps=%d" % Engine.get_frames_per_second())
+	var bridge_c := Vector2i(-1, -1)
+	for c in level.bridges:
+		bridge_c = c
+		break
+	if bridge_c.x >= 0:
+		player.place(level.center(bridge_c), 0.0)
+		player.last_safe = level.safe_point_near(level.center(bridge_c))
+		await _wait(0.3)
+		_report("bridge holds player", player.is_on_floor(), "y=%.2f" % player.global_position.y)
+		player.invuln = 0.0
+		var side := Vector3.RIGHT if level.bridges[bridge_c] else Vector3.BACK
+		player.hit_by_bubble("bounce", 12.0, side * 6.0)
+		ok = await _wait_until(func() -> bool: return player.captured, 3.0)
+		_report("bounce bubble knocks off bridge into pool", ok)
+		player.clear_effects()
+		var bounce_cannons := 0
+		for cn in level.spawned.get(">", []):
+			if cn.kinds.has("bounce"):
+				bounce_cannons += 1
+		_report("bridge has bounce cannons", bounce_cannons >= 3, "n=%d" % bounce_cannons)
+	else:
+		_skip("bridge")
+
+	await _test_new_stuff()
+
+	# ---- ボス ----
+	await _goto_floor(4)
+	player.place(level.center(Vector2i(9, 8)), 0.0)
+	var b = boss
+	await _wait(1.0)
+	# 帰還の泡 → 魔女に吸い寄せられて気力を吸われる
+	player.invuln = 0.0
+	player.hp = player.max_hp
+	b.hp = 40
+	var d0: float = player.global_position.distance_to(b.global_position)
+	player.hit_by_bubble("return", 10.0)
+	await _wait(2.5)
+	var d1: float = player.global_position.distance_to(b.global_position)
+	_report("boss return bubble pulls toward witch", player.captured and d1 < d0 - 2.0, "d %.1f -> %.1f" % [d0, d1])
+	ok = await _wait_until(func() -> bool: return not player.captured, 5.0)
+	_report("witch absorbs stamina", ok and player.hp < player.max_hp - 20.0 and b.hp > 40, "hp=%d boss=%d" % [int(player.hp), b.hp])
+	b.hp = b.max_hp
+	player.hp = player.max_hp
+	# 魔女の泡の柱: 触れると、その色の泡の効果を受ける
+	player.place(level.center(Vector2i(9, 8)), 0.0)
+	await _wait(0.3)
+	player.invuln = 0.0
+	var wpil: Node3D = level.spawn_bubble_wall(player.global_position + Vector3(0, 0, -3.2), 1.5, true, 8.0, "heavy", true)
+	await _wait(0.6)
+	Input.action_press("move_f")
+	ok = await _wait_until(func() -> bool: return player.has_status("heavy"), 3.0)
+	Input.action_release("move_f")
+	_report("witch pillar applies its effect on touch", ok, "dz=%.1f" % (player.global_position.z - wpil.global_position.z))
+	wpil.queue_free()
+	player.clear_effects()
+	player.place(level.center(Vector2i(9, 8)), 0.0)
+	await _wait(0.3)
+	var res2: Array = await _bot_fight(b, 200.0)
+	_report("boss defeated", not is_instance_valid(b) or b.dead, "time=%.1fs min_fps=%d" % [res2[0], int(res2[1])])
+	await _wait(0.5)
+	var goal: Node3D = null
+	for n in level.get_children():
+		if n.get("kind") == "goal":
+			goal = n
+	_report("goal spawned", goal != null)
+	if goal != null:
+		player.place(goal.position, 0.0)
+		ok = await _wait_until(func() -> bool: return state == CLEAR, 3.0)
+		_report("clear screen", ok)
+
+	# 割れないシャボン玉
+	state = PLAY
+	get_tree().paused = false
+	var hs2: Node3D = level.shoot("capture", player.global_position + Vector3(0, 1, -6), Vector3.ZERO, 0.5, 5.0, 0.0, 10.0, {"hard": true})
+	_report("hard bubble is not targetable", not hs2.is_in_group("target"))
+	hs2.queue_free()
+	await _wait(0.1)
+
+	# 力尽きる → やり直し
+	player.hp = 0.5
+	player.invuln = 0.0
+	player.capture(30.0)
+	ok = await _wait_until(func() -> bool: return state == GAMEOVER, 3.0)
+	_report("game over", ok)
+	var lv0 := lives
+	retry()
+	_report("retry", state == PLAY and player.hp == player.max_hp and not player.captured)
+	_report("defeat costs a life", lives == lv0 and lv0 == START_LIVES - 1, "lives=%d" % lives)
+	# 灯がすべて消える → 新しい迷宮の入口から
+	lives = 1
+	player.hp = 0.5
+	player.invuln = 0.0
+	player.capture(30.0, "", {"force": true})
+	ok = await _wait_until(func() -> bool: return state == GAMEOVER, 3.0)
+	retry()
+	await _wait(0.5)
+	_report("last life lost restarts the run", ok and state == PLAY and floor_index == 0 and lives == START_LIVES, "floor=%d lives=%d" % [floor_index, lives])
+	print("[playtest] done")
+	get_tree().quit()
+
+
+func _autotest(dir: String) -> void:
+	print("[autotest] start -> ", dir)
+	DirAccess.make_dir_recursive_absolute(dir)
+	await _wait(1.2)
+	await _shot(dir, "00_title")
+	start_game()
+	await _wait(1.5)
+	await _shot(dir, "01_start")
+	player.invuln = 0.0
+	player.capture(14.0, "", {"tint": FX.kind_color("return"), "return_t": 6.0})
+	await _wait(1.2)
+	await _shot(dir, "02_captured_return")
+	player.clear_effects()
+	player.invuln = 0.0
+	player.add_bind(2)
+	player.apply_status("hiccup")
+	player.invuln = 0.0
+	player.apply_status("dark")
+	await _wait(0.8)
+	await _shot(dir, "03_dark_hiccup")
+	player.clear_effects()
+
+	var n := 4
+	var keys := ["R", "H", "o", "u", "x", "t", "^", "v", "P", ">", "F", "n", "C", "O", "W", "Q", "U", "T", "M", "e", "s", "m", "K", "J", "Z", "r", "E", "X", "B", "&", "@", "a", "L", "I", "Y"]
+	if not shot_only.is_empty():
+		keys = keys.filter(func(k: String) -> bool: return shot_only.has(k))
+	for fi in Levels.FLOORS.size():
+		if fi > 0:
+			load_floor(fi)
+			await _wait(0.6)
+		await _shot(dir, "%02d_floor%d_start" % [n, fi])
+		n += 1
+		for key in keys:
+			var node: Node3D = _first(key)
+			if node == null:
+				continue
+			if key == "R":
+				# 坂の下から見上げる
+				var to: Vector3 = node.global_position - node.bottom
+				player.place(node.bottom, atan2(-to.x, -to.z))
+				player.pitch = -0.05
+				player.invuln = 99.0
+			elif key == "H":
+				player.place(level.center(node.out_a), 0.0)
+				await _wait(0.2)
+				player.global_position = level.center(node.cells[1]) + Vector3(0, 0.05, 0)
+				var to2: Vector3 = level.center(node.cells[2]) - level.center(node.cells[1])
+				player.yaw = atan2(to2.x, to2.z)
+				player.invuln = 99.0
+			elif key == "I" or key == "L":
+				# 部屋の入口側から見渡す
+				var org: Vector2i = node.room_org
+				player.place(level.center(org + Vector2i(3, 6)), 0.0)
+				player.pitch = -0.25
+				player.invuln = 99.0
+				if key == "L":
+					node.level_y = 0.7
+					node.state = 3
+					node.t = 99.0
+					node.was_inside = true
+			elif key == "Y":
+				var gc: Vector2i = node.gates[0]["cell"]
+				var bc: Vector2i = node.gates[0]["buttons"][0]
+				var bp: Vector3 = level.center(bc)
+				var away: Vector3 = bp + (bp - level.center(gc)).normalized() * 4.0
+				var to3: Vector3 = level.center(gc) - away
+				player.place(away, atan2(-to3.x, -to3.z))
+				player.invuln = 99.0
+			elif key == "@":
+				_look_at_node(node, 7.0)
+				player.invuln = 99.0
+			else:
+				_look_at_node(node)
+			player.hp = player.max_hp
+			await _wait(1.6)
+			await _shot(dir, "%02d_floor%d_%s" % [n, fi, key.unicode_at(0)])
+			n += 1
+			player.clear_effects()
+			player.invuln = 0.0
+		if level.bridges.size() > 0:
+			var bc: Vector2i = level.bridges.keys()[0]
+			var along: bool = level.bridges[bc]
+			player.place(level.center(bc) + (Vector3(0, 0, 6) if along else Vector3(6, 0, 0)), 0.0 if along else PI * 0.5)
+			player.invuln = 99.0
+			await _wait(1.5)
+			await _shot(dir, "%02d_floor%d_bridge" % [n, fi])
+			n += 1
+			player.invuln = 0.0
+	# 中ボス4種
+	for vi in 4:
+		if not shot_only.is_empty() and not shot_only.has("mid%d" % vi):
+			continue
+		force_variant = vi
+		load_floor(2)
+		await _wait(0.5)
+		if boss != null:
+			player.place(level.safe_point_near(level.center(level.cell_of(boss.position) + Vector2i(0, 4))), 0.0)
+			player.pitch = -0.05 if vi != 1 else 0.15
+			for i in (2 if vi != 3 else 5):
+				player.hp = player.max_hp
+				player.invuln = 2.0
+				await _wait(3.0)
+				await _shot(dir, "%02d_midboss%d_%d" % [n, vi, i])
+				n += 1
+	force_variant = -1
+	if not shot_only.is_empty() and not shot_only.has("boss"):
+		print("[autotest] done")
+		get_tree().quit()
+		return
+	load_floor(4)
+	await _wait(0.6)
+	# ボス戦をしばらく眺める
+	if boss != null and is_instance_valid(boss):
+		player.place(level.center(Vector2i(9, 8)), 0.0)
+		for i in 5:
+			player.hp = player.max_hp
+			player.invuln = 2.0
+			await _wait(2.5)
+			await _shot(dir, "%02d_boss_fight%d" % [n, i])
+			n += 1
+		boss.hp = 15
+		boss.on_needle(Vector3.FORWARD)
+		await _wait(2.0)
+		player.hp = player.max_hp
+		await _shot(dir, "%02d_boss_barrier" % n)
+		n += 1
+		boss.barrier = false
+		boss.hp = 1
+		boss.on_needle(Vector3.FORWARD)
+		await _wait(1.0)
+		await _shot(dir, "%02d_boss_dead" % n)
+		n += 1
+	state = PLAY
+	player.clear_effects()
+	set_pause(true)
+	await _wait(0.3)
+	await _shot(dir, "%02d_pause" % n)
+	set_pause(false)
+	player.hp = 0.0
+	on_player_defeated()
+	await _wait(0.3)
+	await _shot(dir, "%02d_gameover" % (n + 1))
+	retry()
+	await _wait(0.3)
+	show_clear()
+	await _wait(0.3)
+	await _shot(dir, "%02d_clear" % (n + 2))
+	print("[autotest] done")
+	get_tree().paused = false
+	get_tree().quit()

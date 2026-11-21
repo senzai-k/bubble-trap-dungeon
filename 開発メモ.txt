@@ -1,0 +1,75 @@
+開発メモ (改変したい人向け)
+==============================
+
+■ 動かし方
+  1. Godot 4.7 を https://godotengine.org/download からダウンロード (インストール不要。zip を展開するだけ)。
+     ※ 作者は Godot 4.7.2 (標準版。.NET 版ではない方) で作っています。
+  2. Godot を起動 →「インポート」→ このフォルダの project.godot を選ぶ → 開く。
+  3. F5 (または右上の ▶) でゲームが起動します。
+
+■ AI (Claude Code など) で改変するとき
+  ・このフォルダを開いた状態で AI に頼むと、CLAUDE.md を読んでプロジェクトの決まりごとを把握してくれます。
+  ・頼み方の例:
+      「新しい敵を追加して。〇〇な動きで、△△色の泡を撃ってくる」
+      「第1層をもっと簡単にして」
+      「ギャラリーに新しい罠の展示を足して」
+  ・大きな変更の前には、フォルダごとコピーしてバックアップを取っておくと安心です。
+  ・変更したら「遊び方.txt」と英語版の「How to Play.txt」も合わせて直してもらいましょう。
+  ・ゲーム内の文を足したり変えたりしたら、英訳 (scripts/lang.gd) も足してもらいましょう。
+    抜けは Godot --headless --path . --script res://scripts/lang_check.gd で確認できます。
+
+■ 配布用の書き出し (exe)
+  1. Godot エディタで project.godot を開く
+  2. メニュー「エディタ」→「エクスポートテンプレートの管理」→「ダウンロードしてインストール」(初回のみ)
+  3. メニュー「プロジェクト」→「エクスポート」→ プリセット「Windows Desktop」を選んで「プロジェクトのエクスポート」
+     (「デバッグ付きでエクスポート」のチェックは外す)。
+     コマンドラインなら: Godot --headless --path . --export-release "Windows Desktop" build/BubbleTrapDungeon.exe
+  4. 配布フォルダの中身の例:
+       BubbleTrapDungeon.exe
+       遊び方.txt / How to Play.txt
+       ライセンス.txt            (Godot Engine のライセンス表記。必ず同梱)
+       skins\ここにモデルを入れる.txt / skins\How to add models.txt
+  ※ export_presets.cfg の会社名・著作権などは空欄 (exe のプロパティに名前を出したいときはここに書く)。
+  ※ skins フォルダは書き出しから除外してある (exe の横の skins フォルダを読む)。
+
+■ ブラウザ版の書き出し
+  1. エクスポートテンプレートに Web 用が入っていること (上の 2. で全部入る)。
+  2. プリセット「Web」でエクスポート。
+     コマンドラインなら: Godot --headless --path . --export-release "Web" build/web/index.html
+  3. 手元で試すときは、build/web をサーバーで開く (index.html をダブルクリックしても動かない):
+       python -m http.server 8060 --directory build/web   →  ブラウザで http://127.0.0.1:8060
+  4. ライセンス表記として「ライセンス.txt」と「fonts/OFL.txt」(→ font-license-OFL.txt) も build/web に入れる。
+     公開するときは build/web の中身をそのまま GitHub Pages や itch.io (HTML5) に置く。
+     スレッドなしの設定なので、特別なサーバー設定 (COOP/COEP) はいらない。
+  ※ ブラウザ版は描画が Compatibility になる (Windows 版は Forward+ のまま)。
+  ※ ブラウザは OS の日本語フォントを使えないので、fonts/ のフォントを使う (Windows 版の書き出しからは除外)。
+     ゲームに新しい漢字を足して豆腐 (□) になったら、tools/make_web_font.py で作り直す。
+  ※ モデルは画面へのドラッグ&ドロップで user://skins (ブラウザの保存領域) に取り込む。
+
+■ 開発用テスト (コマンドラインから。Godot は Godot の exe のパスに読みかえる)
+  Godot --headless --path . -- --gentest=300   ランダム生成を300通り検証
+  Godot --path . -- --playtest        罠・敵・ボスの動作を自動で確認 (約10分、ウィンドウが開く)
+  Godot --path . -- --seed=12345      迷宮の種を指定して起動
+  Godot --path . -- --playtest=new    最新の追加要素を自動で確認 (--shotdir=フォルダ でスクリーンショット)
+  Godot --path . -- --playtest=prev   ひとつ前の追加要素を確認 (prev2 / prev3 でさらに前)
+  Godot --path . -- --skintest=フォルダ  テスト用の MMD 人形を作って読み込みを確認
+  Godot --path . -- --gimmick=fog     層の異変を指定
+  Godot --path . -- --lang=en         英語で起動
+  Godot --path . -- --playtest=lang --shotdir=フォルダ   英語モードの画面を確認
+  Godot --headless --path . --script res://scripts/lang_check.gd   英訳の抜けを確認
+  Godot --headless --path . --check-only --script res://scripts/x.gd   スクリプトの文法チェック
+
+■ ファイル構成
+  scripts/levels.gd       各層の設定 (ランダム生成の部屋数・罠や敵の出やすさ・泡の色)
+  scripts/dungeon_gen.gd  ランダム生成と部屋のテンプレート (7x7 の文字で書かれた部屋)
+  scripts/level.gd        マップから地形 (坂・穴・橋) と罠・敵を組み立てる
+  scripts/gallery.gd      ギャラリーの部屋の並びと案内板の文
+  scripts/player.gd       プレイヤーと状態異常 (もがくポーズの表 STRUGGLE は先頭)
+  scripts/main.gd         ゲームの進行・設定の保存・自動テスト
+  scripts/hud.gd          画面表示 (ゲージ・メッセージ・タイトル画面など)
+  scripts/lang.gd         英語モード (L キー) と英訳の表 (日本語 → 英語)
+  scripts/*.gd            罠・敵・ボスなど (1ファイル1種類)
+  shaders/                シャボン玉・石壁・石けん膜のシェーダー
+  fonts/                  ブラウザ版だけで使う日本語フォント (Noto Sans JP の一部。OFL.txt がライセンス)
+  tools/                  フォントを作り直すスクリプト (Godot は読まない)
+  ※ 画像・音声ファイルは使っていない。見た目も音もすべてプログラムで生成。
