@@ -12,7 +12,8 @@ Godot 4.7 (GDScript, Forward+) の 3D アクションゲーム。シャボン玉
 - スクリプトは LF 改行・UTF-8 (BOM なし)。
 - 1 種類の罠・敵ごとに 1 スクリプト (`scripts/*.gd`)。マップ記号の一覧は `scripts/levels.gd` の先頭にある。
 - 罠・敵の配置は `scripts/level.gd` の `_spawn` (記号 → スクリプト)。ランダム生成の部屋テンプレートは `scripts/dungeon_gen.gd` の `TEMPLATES`。
-- ギャラリー (タイトルで G) の展示は `scripts/gallery.gd`。新しい罠・敵はギャラリーにも置くと確認しやすい。
+- オプション (ホーム画面 / ポーズの「オプション」) の値は `main.gd` の `opts` (`OPT_DEFAULTS`。settings.cfg の [options] に保存)、画面は `hud.gd` の `_build_options`。各スクリプトからは `game.opt("名前")` で読む。
+- ギャラリー (ホーム画面の「ギャラリー」) の展示は `scripts/gallery.gd`。新しい罠・敵はギャラリーにも置くと確認しやすい。
 
 ## 確認のしかた
 - 文法チェック: `godot --headless --path . --check-only --script res://scripts/<file>.gd` (生成テストだけでは文法エラーが出ないことがある)

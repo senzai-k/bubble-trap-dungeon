@@ -20,15 +20,17 @@ The layout of the dungeon changes every time you play.
   1. Right-click the ZIP file -> "Extract All" to extract it to a folder.
      (Running it from inside the ZIP may not work properly)
   2. Double-click "BubbleTrapDungeon.exe" inside the folder.
-  3. On the title screen, press Enter or click to start.
+  3. On the title (home) screen, choose "Start Game".
 
   * If you see "Windows protected your PC", click "More info" -> "Run anyway"
     (it appears because this is a game made by an individual).
 
-  On the title screen
-    Enter / Click      Start the game
+  Title (home) screen
+    Click a button (or pick one with the arrow keys and press Enter).
+    [Start Game]       Begin your dungeon adventure
+    [Gallery]          Go to the Gallery, an exhibit room where you can take your time viewing and trying out the bubbles and traps
+    [Options]          Change the bubble stick time, the boss's strength, the number of enemies and more (see "Options")
     L                  Switch language (Japanese / English)
-    G                  Go to the Gallery (an exhibit room where you can take your time viewing and trying out the bubbles and traps)
     K                  Change your character's look (see "Playing as your favorite character")
 
 
@@ -48,7 +50,9 @@ The layout of the dungeon changes every time you play.
   Q               Use a Bubbleward Charm (instantly escape when trapped)
   V               Switch between first-person and third-person view
   Mouse wheel     Zoom the camera in / out (third-person view)
-  ESC             Pause (while paused: R = restart this floor / T = back to title / K = change look / L = language)
+  ESC             Pause (buttons on the pause screen: Resume / Options / Restart this floor / Back to title.
+                  Keys: R = restart this floor / T = back to title / K = change look / L = language)
+  C               Clear every bubble stuck to you (in the Gallery only)
   M               Sound ON / OFF
   F11             Toggle fullscreen
 
@@ -92,13 +96,38 @@ The layout of the dungeon changes every time you play.
   ◇ Tips for first-timers
     - The ceiling, floor tiles with a different color, holes in the walls... anything suspicious is usually a trap. Look carefully as you go.
     - When in doubt, find and light a Warding Lantern first. It's reassuring.
-    - To take a good look at traps and enemies, press G on the title screen to visit the Gallery.
+    - To take a good look at traps and enemies, choose "Gallery" on the title screen.
       You can't be defeated there, so you can try anything.
+    - If it feels too hard, use "Options" to lower the Spirit loss while trapped or the number of enemies.
+
+
+■ Options
+  Open them with [Options] on the title screen or the pause screen. They apply to both the main game and the Gallery,
+  and are remembered next time. Press ESC or [Back] to return.
+    Bubble stick time (sec)
+        Type how many seconds cuffs, shackles and status effects (Slowed, Confused, etc.) last.
+        0 = each bubble's normal time (the default). 999 = they never wear off (until you move to another floor
+        or restart from a lantern).
+        * Sleep (hypnotic gas) and floor anomaly effects are not changed.
+    Final boss (Bubble Witch)
+        Easy / Normal / Hard. Changes her attack pace, how many bubbles chase you, her HP and how much Spirit she drains.
+    Enemies
+        Few / Normal / Many / Lots. Applies from the next floor that gets generated (random floors only).
+    Traps
+        Few / Normal / Many. The number of bubble traps, wall bubble cannons and so on. Applies from the next floor generated.
+    Bubble film toughness
+        Soft / Normal / Tough / Very tough. How much mashing it takes to pop a bubble you're trapped in.
+    Spirit loss while trapped
+        Normal / Slow / None. With "None", being trapped never defeats you (the witch's draining still counts).
+    Change character / Language
+        Same as the K and L keys.
 
 
 ■ Gallery (Bubble & Trap Exhibit)
-  Press G on the title screen. You can freely look at, touch and experience the bubbles, traps, enemies and bosses from the game.
+  Choose [Gallery] on the title screen. You can freely look at, touch and experience the bubbles, traps, enemies and bosses from the game.
   If your Spirit runs out, it refills right away (no game over). The whole map is visible from the start.
+  Press C at any time to clear every bubble stuck to you (being trapped, cuffs & shackles, status effects).
+  Set "Bubble stick time" in Options to a long time (999 = never wears off) to wander around with the bubbles on.
   To return to the title, press ESC -> T.
 
   Each exhibit has a sign floating in the air above it.
@@ -173,7 +202,8 @@ The layout of the dungeon changes every time you play.
   Light blue        Cuffs & shackles ... Each hit wraps one of your free hands or feet in a bubble and slows you a little.
                       Both feet wrapped  -> you can only drag your feet and walk (no jumping or dashing)
                       Both hands wrapped -> you can't throw needles
-                      All four           -> your whole body gets wrapped (the bubbles disappear one at a time, about every 9 seconds)
+                      All four           -> with all four wrapped, one more bubble wraps your whole body
+                      (the bubbles disappear one at a time, about every 9 seconds; Options can make this longer)
   Blue              Slow ......... You move slowly
   Pink              Confused ..... Your controls are reversed
   Green             Float ........ Your body floats lightly and is hard to control

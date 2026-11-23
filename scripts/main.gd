@@ -55,6 +55,17 @@ var gallery_mode := false    # ギャラリー (見学室): ゲームオーバ�
 var gallery_arena := ""      # ギャラリーから来た戦いの場 ("" = 見学室, "mid0".."mid3" = 中ボス, "boss" = 泡の魔女)
 var gallery_back := Vector3.ZERO
 
+# オプション (ホーム画面 / ポーズのオプション。settings.cfg の [options] に保存)
+#   stick_time : 泡がくっついている時間 (秒)。0 = 泡ごとの標準、999 = 消えない
+#   boss       : 泡の魔女の強さ 0 やさしい / 1 ふつう / 2 むずかしい
+#   enemies    : 敵の数 0 少ない / 1 ふつう / 2 多い / 3 とても多い (次に作る層から)
+#   traps      : 罠の数 0 少ない / 1 ふつう / 2 多い (次に作る層から)
+#   film       : シャボン玉の膜のかたさ 0 やわらかい / 1 ふつう / 2 かたい / 3 とてもかたい
+#   drain      : 閉じ込め中の気力の減り 0 ふつう / 1 ゆっくり / 2 減らない
+const OPT_DEFAULTS := {"stick_time": 0, "boss": 1, "enemies": 1, "traps": 1, "film": 1, "drain": 0}
+var opts: Dictionary = OPT_DEFAULTS.duplicate()
+var options_open := false
+
 var stat_time := 0.0
 var stat_captures := 0
 var stat_escapes := 0
@@ -123,14 +134,16 @@ func _ready() -> void:
 		if mode_arg == "quick":
 			_playtest_quick()
 		elif mode_arg == "new":
-			_playtest_batch5()
+			_playtest_batch6()
 		elif mode_arg == "lang":
 			_playtest_lang()
 		elif mode_arg == "prev":
-			_playtest_batch4()
+			_playtest_batch5()
 		elif mode_arg == "prev2":
-			_playtest_batch3()
+			_playtest_batch4()
 		elif mode_arg == "prev3":
+			_playtest_batch3()
+		elif mode_arg == "prev4":
 			_playtest_new()
 		else:
 			_playtest()
@@ -408,12 +421,42 @@ func load_floor(i: int) -> void:
 	sfx.play_bgm(def["bgm"])
 
 
+# ---- オプション ----
+
+func opt(k: String) -> int:
+	return int(opts.get(k, OPT_DEFAULTS.get(k, 0)))
+
+
+func set_opt(k: String, v: int) -> void:
+	if opt(k) == v:
+		return
+	opts[k] = v
+	if OS.get_cmdline_user_args().is_empty():
+		_save_settings()
+
+
+# ランダム生成の設定に、オプションの敵の数・罠の数を反映する
+func gen_cfg(cfg: Dictionary) -> Dictionary:
+	return GenScript.apply_options(cfg, opt("enemies"), opt("traps"))
+
+
+func open_options(on: bool) -> void:
+	if on == options_open or (state != TITLE and state != PAUSE):
+		return
+	options_open = on
+	sfx.play("click")
+	hud.show_screen("options" if on else ("title" if state == TITLE else "pause"))
+
+
 # ---- キャラクター (スキン) ----
 
 func _load_settings() -> void:
 	skins = SkinLoader.list_skins()
 	var cf := ConfigFile.new()
 	if cf.load(SETTINGS_PATH) == OK:
+		for k in OPT_DEFAULTS:
+			opts[k] = int(cf.get_value("options", k, OPT_DEFAULTS[k]))
+		hud.sync_options()
 		var want := String(cf.get_value("player", "skin", ""))
 		player.first_person = bool(cf.get_value("player", "first_person", false))
 		player.cam_dist = clampf(float(cf.get_value("player", "cam_dist", 5.0)), player.CAM_MIN, player.CAM_MAX)
@@ -431,6 +474,8 @@ func _load_settings() -> void:
 func _save_settings() -> void:
 	var cf := ConfigFile.new()
 	cf.load(SETTINGS_PATH)
+	for k in opts:
+		cf.set_value("options", k, opts[k])
 	cf.set_value("player", "skin", String(skins[skin_index]).get_file() if skin_index >= 0 else "")
 	cf.set_value("player", "first_person", player.first_person)
 	cf.set_value("player", "cam_dist", player.cam_dist)
@@ -837,6 +882,7 @@ func set_pause(on: bool) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		hud.show_screen("pause")
 	elif not on and state == PAUSE:
+		options_open = false
 		state = PLAY
 		get_tree().paused = false
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -886,30 +932,36 @@ func _input(event: InputEvent) -> void:
 		sfx.toggle_mute()
 		return
 	var click: bool = event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT
+	var key: bool = event is InputEventKey and event.pressed and not event.echo
+	if options_open:
+		# オプション画面: ESC でもどる (数の入力中の文字キーは入力欄へ)
+		if event.is_action_pressed("pause"):
+			open_options(false)
+			get_viewport().set_input_as_handled()
+		return
 	match state:
 		TITLE:
-			if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_K:
+			# ゲーム開始 / ギャラリー / オプション はホーム画面のボタンで選ぶ
+			if key and event.physical_keycode == KEY_K:
 				cycle_skin()
-			elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_DELETE:
+			elif key and event.physical_keycode == KEY_DELETE:
 				delete_skin()
-			elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_L:
+			elif key and event.physical_keycode == KEY_L:
 				toggle_language()
-			elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_G:
-				start_gallery()
-			elif event.is_action_pressed("confirm") or click:
-				start_game()
 		PLAY:
 			if event.is_action_pressed("pause"):
 				set_pause(true)
 			elif event.is_action_pressed("view"):
 				player.toggle_view()
 				_save_settings()
+			elif key and event.physical_keycode == KEY_C and gallery_mode:
+				_gallery_clear()
 			elif click and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		PAUSE:
 			if event.is_action_pressed("pause"):
 				set_pause(false)
-			elif event is InputEventKey and event.pressed and not event.echo:
+			elif key:
 				if event.physical_keycode == KEY_K:
 					cycle_skin()
 				elif event.physical_keycode == KEY_DELETE:
@@ -926,6 +978,16 @@ func _input(event: InputEvent) -> void:
 		CLEAR:
 			if event.is_action_pressed("confirm"):
 				to_title()
+
+
+# ギャラリーの C キー: 体についた泡をぜんぶはじく
+func _gallery_clear() -> void:
+	if player.frozen:
+		return
+	if player.clear_bubbles():
+		message("体についた泡をぜんぶはじいた! (C : 泡を全解除)", 2.5)
+	else:
+		message("体に泡はついていない。(C : 泡を全解除)", 1.8)
 
 
 func _process(delta: float) -> void:
@@ -1001,6 +1063,19 @@ func _gentest(n: int) -> void:
 		print("[gentest] floor %d sample (seed 1):" % fi)
 		for line in first["map"]:
 			print("    ", line)
+	# オプションの敵の数・罠の数をいちばん極端にしても作れるか
+	for fi in Levels.FLOORS.size():
+		var def: Dictionary = Levels.FLOORS[fi]
+		if not def.has("gen"):
+			continue
+		for eo in [0, 3]:
+			for to in [0, 2]:
+				var cfg2: Dictionary = GenScript.apply_options(def["gen"], eo, to)
+				for sd in range(1, maxi(2, n / 10) + 1):
+					var r2: Dictionary = GenScript.generate(cfg2, sd * 104729 + fi)
+					if r2.is_empty():
+						fails += 1
+						print("[gentest] FAIL floor %d options e%d t%d seed %d" % [fi, eo, to, sd])
 	print("[gentest] template usage: ", counts)
 	print("[gentest] %s  fails=%d  max_attempts=%d" % ["PASS" if fails == 0 else "FAIL", fails, max_att])
 	get_tree().quit()
@@ -1467,7 +1542,7 @@ func _playtest_lang() -> void:
 	toggle_language()
 	await _wait(0.3)
 	_report("L switches to English", Lang.is_en() and tr("泡の魔女") == "Bubble Witch", tr("泡の魔女"))
-	_report("title label follows", (hud.start_label as Label).get_minimum_size().x > 400.0, str((hud.start_label as Label).get_minimum_size().x))
+	_report("title button follows", tr((hud.start_button as Button).text) == "Start Game", tr((hud.start_button as Button).text))
 	await _pt_shot("lang01_title_en")
 	start_game()
 	await _wait(1.0)
@@ -1547,7 +1622,192 @@ func _pt_shot(sname: String) -> void:
 			await _shot(a.split("=", true, 1)[1], sname)
 
 
-# 第5弾の確認 (--playtest=new): 一人称の閉じ込め視界 / 追跡の間の四隅 / 送風機の向き / ギャラリーの敵の部屋とボスの間 / シャボンの妖精
+func _tap_key(code: Key) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = code
+	e.keycode = code
+	e.pressed = true
+	Input.parse_input_event(e)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var r: InputEventKey = e.duplicate()
+	r.pressed = false
+	Input.parse_input_event(r)
+	await get_tree().process_frame
+
+
+# 第6弾の確認 (--playtest=new): ホーム画面とオプション / 泡がくっついている時間 / 手錠足かせ4つ / ギャラリーの C で全解除 / 魔女の強さ / 敵・罠の数
+func _playtest_batch6() -> void:
+	print("[playtest] batch6 start  seed=%d" % run_seed)
+	await _wait(0.8)
+	_report("home screen shown", state == TITLE and (hud.screens["title"] as Control).visible and hud.menu_buttons.size() == 3)
+	await _pt_shot("b6_00_home")
+	# Enter や クリック ではもう始まらない (ボタンで選ぶ)
+	await _tap_key(KEY_G)
+	_report("G no longer starts the gallery", state == TITLE and not gallery_mode)
+	(hud.menu_buttons[2] as Button).pressed.emit()
+	await _wait(0.3)
+	_report("options button opens options", options_open and (hud.screens["options"] as Control).visible)
+	await _pt_shot("b6_01_options")
+	(hud.opt_controls["boss"] as OptionButton).item_selected.emit(2)
+	(hud.opt_controls["stick_time"] as SpinBox).value = 30
+	_report("option controls change opts", opt("boss") == 2 and opt("stick_time") == 30, str(opts))
+	toggle_language()
+	await _wait(0.3)
+	await _pt_shot("b6_02_options_en")
+	toggle_language()
+	await _tap_key(KEY_ESCAPE)
+	await _wait(0.2)
+	_report("ESC closes options", not options_open and (hud.screens["title"] as Control).visible)
+	(hud.menu_buttons[1] as Button).pressed.emit()
+	await _wait(1.0)
+	_report("gallery button starts the gallery", state == PLAY and gallery_mode)
+	player.place(level.start_pos, 0.0)
+	await _wait(0.3)
+
+	# ---- 泡がくっついている時間 ----
+	player.clear_effects()
+	player.invuln = 0.0
+	player.add_bind(1)
+	player.apply_status("heavy")
+	var lt: float = player.limb_t.max()
+	_report("stick time 30: binds last 30 s", absf(lt - 30.0) < 0.5, "t=%.1f" % lt)
+	_report("stick time 30: status lasts 30 s", absf(float(player.status.get("heavy", 0.0)) - 30.0) < 0.5, str(player.status))
+	player.clear_effects()
+	opts["stick_time"] = 999
+	player.apply_status("confuse")
+	player.inhale_hypno_gas()
+	await _wait(0.3)
+	_report("stick time 999: never wears off", float(player.status.get("confuse", 0.0)) > 1.0e8)
+	_report("sleep is not stretched", float(player.status.get("sleep", 0.0)) < 5.0)
+	var forever := false
+	for l in hud.status_labels:
+		if (l as Label).visible and (l as Label).text.contains("消えない"):
+			forever = true
+	_report("HUD shows 'never wears off'", forever)
+	player.clear_effects()
+	opts["stick_time"] = 0
+	player.apply_status("heavy")
+	_report("stick time 0: standard length", absf(float(player.status.get("heavy", 0.0)) - 6.0) < 0.5)
+	player.clear_effects()
+
+	# ---- 手錠・足かせ: 4つ全部ついてから、次で全身 ----
+	for i in 4:
+		player.invuln = 0.0
+		player.add_bind(1)
+	_report("4 binds: all limbs, not captured yet", player.bind_count() == 4 and not player.captured, "n=%d cap=%s" % [player.bind_count(), player.captured])
+	await _wait(0.5)
+	await _pt_shot("b6_03_four_binds")
+	player.invuln = 0.0
+	player.add_bind(1)
+	_report("5th bind wraps the whole body", player.captured and player.bind_count() == 0)
+	await _wait(0.8)
+
+	# ---- ギャラリーの C: 全解除 ----
+	player.status["dark"] = 99.0
+	await _tap_key(KEY_C)
+	await _wait(0.2)
+	_report("C pops the capture and statuses", not player.captured and player.status.is_empty())
+	player.invuln = 0.0
+	player.add_bind(2)
+	player.apply_status("sticky")
+	await _tap_key(KEY_C)
+	_report("C clears binds", player.bind_count() == 0 and player.status.is_empty())
+	await _wait(0.3)
+	await _pt_shot("b6_04_cleared")
+
+	# ---- 膜のかたさ・気力の減り ----
+	player.clear_effects()
+	opts["film"] = 3
+	player.invuln = 0.0
+	player.capture(10.0)
+	_report("film very hard x2.2", absf(player.cap_strength - 22.0) < 0.1, "s=%.1f" % player.cap_strength)
+	player.clear_effects()
+	opts["film"] = 1
+	opts["drain"] = 2
+	player.invuln = 0.0
+	player.hp = 50.0
+	player.capture(99.0, "", {"force": true})
+	await _wait(1.0)
+	_report("drain off: stamina stays", absf(player.hp - 50.0) < 0.01, "hp=%.2f" % player.hp)
+	opts["drain"] = 1
+	await _wait(1.0)
+	_report("drain slow", player.hp < 50.0 and player.hp > 50.0 - PlayerScript.DRAIN * 0.6, "hp=%.2f" % player.hp)
+	opts["drain"] = 0
+	player.clear_effects()
+	player.hp = player.max_hp
+
+	# ---- 魔女の強さ ----
+	gallery_travel("boss", player.global_position)
+	await _wait(1.6)
+	var b = boss
+	_report("boss arena", b != null and is_instance_valid(b))
+	if b != null and is_instance_valid(b):
+		opts["boss"] = 0
+		b.reset_fight()
+		var hp_easy: int = b.max_hp
+		opts["boss"] = 2
+		b.reset_fight()
+		var hp_hard: int = b.max_hp
+		opts["boss"] = 1
+		b.reset_fight()
+		_report("witch HP follows difficulty", hp_easy < b.max_hp and b.max_hp < hp_hard, "%d / %d / %d" % [hp_easy, b.max_hp, hp_hard])
+		opts["boss"] = 2
+		b.reset_fight()
+		player.place(b.home + Vector3(0, 0, 20.0), 0.0)
+		await _wait(0.5)
+		b.phase_t = 0.0
+		b._next_attack()
+		_report("hard witch attacks faster", b.phase_t < 3.3 * 0.75 + 2.6, "phase=%.2f" % b.phase_t)
+		await _wait(1.5)
+		await _pt_shot("b6_05_witch_hard")
+		opts["boss"] = 1
+		b.reset_fight()
+	player.clear_effects()
+
+	# ---- 敵の数・罠の数 (ランダム生成) ----
+	var cfg: Dictionary = Levels.FLOORS[1]["gen"]
+	var cnt := func(map: Array, chars: String) -> int:
+		var n := 0
+		for line in map:
+			for ch in String(line):
+				if chars.contains(ch):
+					n += 1
+		return n
+	var foes := "smKJZrL"
+	var traps := "^vPxtCOn&@"
+	var e_lo := 0
+	var e_hi := 0
+	var t_lo := 0
+	var t_hi := 0
+	for sd in 5:
+		e_lo += cnt.call(GenScript.generate(GenScript.apply_options(cfg, 0, 1), 1000 + sd)["map"], foes)
+		e_hi += cnt.call(GenScript.generate(GenScript.apply_options(cfg, 3, 1), 1000 + sd)["map"], foes)
+		t_lo += cnt.call(GenScript.generate(GenScript.apply_options(cfg, 1, 0), 1000 + sd)["map"], traps)
+		t_hi += cnt.call(GenScript.generate(GenScript.apply_options(cfg, 1, 2), 1000 + sd)["map"], traps)
+	_report("enemy option changes enemy count", e_hi > e_lo * 2, "few=%d many=%d" % [e_lo, e_hi])
+	_report("trap option changes trap count", t_hi > t_lo, "few=%d many=%d" % [t_lo, t_hi])
+
+	# ---- ポーズのボタン ----
+	gallery_travel("", Vector3.INF)
+	await _wait(1.4)
+	set_pause(true)
+	await _wait(0.3)
+	await _pt_shot("b6_06_pause")
+	open_options(true)
+	await _wait(0.2)
+	_report("options from pause", options_open and state == PAUSE)
+	await _tap_key(KEY_ESCAPE)
+	await _wait(0.2)
+	_report("ESC back to pause", not options_open and state == PAUSE and (hud.screens["pause"] as Control).visible)
+	(hud.pause_focus as Button).pressed.emit()
+	await _wait(0.2)
+	_report("resume button", state == PLAY)
+	print("[playtest] done")
+	get_tree().quit()
+
+
+# 第5弾の確認 (--playtest=prev): 一人称の閉じ込め視界 / 追跡の間の四隅 / 送風機の向き / ギャラリーの敵の部屋とボスの間 / シャボンの妖精
 func _playtest_batch5() -> void:
 	print("[playtest] batch5 start  seed=%d" % run_seed)
 	await _wait(0.8)

@@ -331,6 +331,55 @@ static func _shuffled(a: Array, rng: RandomNumberGenerator) -> Array:
 
 # ---- 生成 ----
 
+# オプションの「敵の数」(0 少ない / 1 ふつう / 2 多い / 3 とても多い) と
+# 「罠の数」(0 少ない / 1 ふつう / 2 多い) を層の設定に反映した写しを返す
+static func apply_options(cfg: Dictionary, enemies: int, traps: int) -> Dictionary:
+	if enemies == 1 and traps == 1:
+		return cfg
+	var c := cfg.duplicate(true)
+	var foes: Dictionary = c.get("enemies", {".": 1})
+	var ex: float = c.get("extra_enemies", 0.0)
+	match enemies:
+		0:
+			foes["."] = _weight_sum(foes)   # 敵の場所の半分くらいが空になる
+			ex *= 0.35
+		2:
+			foes.erase(".")
+			ex += 0.8
+		3:
+			foes.erase(".")
+			ex += 2.0
+	if foes.is_empty():
+		foes["."] = 1
+	c["enemies"] = foes
+	c["extra_enemies"] = ex
+	var tr_w: Dictionary = c.get("traps", {".": 1})
+	match traps:
+		0:
+			tr_w["."] = _weight_sum(tr_w)
+			c["extra_cannons"] = float(c.get("extra_cannons", 0.0)) * 0.4
+			c["cannon"] = float(c.get("cannon", 0.5)) * 0.5
+			c["fixed_traps"] = float(c.get("fixed_traps", 0.6)) * 0.5
+			c["hoop"] = float(c.get("hoop", 0.5)) * 0.5
+		2:
+			tr_w.erase(".")
+			c["extra_cannons"] = float(c.get("extra_cannons", 0.0)) + 0.8
+			c["cannon"] = minf(1.0, float(c.get("cannon", 0.5)) + 0.1)
+			c["fixed_traps"] = minf(1.0, float(c.get("fixed_traps", 0.6)) + 0.2)
+	if tr_w.is_empty():
+		tr_w["."] = 1
+	c["traps"] = tr_w
+	return c
+
+
+static func _weight_sum(table: Dictionary) -> int:
+	var n := 0
+	for k in table:
+		if k != ".":
+			n += int(table[k])
+	return maxi(n, 1)
+
+
 static func generate(cfg: Dictionary, seed_value: int) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value

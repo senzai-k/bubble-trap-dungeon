@@ -340,7 +340,7 @@ func build(d: Dictionary, index: int, seed_value: int) -> void:
 	rng.seed = seed_value
 	start_yaw = d.get("start_yaw", 0.0)
 	if d.has("gen"):
-		gen_data = GenScript.generate(d["gen"], seed_value)
+		gen_data = GenScript.generate(game.gen_cfg(d["gen"]) if game != null else d["gen"], seed_value)
 	elif d.get("gallery", false):
 		gen_data = GalleryScript.build()
 	else:

@@ -92,7 +92,13 @@ var boss_fill: ColorRect
 var screens: Dictionary = {}
 var clear_stats: Label
 var over_label: Label
-var start_label: Label
+var start_button: Button
+var menu_buttons: Array = []
+var title_focus: Control
+var pause_focus: Control
+var options_focus: Control
+var opt_controls: Dictionary = {}   # オプションの名前 -> SpinBox / OptionButton
+var gallery_hint: Label
 var crosshair: ColorRect
 var play_ui: Control
 var blink := 0.0
@@ -113,6 +119,7 @@ func _ready() -> void:
 	var theme := Theme.new()
 	theme.default_font = FX.ui_font()
 	theme.default_font_size = 22
+	_button_theme(theme)
 	root.theme = theme
 	_build_overlays()
 	_build_play_ui()
@@ -160,6 +167,53 @@ func _center_label(parent: Control, text: String, size: int, color: Color, ay: f
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	return l
+
+
+# ホーム画面などのボタン (シャボン玉っぽい丸い角)
+func _button_theme(theme: Theme) -> void:
+	var looks := {
+		"normal": [Color(0.22, 0.14, 0.38, 0.82), Color(0.75, 0.65, 1.0, 0.7)],
+		"hover": [Color(0.38, 0.24, 0.6, 0.92), Color(0.9, 0.85, 1.0, 0.95)],
+		"pressed": [Color(0.5, 0.3, 0.7, 0.95), Color(1.0, 0.95, 0.7, 1.0)],
+		"focus": [Color(0, 0, 0, 0), Color(1.0, 0.92, 0.55, 1.0)],
+		"disabled": [Color(0.15, 0.12, 0.2, 0.6), Color(0.4, 0.4, 0.5, 0.5)],
+	}
+	for k in looks:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = looks[k][0]
+		sb.border_color = looks[k][1]
+		sb.set_border_width_all(3 if k == "focus" else 2)
+		sb.set_corner_radius_all(22)
+		sb.content_margin_left = 22.0
+		sb.content_margin_right = 22.0
+		sb.content_margin_top = 6.0
+		sb.content_margin_bottom = 6.0
+		sb.draw_center = k != "focus"
+		theme.set_stylebox(k, "Button", sb)
+	theme.set_color("font_color", "Button", Color(1.0, 0.95, 1.0))
+	theme.set_color("font_hover_color", "Button", Color(1.0, 1.0, 1.0))
+	theme.set_color("font_focus_color", "Button", Color(1.0, 0.97, 0.8))
+	theme.set_color("font_pressed_color", "Button", Color(1.0, 0.95, 0.6))
+	var pm := StyleBoxFlat.new()
+	pm.bg_color = Color(0.12, 0.08, 0.22, 0.96)
+	pm.border_color = Color(0.75, 0.65, 1.0, 0.8)
+	pm.set_border_width_all(2)
+	pm.set_corner_radius_all(10)
+	pm.set_content_margin_all(8.0)
+	theme.set_stylebox("panel", "PopupMenu", pm)
+	theme.set_font_size("font_size", "PopupMenu", 22)
+
+
+func _button(parent: Control, text: String, size: int, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.add_theme_font_size_override("font_size", size)
+	b.pressed.connect(func() -> void:
+		if game != null:
+			game.sfx.play("click")
+		cb.call())
+	parent.add_child(b)
+	return b
 
 
 func _overlay(hole: float, edge: float, max_alpha: float, min_alpha: float) -> ShaderMaterial:
@@ -281,6 +335,8 @@ func _build_play_ui() -> void:
 	_anchor(boss_fill, 0, 0, 3, 35, 654, 12)
 	boss_box.visible = false
 
+	gallery_hint = _center_label(play_ui, "C : 体についた泡をぜんぶ解除", 18, Color(0.75, 1.0, 0.9, 0.8), 1.0, -60.0)
+	gallery_hint.visible = false
 	var help := _center_label(play_ui, "WASD 移動 / マウス 視点 / クリック 針 / SPACE ジャンプ / SHIFT ダッシュ / E 調べる / Q 護符 / V 視点切替 / ホイール ズーム / ESC ポーズ", 16, Color(1, 1, 1, 0.55), 1.0, -34.0)
 	help.add_theme_constant_override("outline_size", 4)
 
@@ -301,11 +357,23 @@ func _build_screens() -> void:
 	var t := _screen("title", Color(0.03, 0.02, 0.1, 0.5))
 	_center_label(t, "泡沫の迷宮", 120, Color(1.0, 0.85, 0.97), 0.12, 0.0)
 	_center_label(t, "〜 Bubble Trap Dungeon 〜", 40, Color(0.7, 0.95, 1.0), 0.12, 170.0)
-	_center_label(t, "シャボン玉の罠だらけの迷宮へようこそ。迷宮の形は入るたびに変わる。\n閉じ込められ、くっつかれ、転がされながら、最深部の「泡の魔女」を目指そう。", 24, Color(1, 1, 1), 0.45, 0.0)
-	start_label = _center_label(t, "クリック または Enter でスタート", 38, Color(1.0, 0.95, 0.6), 0.58, 0.0)
-	_center_label(t, "G : ギャラリー (泡と罠を自由に見学・体験できる部屋。ゲームオーバーなし)", 24, Color(0.75, 1.0, 0.9), 0.58, 52.0)
-	skin_labels.append(_center_label(t, "", 22, Color(1.0, 0.85, 0.95), 0.68, 0.0))
-	_center_label(t, CONTROLS_TEXT, 22, Color(0.85, 0.9, 1.0), 0.78, 0.0)
+	_center_label(t, "シャボン玉の罠だらけの迷宮へようこそ。迷宮の形は入るたびに変わる。\n閉じ込められ、くっつかれ、転がされながら、最深部の「泡の魔女」を目指そう。", 24, Color(1, 1, 1), 0.38, 0.0)
+	# ホーム画面のボタン
+	var menu := VBoxContainer.new()
+	menu.add_theme_constant_override("separation", 14)
+	_anchor(menu, 0.5, 0.52, -200, 0, 400, 200)
+	t.add_child(menu)
+	start_button = _button(menu, "ゲーム開始", 32, func() -> void: game.start_game())
+	start_button.custom_minimum_size = Vector2(400, 58)
+	var gb := _button(menu, "ギャラリー", 32, func() -> void: game.start_gallery())
+	gb.custom_minimum_size = Vector2(400, 58)
+	var ob := _button(menu, "オプション", 32, func() -> void: game.open_options(true))
+	ob.custom_minimum_size = Vector2(400, 58)
+	title_focus = start_button
+	menu_buttons = [start_button, gb, ob]
+	_center_label(t, "ギャラリー : 泡と罠を自由に見学・体験できる部屋 (ゲームオーバーなし)", 20, Color(0.75, 1.0, 0.9), 0.52, 214.0)
+	skin_labels.append(_center_label(t, "", 22, Color(1.0, 0.85, 0.95), 0.52, 252.0))
+	_center_label(t, CONTROLS_TEXT, 20, Color(0.85, 0.9, 1.0), 0.86, 0.0)
 	# 言語の切り替え (英語モードでは「L : 日本語」と出る)
 	var lt := _lbl(t, "L : English", 26, Color(0.85, 0.95, 1.0))
 	_anchor(lt, 1, 0, -424, 20, 400, 36)
@@ -316,10 +384,20 @@ func _build_screens() -> void:
 	_center_label(p, "ポーズ", 80, Color(1.0, 0.9, 1.0), 0.16, 0.0)
 	_center_label(p, CONTROLS_TEXT, 24, Color(0.85, 0.9, 1.0), 0.36, 0.0)
 	_center_label(p, COLORS_TEXT, 21, Color(1.0, 0.95, 0.8), 0.52, 0.0)
-	_center_label(p, "ESC : ゲームに戻る        R : この層を最初からやり直す        T : タイトルへ戻る", 28, Color(1.0, 0.95, 0.6), 0.74, 0.0)
-	seed_label = _center_label(p, "", 18, Color(0.8, 0.85, 1.0, 0.7), 0.91, 0.0)
-	skin_labels.append(_center_label(p, "", 20, Color(1.0, 0.85, 0.95), 0.82, 0.0))
-	_center_label(p, "L : English", 20, Color(0.85, 0.95, 1.0), 0.88, 0.0)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_anchor(row, 0.5, 0.71, -780, 0, 1560, 56)
+	p.add_child(row)
+	pause_focus = _button(row, "ゲームに戻る (ESC)", 26, func() -> void: game.set_pause(false))
+	_button(row, "オプション", 26, func() -> void: game.open_options(true))
+	_button(row, "この層をやり直す (R)", 26, func() -> void: game.restart_floor())
+	_button(row, "タイトルへ戻る (T)", 26, func() -> void: game.to_title())
+	seed_label = _center_label(p, "", 18, Color(0.8, 0.85, 1.0, 0.7), 0.92, 0.0)
+	skin_labels.append(_center_label(p, "", 20, Color(1.0, 0.85, 0.95), 0.81, 0.0))
+	_center_label(p, "L : English", 20, Color(0.85, 0.95, 1.0), 0.87, 0.0)
+
+	_build_options()
 
 	var o := _screen("over", Color(0.12, 0.02, 0.12, 0.6))
 	over_label = _center_label(o, "泡に囚われてしまった…", 84, Color(1.0, 0.7, 0.9), 0.24, 0.0)
@@ -333,14 +411,89 @@ func _build_screens() -> void:
 	_center_label(c, "Enter : タイトルへ戻る", 32, Color(1.0, 0.95, 0.6), 0.84, 0.0)
 
 
+# オプション画面 (ホーム画面・ポーズの「オプション」)
+func _build_options() -> void:
+	var o := _screen("options", Color(0.03, 0.02, 0.1, 0.8))
+	_center_label(o, "オプション", 64, Color(1.0, 0.9, 1.0), 0.06, 0.0)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 22)
+	grid.add_theme_constant_override("v_separation", 12)
+	_anchor(grid, 0.5, 0.2, -760, 0, 1520, 440)
+	o.add_child(grid)
+	var spin := SpinBox.new()
+	spin.min_value = 0
+	spin.max_value = 999
+	spin.step = 1
+	spin.rounded = true
+	spin.select_all_on_focus = true
+	spin.custom_minimum_size = Vector2(240, 44)
+	spin.get_line_edit().add_theme_font_size_override("font_size", 24)
+	spin.value_changed.connect(func(v: float) -> void: game.set_opt("stick_time", int(v)))
+	_opt_row(grid, "泡がくっついている時間 (秒)", spin, "0 = 泡ごとの標準の時間   999 = 消えない\n(手錠・足かせ、鈍足・混乱などの状態異常)")
+	opt_controls["stick_time"] = spin
+	options_focus = spin.get_line_edit()
+	_opt_choice(grid, "boss", "ラスボス (泡の魔女) の強さ", ["やさしい", "ふつう", "むずかしい"], "攻撃の間隔・追いかけてくる泡の数・体力が変わる")
+	_opt_choice(grid, "enemies", "敵の数", ["少ない", "ふつう", "多い", "とても多い"], "次に作られる層から反映 (ランダムの層)")
+	_opt_choice(grid, "traps", "罠の数", ["少ない", "ふつう", "多い"], "次に作られる層から反映 (ランダムの層)")
+	_opt_choice(grid, "film", "シャボン玉の膜のかたさ", ["やわらかい", "ふつう", "かたい", "とてもかたい"], "閉じ込められたとき、割るのに必要な連打の数")
+	_opt_choice(grid, "drain", "閉じ込め中の気力の減り", ["ふつう", "ゆっくり", "減らない"], "「減らない」なら、閉じ込められても力尽きない")
+	var sk := _button(grid, "キャラクター変更 (K)", 22, func() -> void: game.cycle_skin())
+	sk.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var ln := _button(grid, "L : English", 22, func() -> void: game.toggle_language())
+	ln.custom_minimum_size = Vector2(240, 0)
+	_lbl(grid, "", 20)
+	skin_labels.append(_center_label(o, "", 20, Color(1.0, 0.85, 0.95), 0.78, 0.0))
+	_center_label(o, "※ ギャラリーでは C キーで、体についた泡をいつでもぜんぶ解除できる", 20, Color(0.75, 1.0, 0.9), 0.84, 0.0)
+	var back := _button(o, "もどる (ESC)", 28, func() -> void: game.open_options(false))
+	_anchor(back, 0.5, 0.9, -150, 0, 300, 54)
+
+
+func _opt_row(grid: GridContainer, title: String, ctl: Control, hint: String) -> void:
+	var l := _lbl(grid, title, 24, Color(1.0, 0.95, 0.75))
+	l.custom_minimum_size = Vector2(0, 44)
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	grid.add_child(ctl)
+	var h := _lbl(grid, hint, 18, Color(0.8, 0.88, 1.0))
+	h.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+
+
+func _opt_choice(grid: GridContainer, key: String, title: String, items: Array, hint: String) -> void:
+	var ob := OptionButton.new()
+	for it in items:
+		ob.add_item(it)
+	ob.custom_minimum_size = Vector2(240, 44)
+	ob.add_theme_font_size_override("font_size", 22)
+	ob.item_selected.connect(func(i: int) -> void: game.set_opt(key, i))
+	opt_controls[key] = ob
+	_opt_row(grid, title, ob, hint)
+
+
+# オプションの表示を game.opts に合わせる
+func sync_options() -> void:
+	if game == null:
+		return
+	for k in opt_controls:
+		var c: Control = opt_controls[k]
+		if c is SpinBox:
+			(c as SpinBox).set_value_no_signal(game.opt(k))
+		elif c is OptionButton:
+			(c as OptionButton).select(clampi(game.opt(k), 0, (c as OptionButton).item_count - 1))
+
+
 # ---- 外から呼ぶもの ----
 
 func show_screen(sname: String) -> void:
 	for k in screens:
 		screens[k].visible = k == sname
-	play_ui.visible = sname != "title" and sname != "clear"
+	play_ui.visible = sname != "title" and sname != "clear" and sname != "options"
 	if sname == "pause" and game != null:
 		update_seed_label()
+	if sname == "options":
+		sync_options()
+	var f: Control = {"title": title_focus, "pause": pause_focus, "options": options_focus}.get(sname, null)
+	if f != null:
+		f.grab_focus.call_deferred()
 
 
 func update_seed_label() -> void:
@@ -393,7 +546,7 @@ func _fade_alpha(t: float, fade_time: float = 0.5) -> float:
 
 func _process(delta: float) -> void:
 	blink += delta
-	start_label.modulate.a = 0.6 + 0.4 * sin(blink * 4.0)
+	start_button.modulate = Color(1, 1, 1).lerp(Color(1.0, 0.97, 0.8), 0.5 + 0.5 * sin(blink * 3.0))
 	msg_t = maxf(0.0, msg_t - delta)
 	banner_t = maxf(0.0, banner_t - delta)
 	msg_label.modulate.a = _fade_alpha(msg_t)
@@ -402,6 +555,7 @@ func _process(delta: float) -> void:
 	if game == null or game.player == null:
 		return
 	var p = game.player
+	gallery_hint.visible = game.gallery_mode and game.state == game.PLAY
 	var ratio: float = clampf(p.hp / p.max_hp, 0.0, 1.0)
 	hp_fill.offset_right = hp_fill.offset_left + 320.0 * ratio
 	hp_fill.color = Color(1.0, 0.45, 0.7) if ratio > 0.3 else Color(1.0, 0.25, 0.3).lerp(Color.WHITE, 0.3 + 0.3 * sin(blink * 10.0))
@@ -431,6 +585,8 @@ func _process(delta: float) -> void:
 		var sname: String = tr(p.STATUS_NAMES.get(k, k))
 		if k == String(game.gimmick):
 			lines.append([tr("● %s  (この層の間ずっと)") % sname, c])
+		elif float(p.status[k]) > 99999.0:
+			lines.append([tr("● %s  (消えない)") % sname, c])
 		else:
 			lines.append([tr("● %s  %d秒") % [sname, int(ceil(p.status[k]))], c])
 	if p.invuln > 0.0 and not p.captured:

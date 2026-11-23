@@ -36,6 +36,9 @@ const STATUS_MSG := {
 	"hypno": "藤色の泡がはじけて、まぶたが重い… 閉じ込められると抜け出しにくい!【催眠】",
 	"sleep": "催眠ガスを吸いこんでしまった… 体が動かない…!【昏睡】",
 }
+const STICK_FOREVER := 999       # オプションの「泡がくっついている時間」がこれ以上なら消えない
+const FOREVER_T := 1.0e9
+const OPT_STD := {"stick_time": 0, "film": 1, "drain": 0}
 const STRUGGLE_ACTIONS := ["jump", "attack", "move_l", "move_r", "move_f", "move_b"]
 const CAM_MIN := 1.4             # マウスホイールで寄れる一番近い距離
 const CAM_MAX := 12.0            # 一番遠い距離
@@ -396,7 +399,7 @@ func touch_sticky_residue() -> void:
 	if has_status("sticky"):
 		status["sticky"] = maxf(float(status["sticky"]), 4.0)
 		return
-	apply_status("sticky", 5.0)
+	apply_status("sticky", stick_dur(5.0))
 	game.message("床に残った泡の膜を踏んでしまった… ねばねばが足にからみつく!【粘着】")
 
 
@@ -412,7 +415,31 @@ func inhale_hypno_gas() -> void:
 
 
 func drain_mult() -> float:
-	return ALLURE_DRAIN if has_status("allure") else 1.0
+	return (ALLURE_DRAIN if has_status("allure") else 1.0) * _opt_drain()
+
+
+# ---- オプション (main.gd の opts) ----
+
+func _opt(k: String) -> int:
+	return int(game.opt(k)) if game != null and game.has_method("opt") else int(OPT_STD.get(k, 0))
+
+
+# 泡がくっついている時間: オプションが 0 なら泡ごとの標準の長さ、999 なら消えない
+func stick_dur(base: float) -> float:
+	var s := _opt("stick_time")
+	if s <= 0:
+		return base
+	if s >= STICK_FOREVER:
+		return FOREVER_T
+	return float(s)
+
+
+func _opt_drain() -> float:
+	return [1.0, 0.4, 0.0][clampi(_opt("drain"), 0, 2)]
+
+
+func _opt_film() -> float:
+	return [0.6, 1.0, 1.5, 2.2][clampi(_opt("film"), 0, 3)]
 
 
 func is_carried() -> bool:
@@ -785,8 +812,8 @@ func _captured_move(delta: float) -> void:
 
 func _carry_done() -> void:
 	carry_roll = false
-	cap_strength = carry_after
-	cap_base = carry_after
+	cap_strength = carry_after * _opt_film()
+	cap_base = cap_strength
 	cap_progress = 0.0
 	cap_drift = Vector3.ZERO
 	cap_drift_t = 1.5
@@ -900,6 +927,7 @@ func capture(power: float, msg: String = "", opts: Dictionary = {}) -> void:
 	captured = true
 	if has_status("shrink"):
 		power *= 1.3
+	power *= _opt_film()
 	cap_base = power
 	cap_strength = power
 	cap_progress = 0.0
@@ -991,6 +1019,12 @@ func knock(v: Vector3, t: float = 0.45) -> void:
 func add_bind(n: int = 1, msg: String = "") -> void:
 	if frozen or captured or invuln > 0.0:
 		return
+	# 両手両足がもう全部泡に包まれている → 次の泡で全身を包まれる
+	if bind_count() >= MAX_BINDS:
+		limb_t.fill(0.0)
+		game.sfx.play("blub", -2.0)
+		capture(18.0, "両手両足の泡がふくらんで… 全身を包み込んでしまった!")
+		return
 	var got: Array = []
 	var legs_before := legs_bound()
 	var arms_before := arms_bound()
@@ -1002,19 +1036,17 @@ func add_bind(n: int = 1, msg: String = "") -> void:
 		if free.is_empty():
 			break
 		var li: int = free[randi() % free.size()]
-		limb_t[li] = BIND_DUR
+		limb_t[li] = stick_dur(BIND_DUR)
 		got.append(LIMB_NAMES[li])
 	game.sfx.play("blub", -2.0)
-	if bind_count() >= MAX_BINDS:
-		limb_t.fill(0.0)
-		capture(18.0, "両手両足の泡がふくらんで… 全身を包み込んでしまった!")
-		return
 	var text: String = tr(msg if msg != "" else "泡が手足にくっついた!")
 	if not got.is_empty():
 		var hands := got.filter(func(s: String) -> bool: return s == LIMB_NAMES[0] or s == LIMB_NAMES[1]).size()
 		var what := "手錠" if hands == got.size() else ("足かせ" if hands == 0 else "手錠と足かせ")
 		text += tr("【%sに泡の%s】") % [Lang.join(got), tr(what)]
-	if legs_bound() and not legs_before:
+	if bind_count() >= MAX_BINDS:
+		text = "両手両足がぜんぶ泡に包まれた! (次に泡を受けると、全身を包み込まれてしまう…)"
+	elif legs_bound() and not legs_before:
 		text = "両足が大きな泡玉に包まれた! 引きずって歩くことしかできない (ジャンプ・ダッシュ不可)"
 	elif arms_bound() and not arms_before:
 		text = "両手が泡のグローブに包まれた! 針が投げられない!"
@@ -1025,11 +1057,31 @@ func apply_status(kind: String, dur: float = -1.0) -> void:
 	if frozen or captured or invuln > 0.0:
 		return
 	var d: float = dur if dur > 0.0 else float(STATUS_DUR.get(kind, 6.0))
+	if kind != "sleep":
+		d = stick_dur(d)
 	status[kind] = maxf(float(status.get(kind, 0.0)), d)
 	if kind == "hiccup":
 		hic_t = 0.6
 	game.sfx.play("debuff", -2.0)
 	game.message(STATUS_MSG.get(kind, "泡の呪いを受けた!"))
+
+
+# ギャラリーの C キー: 体についた泡 (閉じ込め・手錠足かせ・状態異常) をぜんぶはじく
+func clear_bubbles() -> bool:
+	var had := captured or bind_count() > 0 or land_stick > 0.0
+	for k in status.keys():
+		if k != gimmick():
+			status.erase(k)
+			had = true
+	if not had:
+		return false
+	if captured:
+		escape()
+	limb_t.fill(0.0)
+	land_stick = 0.0
+	FX.pop(game.level, global_position + Vector3(0, 0.95, 0), Color(0.8, 0.95, 1.0), 1.6)
+	game.sfx.play("bigpop")
+	return true
 
 
 func heal(v: float) -> void:

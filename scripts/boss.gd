@@ -66,6 +66,24 @@ func aim_point() -> Vector3:
 	return global_position + Vector3(0, 2.0, 0)
 
 
+# オプションの「ラスボスの強さ」 0 やさしい / 1 ふつう / 2 むずかしい
+func _diff() -> int:
+	return clampi(int(game.opt("boss")), 0, 2) if game != null and game.has_method("opt") else 1
+
+
+const DIFF_HP := [34, 48, 64]            # 体力
+const DIFF_PACE := [1.45, 1.0, 0.72]     # 攻撃と攻撃の間隔の倍率
+const DIFF_CHASE_T := [4.2, 2.5, 1.7]    # 追尾シャボンを出す間隔
+const DIFF_ABSORB := [15.0, 25.0, 32.0]  # 帰還の泡で吸い取られる気力
+
+
+# 戦いが始まるとき (まだ1発も当たっていなければ) 強さに合わせた体力にする
+func _apply_difficulty() -> void:
+	if hp == max_hp:
+		max_hp = DIFF_HP[_diff()]
+		hp = max_hp
+
+
 func enraged() -> bool:
 	return hp <= max_hp / 2
 
@@ -89,6 +107,7 @@ func _process(delta: float) -> void:
 	if not active:
 		if pp.z < home.z + 38.0 and not p.frozen:
 			active = true
+			_apply_difficulty()
 			phase_t = 2.5
 			game.message("泡の魔女「ようこそ、わたしのシャボンの間へ… わたしの泡は割れないわよ♪」", 4.5)
 			chaser_t = 4.0
@@ -132,9 +151,10 @@ func _update_chasers(delta: float) -> void:
 			chasers.remove_at(i)
 	chaser_t -= delta
 	var p = game.player
-	if chaser_t > 0.0 or chasers.size() >= stage or p.captured or p.frozen or stun > 0.0:
+	var most := stage + _diff() - 1   # やさしい: 0/1/2個  ふつう: 1/2/3個  むずかしい: 2/3/4個
+	if chaser_t > 0.0 or chasers.size() >= most or p.captured or p.frozen or stun > 0.0:
 		return
-	chaser_t = 2.5
+	chaser_t = DIFF_CHASE_T[_diff()]
 	var a := randf() * TAU
 	var o := _origin() + Vector3(cos(a) * 1.6, 0.8, sin(a) * 1.6)
 	var pp: Vector3 = p.global_position + Vector3(0, 0.9, 0)
@@ -199,7 +219,7 @@ func _next_attack() -> void:
 	var pick: int = options[randi() % options.size()]
 	last_attack = pick
 	var rage := stage >= 2
-	phase_t = [3.3, 2.6, 2.1][stage - 1]
+	phase_t = [3.3, 2.6, 2.1][stage - 1] * DIFF_PACE[_diff()]
 	match pick:
 		0:
 			for v in (4 if rage else 3):
@@ -241,8 +261,8 @@ func _next_attack() -> void:
 			_walls(3 + stage)
 			_later(0.8, _volley.bind(5))
 			phase_t += 0.6
-	if stage == 3 and randf() < 0.5:
-		# 第3段階は攻撃を重ねてくる
+	if (stage == 3 and randf() < [0.0, 0.5, 0.8][_diff()]) or (stage == 2 and _diff() == 2 and randf() < 0.35):
+		# 第3段階は攻撃を重ねてくる (むずかしいでは第2段階から)
 		_later(1.2, _volley.bind(5))
 	if randf() < 0.45:
 		_later(phase_t - 0.6, _teleport)
@@ -424,8 +444,8 @@ func absorb_player() -> void:
 	var p = game.player
 	if dead or not p.captured:
 		return
-	p.hp -= 25.0
-	hp = mini(max_hp, hp + 4)
+	p.hp -= DIFF_ABSORB[_diff()]
+	hp = mini(max_hp, hp + 2 + _diff() * 2)
 	p.escape()
 	var away: Vector3 = p.global_position - global_position
 	away.y = 0.0
@@ -495,6 +515,7 @@ func on_needle(_dir: Vector3) -> void:
 		return
 	if not active:
 		active = true
+		_apply_difficulty()
 	if barrier:
 		game.sfx.play_at("clink", global_position)
 		FX.pop(game.level, aim_point(), Color(1.0, 0.85, 0.4), 0.3)
@@ -505,7 +526,7 @@ func on_needle(_dir: Vector3) -> void:
 	hits_since_tp += 1
 	game.sfx.play_at("hit", global_position)
 	FX.pop(game.level, aim_point(), Color(1.0, 0.7, 0.95), 0.3)
-	var new_stage := 1 if hp > 32 else (2 if hp > 16 else 3)
+	var new_stage := 1 if hp > max_hp * 2 / 3 else (2 if hp > max_hp / 3 else 3)
 	if new_stage != stage:
 		stage = new_stage
 		if stage == 2:
@@ -540,6 +561,7 @@ func _die() -> void:
 
 # プレイヤーが倒れてやり直すとき
 func reset_fight() -> void:
+	max_hp = DIFF_HP[_diff()]
 	hp = max_hp
 	active = false
 	queue.clear()
