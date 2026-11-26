@@ -206,10 +206,12 @@ The layout of the dungeon changes every time you play.
                       (the bubbles disappear one at a time, about every 9 seconds; Options can make this longer)
   Blue              Slow ......... You move slowly
   Pink              Confused ..... Your controls are reversed
-  Green             Float ........ Your body floats lightly and is hard to control
+  Green             Float ........ You hover just off the floor and slide around. You can't dash.
+                                   Jumps reach the usual height but rise and fall slowly.
+                                   Floor traps still catch you
   White             Bubble Vision  Your head is covered by a bubble and it's hard to see
   Purple            Shrunk ....... Your body shrinks and you can't throw needles
-  Red               Hiccups ...... You hop around on your own
+  Red               Hiccups ...... You hop around on your own (slow hops while floating)
   Black             Darkness ..... The lights go out and everything around you goes dark
   Cream             Sticky ....... Gooey foam sticks to your body; jumping and dashing get weaker.
                                    Your feet stick for a moment when you land.

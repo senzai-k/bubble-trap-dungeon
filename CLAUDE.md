@@ -15,6 +15,21 @@ Godot 4.7 (GDScript, Forward+) の 3D アクションゲーム。シャボン玉
 - オプション (ホーム画面 / ポーズの「オプション」) の値は `main.gd` の `opts` (`OPT_DEFAULTS`。settings.cfg の [options] に保存)、画面は `hud.gd` の `_build_options`。各スクリプトからは `game.opt("名前")` で読む。
 - ギャラリー (ホーム画面の「ギャラリー」) の展示は `scripts/gallery.gd`。新しい罠・敵はギャラリーにも置くと確認しやすい。
 
+## 作品の方針 (本家の方針。改変版では自由に変えてよい)
+- シャボン玉に閉じ込められる・手足に泡がくっつく・転がされる、を楽しむゲーム。泡をつけたままゆっくり味わえる要素 (ギャラリー・オプション) を大事にする。
+- やらないこと: 主人公をシャボン玉そのものに変える / 体がふくらむ表現 / プレイヤーを宙に打ち上げたり強く引っぱったりして振り回す効果。
+- 泡の魔女以外のボスは言葉をしゃべらない (泡の音・鳴き声で表す)。
+- 要望は箇条書きでまとめて来ることが多い。量が多いときは何回かに分けて実装してよい (できた分と残りを伝える)。
+
+## コードの要点
+- 画面は `hud.gd` の `_screen(名前)` で作り、`show_screen(名前)` で切り替える (title / pause / options / over / clear)。
+  ボタンは `_button()` (見た目は `_button_theme`)。ホーム画面はキーでは始まらず、ボタンで選ぶ。オプション画面が開いている間 (`main.gd` の `options_open`) は ESC 以外のキーを見ない。
+- オプションを足す手順: `OPT_DEFAULTS` にキー → `_build_options` に行 (`_opt_choice` など) → 使う側で `game.opt("キー")` → 英訳 → 説明書 2 つ。
+  ランダム生成に効くものは `dungeon_gen.gd` の `apply_options` に足す (`--gentest` が極端な値でも作れるかを確かめる)。
+- プレイヤーの状態異常は `player.status` (名前 → 残り秒)、泡の手錠・足かせは `player.limb_t` (右手・左手・右足・左足)。
+  長さは `stick_dur()` を通す (オプションの「泡がくっついている時間」。昏睡 `sleep` は除く)。層の異変の allure / hypno は毎フレーム `status` に入れ直している。
+  手錠・足かせは 4 つ全部ついた状態で、次の泡を受けると全身が包まれる (`add_bind`)。ギャラリーの C キーは `clear_bubbles()`。
+
 ## 確認のしかた
 - 文法チェック: `godot --headless --path . --check-only --script res://scripts/<file>.gd` (生成テストだけでは文法エラーが出ないことがある)
 - 英訳の抜け: `godot --headless --path . --script res://scripts/lang_check.gd` (MISSING / UNUSED / FORMAT が 0 になるまで直す)。英語の画面確認は `godot --path . -- --playtest=lang --shotdir=DIR`
@@ -26,3 +41,17 @@ Godot 4.7 (GDScript, Forward+) の 3D アクションゲーム。シャボン玉
   スレッドなし (`sfx.gd` の BGM は本スレッドで作る)・ESC はブラウザがマウス固定の解除に使う (`main.gd` の `_web_pointer_check`)。
   `OS.has_feature("web")` で分岐する。モデルはドラッグ&ドロップで `user://skins` に取り込む (`skin_loader.gd` の `import_dropped`)。
 - テストの書き方は `scripts/main.gd` の `_playtest_*` 関数を参照。`--shotdir=DIR` でスクリーンショットを保存できる。
+  - 追加のたびに `_playtest_batchN` を作り、`--playtest=new` をそれに向ける。それまでのものは `prev` / `prev2` / … に 1 つずつずらす (`main.gd` の `_ready` の分岐。`開発メモ.txt` の説明も合わせる)。
+  - タイマーなどから `Input.action_press` しても `is_action_just_pressed` は反応しない。`Input.parse_input_event` で送る (キーは `_tap_key(KEY_x)`、画面のボタンは `button.pressed.emit()`)。
+  - 自動テスト中は settings.cfg を読み書きしない (オプションは既定値、言語は日本語、キャラクターは標準の体)。
+
+## 配布・公開 (作者向け。改変するだけなら不要)
+- 書き出しは必ずリリース版 (`--export-release`)。Windows 版は `build/BubbleTrapDungeon.exe` に書き出す。
+- 配布フォルダ `build/泡沫の迷宮/`: exe・はじめに.txt・遊び方.txt・How to Play.txt・README (English).txt・ライセンス.txt (Godot のライセンス。必ず同梱)・
+  skins/ (説明の txt だけ)・改変用プロジェクト/ (ソース一式 + CLAUDE.md + 開発メモ.txt。.godot/・.bat・モデルは入れない)。これを zip にする。
+  - 「はじめに.txt」は作者が自分で書いた文 (英訳は README (English).txt)。AI が勝手に書き換えない。
+  - 改変用プロジェクトの 開発メモ.txt は「※ 作者は Godot 4.7.2…」の 1 行を除いた版なので、そのまま上書きせずにその行を除いてコピーする。
+- ブラウザ版は `build/web` に ライセンス.txt と font-license-OFL.txt (= fonts/OFL.txt) を入れて、gh-pages ブランチに置く (.nojekyll を入れた 1 コミットを毎回作り直して force push)。
+- GitHub の Releases: タグ `vX.Y`、zip は ASCII 名 `BubbleTrapDungeon-vX.Y-windows.zip` (表示名「泡沫の迷宮 Windows版 (zip)」)、本文は日本語と英語。README のダウンロードは `releases/latest` を指している。
+- 公開前に、本名・メールアドレス・PC のユーザー名やフォルダのパスがリポジトリ・zip・ブラウザ版・exe に入っていないかを検索する。
+  export_presets.cfg の会社名・著作権は空欄のまま。git の作者名とアドレスは公開用のもの (このリポジトリだけに設定し、global は変えない)。

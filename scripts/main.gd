@@ -134,16 +134,18 @@ func _ready() -> void:
 		if mode_arg == "quick":
 			_playtest_quick()
 		elif mode_arg == "new":
-			_playtest_batch6()
+			_playtest_batch7()
 		elif mode_arg == "lang":
 			_playtest_lang()
 		elif mode_arg == "prev":
-			_playtest_batch5()
+			_playtest_batch6()
 		elif mode_arg == "prev2":
-			_playtest_batch4()
+			_playtest_batch5()
 		elif mode_arg == "prev3":
-			_playtest_batch3()
+			_playtest_batch4()
 		elif mode_arg == "prev4":
+			_playtest_batch3()
+		elif mode_arg == "prev5":
 			_playtest_new()
 		else:
 			_playtest()
@@ -1636,7 +1638,132 @@ func _tap_key(code: Key) -> void:
 	await get_tree().process_frame
 
 
-# 第6弾の確認 (--playtest=new): ホーム画面とオプション / 泡がくっついている時間 / 手錠足かせ4つ / ギャラリーの C で全解除 / 魔女の強さ / 敵・罠の数
+# 第7弾の確認 (--playtest=new): 浮遊 (自動で跳ねない・見た目の浮き沈み・波紋・滑り・ゆっくりジャンプ・しゃっくりとの重なり・ダッシュ不可)
+func _playtest_batch7() -> void:
+	print("[playtest] batch7 start  seed=%d" % run_seed)
+	await _wait(0.8)
+	(hud.menu_buttons[1] as Button).pressed.emit()
+	await _wait(1.0)
+	var spot: Vector3 = level.start_pos
+	player.place(spot, 0.0)
+	await _wait(0.6)
+
+	# 普段のジャンプの高さと滞空時間
+	var normal: Vector2 = await _pt_jump(true)
+	print("[playtest] INFO  normal jump h=%.2f air=%.2f" % [normal.x, normal.y])
+
+	# ---- 立っているだけ ----
+	player.place(spot, 0.0)
+	player.invuln = 0.0
+	player.apply_status("float", 60.0)
+	await _wait(0.5)
+	var y0: float = player.global_position.y
+	var maxdy := 0.0
+	var airborne := 0
+	var vis_lo := 99.0
+	var vis_hi := -99.0
+	var ripples := {}
+	for i in 420:
+		await get_tree().physics_frame
+		maxdy = maxf(maxdy, absf(player.global_position.y - y0))
+		if not player.is_on_floor():
+			airborne += 1
+		vis_lo = minf(vis_lo, player.float_y)
+		vis_hi = maxf(vis_hi, player.float_y)
+		for r in get_tree().get_nodes_in_group("float_ripple"):
+			ripples[r.get_instance_id()] = true
+	_report("float: no automatic hopping", maxdy < 0.05 and airborne == 0, "dy=%.3f air=%d" % [maxdy, airborne])
+	_report("float: model bobs above the floor", vis_lo > 0.1 and vis_lo < 0.2 and vis_hi > 0.4 and vis_hi < 0.5, "%.2f..%.2f" % [vis_lo, vis_hi])
+	_report("float: ripples on the floor", ripples.size() >= 2, "n=%d" % ripples.size())
+	player.float_t = player.FLOAT_PERIOD * 0.5
+	await _pt_shot("b7_00_float_high")
+	player.float_t = player.FLOAT_PERIOD - 0.01
+	await _wait(0.4)
+	await _pt_shot("b7_01_ripple")
+
+	# ---- ジャンプ ----
+	var slow: Vector2 = await _pt_jump(true)
+	_report("float: jump reaches the normal height", absf(slow.x - normal.x) < 0.2, "h=%.2f normal=%.2f" % [slow.x, normal.x])
+	_report("float: jump is slow", slow.y > normal.y * 1.8, "air=%.2f normal=%.2f" % [slow.y, normal.y])
+	player.limb_t[2] = 30.0
+	player.limb_t[3] = 30.0
+	var bound: Vector2 = await _pt_jump(true)
+	_report("float: both legs bound, no jump", bound.x < 0.1, "h=%.2f" % bound.x)
+	player.limb_t.fill(0.0)
+
+	# ---- しゃっくりと重なる ----
+	player.invuln = 0.0
+	player.apply_status("hiccup", 30.0)
+	var hic: Vector2 = await _pt_jump(false)
+	_report("float: hiccup still hops, slowly", hic.x > 0.6 and hic.x < 1.2 and hic.y > 1.0, "h=%.2f air=%.2f" % [hic.x, hic.y])
+	player.status.erase("hiccup")
+	await _wait(2.0)
+
+	# ---- 移動: 速さはそのまま・滑る・ダッシュ不可 ----
+	player.place(spot, 0.0)
+	player.invuln = 0.0
+	player.apply_status("float", 60.0)
+	await _wait(0.4)
+	Input.action_press("move_f")
+	await _wait(0.3)
+	var v_early := Vector2(player.velocity.x, player.velocity.z).length()
+	await _wait(1.2)
+	var dash := InputEventAction.new()
+	dash.action = "dash"
+	dash.pressed = true
+	Input.parse_input_event(dash)
+	var v_max := 0.0
+	var dashed := false
+	for i in 15:
+		await get_tree().physics_frame
+		v_max = maxf(v_max, Vector2(player.velocity.x, player.velocity.z).length())
+		dashed = dashed or player.dash_t > 0.0
+	Input.action_release("dash")
+	_report("float: slow to speed up", v_early < 3.0, "v(0.3s)=%.2f" % v_early)
+	_report("float: no dash, top speed unchanged", not dashed and v_max > 6.2 and v_max < 6.8, "max=%.2f" % v_max)
+	Input.action_release("move_f")
+	await _wait(0.3)
+	var v_slide := Vector2(player.velocity.x, player.velocity.z).length()
+	_report("float: keeps sliding after release", v_slide > 2.0, "v=%.2f" % v_slide)
+
+	# ---- 一人称・切れたあと ----
+	player.place(spot, 0.0)
+	player.invuln = 0.0
+	player.apply_status("float", 1.5)
+	player.toggle_view()
+	await _wait(0.7)
+	await _pt_shot("b7_02_float_fp")
+	player.toggle_view()
+	await _wait(1.8)
+	_report("float: model comes down when it wears off", player.float_y == 0.0, "y=%.3f" % player.float_y)
+	print("[playtest] done")
+	get_tree().quit()
+
+
+# その場で 1 回跳んで (press=false なら勝手に跳ねるのを待って)、(高さ, 滞空秒) を返す
+func _pt_jump(press: bool) -> Vector2:
+	await _wait_until(func() -> bool: return player.is_on_floor(), 4.0)
+	var base: float = player.global_position.y
+	var e := InputEventAction.new()
+	e.action = "jump"
+	e.pressed = true
+	if press:
+		Input.parse_input_event(e)
+	var top := 0.0
+	var air := 0
+	for i in 300:
+		await get_tree().physics_frame
+		top = maxf(top, player.global_position.y - base)
+		if not player.is_on_floor():
+			air += 1
+		elif air > 0 or (press and i > 20):
+			break
+	if press:
+		Input.action_release("jump")
+	return Vector2(top, float(air) / Engine.physics_ticks_per_second)
+
+
+# 第6弾の確認 (--playtest=prev): ホーム画面とオプション / 泡がくっついている時間 / 手錠足かせ4つ / ギャラリーの C で全解除 / 魔女の強さ / 敵・罠の数
 func _playtest_batch6() -> void:
 	print("[playtest] batch6 start  seed=%d" % run_seed)
 	await _wait(0.8)
@@ -1807,7 +1934,7 @@ func _playtest_batch6() -> void:
 	get_tree().quit()
 
 
-# 第5弾の確認 (--playtest=prev): 一人称の閉じ込め視界 / 追跡の間の四隅 / 送風機の向き / ギャラリーの敵の部屋とボスの間 / シャボンの妖精
+# 第5弾の確認 (--playtest=prev2): 一人称の閉じ込め視界 / 追跡の間の四隅 / 送風機の向き / ギャラリーの敵の部屋とボスの間 / シャボンの妖精
 func _playtest_batch5() -> void:
 	print("[playtest] batch5 start  seed=%d" % run_seed)
 	await _wait(0.8)

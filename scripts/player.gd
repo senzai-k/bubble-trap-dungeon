@@ -26,7 +26,7 @@ const NEEDLE_REGEN := 0.8      # 針が1本戻るまでの秒数
 const STATUS_MSG := {
 	"heavy": "青い泡がまとわりつく… 体が重い!【鈍足】",
 	"confuse": "ピンクの泡がはじけた… 方向感覚がおかしい!【混乱】",
-	"float": "緑の泡に包まれて体がふわふわ浮く!【浮遊】",
+	"float": "緑の泡に包まれて体がふわりと浮いた… 足もとがふわふわ滑る!【浮遊】",
 	"blind": "頭がシャボン玉にすっぽり覆われた!【泡視界】",
 	"shrink": "紫の泡で体が縮んでしまった!【縮小】",
 	"hiccup": "赤い泡を吸いこんだ… ひっく! 勝手に体が跳ねる!【しゃっくり】",
@@ -36,6 +36,12 @@ const STATUS_MSG := {
 	"hypno": "藤色の泡がはじけて、まぶたが重い… 閉じ込められると抜け出しにくい!【催眠】",
 	"sleep": "催眠ガスを吸いこんでしまった… 体が動かない…!【昏睡】",
 }
+# 浮遊: 当たり判定は床につけたまま、見た目だけをゆっくり浮き沈みさせる (床の罠は普通に踏む)
+const FLOAT_G := 4.0           # 浮遊中の重力 (跳んでも落ちても、ゆっくり)
+const FLOAT_ACCEL := 5.0       # 浮遊中の加速 (床でもつるつる滑る)
+const FLOAT_LOW := 0.15        # 見た目が床から浮く高さ (いちばん低いとき)
+const FLOAT_HIGH := 0.45       # 同じく、いちばん高いとき
+const FLOAT_PERIOD := 3.0      # 浮き沈み 1 回の秒数
 const STICK_FOREVER := 999       # オプションの「泡がくっついている時間」がこれ以上なら消えない
 const FOREVER_T := 1.0e9
 const OPT_STD := {"stick_time": 0, "film": 1, "drain": 0}
@@ -109,6 +115,9 @@ var dash_t := 0.0
 var dash_dir := Vector3.ZERO
 var knock_t := 0.0
 var hic_t := 1.0
+var float_t := 0.0              # 浮遊の浮き沈みの時間
+var float_blend := 0.0          # 浮遊の見た目の効き具合 (0〜1。かかる・切れるときになめらかに)
+var float_y := 0.0              # 見た目が浮いている高さ
 var yaw := 0.0
 var pitch := -0.3
 var face_yaw := 0.0
@@ -634,6 +643,8 @@ func _free_move(delta: float) -> void:
 		speed *= 1.15
 	elif floor_t == "f":
 		speed *= 0.45
+	if floating:
+		accel = minf(accel, FLOAT_ACCEL)
 	var hv := Vector3(velocity.x, 0, velocity.z)
 	if knock_t > 0.0:
 		knock_t -= delta
@@ -664,8 +675,6 @@ func _free_move(delta: float) -> void:
 		if pad_v > 0.0:
 			velocity.y = pad_v
 			dash_t = 0.0
-		elif floating:
-			velocity.y = 2.8
 		elif Input.is_action_just_pressed("jump") and not sleeping:
 			if legs_bound():
 				game.message("両足が大きな泡玉に包まれている… ジャンプできない!")
@@ -673,19 +682,19 @@ func _free_move(delta: float) -> void:
 				var jv := JUMP_V * (0.8 if has_status("heavy") else 1.0)
 				if sticky:
 					jv *= 0.72
-				velocity.y = jv
+				velocity.y = jv * _jump_scale()
 				game.sfx.play("jump", -6.0)
 		elif has_status("hiccup"):
 			hic_t -= delta
 			if hic_t <= 0.0:
 				hic_t = randf_range(0.8, 1.6)
-				velocity.y = 6.2
+				velocity.y = 6.2 * _jump_scale()
 				dash_t = 0.0
 				game.sfx.play("hic", -2.0)
 				FX.pop(game.level, global_position + Vector3(0, 1.6 * size_scale, 0) - Basis(Vector3.UP, face_yaw).z * 0.3, FX.kind_color("hiccup"), 0.15)
 	else:
 		air_t += delta
-		velocity.y -= (4.0 if floating else GRAVITY) * delta
+		velocity.y -= (FLOAT_G if floating else GRAVITY) * delta
 	pad_v = 0.0
 
 	if Input.is_action_just_pressed("dash") and dash_cd <= 0.0 and dir.length() > 0.1 and knock_t <= 0.0 and not sleeping:
@@ -695,7 +704,9 @@ func _free_move(delta: float) -> void:
 			if ramp_msg_cd <= 0.0:
 				ramp_msg_cd = 2.0
 				game.message("坂の上では踏ん張りがきかず、ダッシュできない!")
-		elif not floating:
+		elif floating:
+			game.message("体がふわふわ浮いていて踏ん張れない… ダッシュできない!", 1.6)
+		else:
 			dash_t = 0.12 if sticky else 0.16
 			dash_cd = 0.85
 			dash_dir = dir.normalized()
@@ -726,6 +737,11 @@ func _free_move(delta: float) -> void:
 		face_yaw = yaw
 	elif dir.length() > 0.1 and throw_t <= 0.0:
 		face_yaw = lerp_angle(face_yaw, atan2(-dir.x, -dir.z), minf(1.0, 12.0 * delta))
+
+
+# 浮遊中は重力が弱いので、跳ぶ高さが普段と同じになるように初速も弱める
+func _jump_scale() -> float:
+	return sqrt(FLOAT_G / GRAVITY) if has_status("float") else 1.0
 
 
 func _captured_move(delta: float) -> void:
@@ -1098,6 +1114,9 @@ func clear_effects() -> void:
 	status.clear()
 	dash_t = 0.0
 	knock_t = 0.0
+	float_blend = 0.0
+	float_y = 0.0
+	float_t = 0.0
 	foam_t = 0.0
 	land_stick = 0.0
 	pad_v = 0.0
@@ -1164,8 +1183,10 @@ func _animate(delta: float) -> void:
 			zb.position = Vector3(0.15 + u * 0.25, 1.75 + u * 0.7, 0.05)
 			zb.scale = Vector3.ONE * (0.05 + 0.03 * i) * (0.4 + u)
 	shield_bubble.visible = shield > 0 and not captured
+	_update_float(delta)
 	tilt.scale = Vector3.ONE * size_scale
-	tilt.position.y = 0.95 * size_scale
+	tilt.position.y = 0.95 * size_scale + float_y
+	shield_bubble.position.y = 0.95 + float_y
 	cap_bubble.position.y = 0.95 * size_scale
 	model.visible = captured or invuln <= 0.0 or int(invuln * 14.0) % 2 == 0
 
@@ -1203,6 +1224,20 @@ func _animate(delta: float) -> void:
 		tilt.rotation.x = -0.25 + sin(Time.get_ticks_msec() * 0.004) * 0.08
 		ar = Vector3(0, 0, 0.15)
 		al = Vector3(0, 0, -0.15)
+	elif has_status("float"):
+		# 浮遊: 歩く足どりをやめて、腕を広げ、足をだらんと下げてゆらゆら漂う
+		var wob := sin(float_t * 1.9)
+		var lean := minf(hv / SPEED, 1.0)
+		tilt.rotation.x = -0.14 * lean
+		tilt.rotation.z = sin(float_t * 1.3) * 0.07
+		ar = Vector3(0.15, 0, 0.62 + wob * 0.14)
+		al = Vector3(0.15, 0, -0.62 + wob * 0.14)
+		if legs:
+			lr = Vector3(0.05, 0, 0.06)
+			ll = Vector3(0.05, 0, -0.06)
+		else:
+			lr = Vector3(0.16 - 0.28 * lean + wob * 0.07, 0, 0.07)
+			ll = Vector3(-0.04 - 0.28 * lean - wob * 0.07, 0, -0.07)
 	elif legs and is_on_floor():
 		# 両足の泡玉を引きずる: 足はそろえたまま、体を左右に揺らしてずるずる進む
 		walk_phase += delta * hv * 1.6
@@ -1238,6 +1273,44 @@ func _animate(delta: float) -> void:
 	leg_l.rotation = leg_l.rotation.lerp(ll, k)
 
 
+# 浮遊の浮き沈み。いちばん下がるたびに、足もとの床に緑の波紋が広がる
+func _update_float(delta: float) -> void:
+	var on := has_status("float") and not captured
+	if captured or (not on and float_blend <= 0.0):
+		float_blend = 0.0
+		float_y = 0.0
+		float_t = 0.0
+		return
+	var prev := float_t
+	float_t += delta
+	float_blend = move_toward(float_blend, 1.0 if on else 0.0, delta * 2.5)
+	var u := 0.5 - 0.5 * cos(float_t * TAU / FLOAT_PERIOD)
+	float_y = lerpf(FLOAT_LOW, FLOAT_HIGH, u) * float_blend * size_scale
+	var wrapped := floorf(float_t / FLOAT_PERIOD) > floorf(prev / FLOAT_PERIOD)
+	if on and (prev == 0.0 or wrapped) and is_on_floor():
+		_float_ripple()
+
+
+func _float_ripple() -> void:
+	if game == null or game.level == null:
+		return
+	for i in 2:
+		var m := FX.mat(Color(FX.kind_color("float"), 0.75), 0.4, 0.0, 1.4)
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		var ring := FX.mesh(game.level, FX.torus(0.46, 0.52), m)
+		ring.add_to_group("float_ripple")
+		ring.global_position = global_position + Vector3(0, 0.04, 0)
+		ring.scale = Vector3(0.5, 0.25, 0.5) * size_scale
+		ring.visible = i == 0
+		var tw := ring.create_tween()
+		if i > 0:
+			tw.tween_interval(0.28)
+			tw.tween_callback(ring.show)
+		tw.tween_property(ring, "scale", Vector3(2.1, 0.25, 2.1) * size_scale, 1.1).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_SINE)
+		tw.parallel().tween_property(m, "albedo_color:a", 0.0, 1.1)
+		tw.tween_callback(ring.queue_free)
+
+
 # STRUGGLE の表から、その瞬間の関節の角度を求める (s = 連打の勢い 0〜1)
 func _struggle_rot(e: Dictionary, s: float) -> Vector3:
 	var r: Vector3 = e.get("base", Vector3.ZERO)
@@ -1251,7 +1324,7 @@ func _struggle_rot(e: Dictionary, s: float) -> Vector3:
 func update_camera(delta: float) -> void:
 	if first_person:
 		# 一人称: 目の高さにカメラ。自分の体は隠す
-		var eye := global_position + Vector3(0, 1.57 * size_scale, 0)
+		var eye := global_position + Vector3(0, 1.57 * size_scale + float_y * 0.35, 0)
 		if captured:
 			eye += Vector3(0, sin(cap_time * 1.6) * 0.04, 0)
 		cam_pivot.global_position = cam_pivot.global_position.lerp(eye, 1.0 - exp(-delta * 30.0))
