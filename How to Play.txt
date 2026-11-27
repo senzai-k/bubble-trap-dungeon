@@ -392,7 +392,15 @@ The layout of the dungeon changes every time you play.
              The shadow stops moving partway through, so run out of it once it stops.
              Dodge it and the slime lands flat and can't move -> needles do double damage (and touching it is safe)!
   - Split: bits of its body break off into little Bubble Slimes.
+  - Foam splash: it shudders and flings globs of foam around (white rings on the floor show where they'll land).
+             Where they land, a Foam Bog stays for a while (about 22 seconds): it slows you down, and if you linger,
+             foam clings to your hands and feet. You can jump over it. The bogs vanish when you defeat the slime.
   - It leaves patches of sticky goo where it crawls and where it lands.
+  - Stage gimmick, the ceiling bubbles: four big bubbles hang from the ceiling of the hall.
+             When the slime comes right under one, that bubble glows gold and pulses. Throw a needle then: your aim
+             goes to the bubble, and popping it drops it onto the slime (it loses HP and lies flattened for a while,
+             taking double needle damage)! Pop one while you're underneath and you get wrapped up instead.
+             A dropped bubble swells again after about 14 seconds.
   - It gets a little smaller as it weakens. Below half health it changes color and jumps twice in a row.
 
 ■ Boss: The Bubble Witch (deepest floor)

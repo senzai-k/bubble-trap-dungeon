@@ -984,6 +984,8 @@ func _throw_needle() -> void:
 		if not game.level.los(muzzle, ap):
 			continue
 		var score := ang * 10.0 + d * 0.06
+		if t.has_method("aim_bias"):
+			score += t.aim_bias()
 		if score < best_score:
 			best_score = score
 			best_dir = to.normalized()

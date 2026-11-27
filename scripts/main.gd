@@ -134,20 +134,22 @@ func _ready() -> void:
 		if mode_arg == "quick":
 			_playtest_quick()
 		elif mode_arg == "new":
-			_playtest_batch8()
+			_playtest_batch9()
 		elif mode_arg == "lang":
 			_playtest_lang()
 		elif mode_arg == "prev":
-			_playtest_batch7()
+			_playtest_batch8()
 		elif mode_arg == "prev2":
-			_playtest_batch6()
+			_playtest_batch7()
 		elif mode_arg == "prev3":
-			_playtest_batch5()
+			_playtest_batch6()
 		elif mode_arg == "prev4":
-			_playtest_batch4()
+			_playtest_batch5()
 		elif mode_arg == "prev5":
-			_playtest_batch3()
+			_playtest_batch4()
 		elif mode_arg == "prev6":
+			_playtest_batch3()
+		elif mode_arg == "prev7":
 			_playtest_new()
 		else:
 			_playtest()
@@ -1648,7 +1650,245 @@ func _tap_key(code: Key) -> void:
 	await get_tree().process_frame
 
 
-# 第8弾の確認 (--playtest=new): 気力の減りの数値入力 / 泡のグローブと宝箱・かけら / 縮小中の小さな針 / 浮遊+足の泡玉の落下 / 巨大泡スライム
+# 第9弾の確認 (--playtest=new): 巨大泡スライムの口の削除 / 天井の大泡 / 泡沼ばらまき
+func _playtest_batch9() -> void:
+	print("[playtest] batch9 start  seed=%d" % run_seed)
+	await _wait(0.8)
+	(hud.menu_buttons[1] as Button).pressed.emit()
+	await _wait(1.0)
+	gallery_travel("mid4", player.global_position)
+	await _wait(1.8)
+	var b = boss
+	var balls: Array = level.spawned.get("bb", [])
+	_report("slime arena with 4 ceiling bubbles", b != null and b.display_name == "巨大泡スライム" and balls.size() == 4, "balls=%d" % balls.size())
+	if b == null or balls.size() < 4:
+		get_tree().quit()
+		return
+	_report("the slime has no mouth (face = two eyes only)", b.face.get_child_count() == 2, "n=%d" % b.face.get_child_count())
+	var ball: Node3D = null
+	var home_x: float = b.home.x
+	for n in balls:
+		if absf(n.position.x - home_x) < 1.0 and (ball == null or n.position.z < ball.position.z):
+			ball = n
+	_pt_calm(b)
+	b.active = true
+	b.set_process(false)
+	player.place(Vector3(ball.position.x, 0, ball.position.z + 11.0), 0.0)
+	player.invuln = 99.0
+	player.pitch = 0.12
+	await _wait(1.2)
+	await _pt_shot("b9_00_arena")
+
+	# ---- 天井の大泡: スライムがいないとき ----
+	b.position = b.home + Vector3(-14.0, 0, 4.0)
+	await _wait(0.2)
+	_report("not armed when the slime is elsewhere", not ball.armed() and ball.aim_bias() > 50.0)
+	var small: Node3D = level.spawn_slime(Vector3(ball.position.x, 0, ball.position.z + 1.0))
+	small.set_process(false)
+	await _wait(0.2)
+	var shp: int = small.hp
+	await _pt_throw()
+	_report("not armed: needles go to other targets first", ball.state == 0 and (not is_instance_valid(small) or small.hp < shp))
+	if is_instance_valid(small):
+		small.queue_free()
+	await _wait(0.4)
+	# ---- 真下に来た ----
+	b.position = Vector3(ball.position.x, b.home.y, ball.position.z + 1.0)
+	b.ball_hinted = false
+	await _wait(0.4)
+	_report("armed when the slime is underneath (ring turns gold, hint shown)", ball.armed() and ball.aim_bias() < 0.0 and b.ball_hinted)
+	await _pt_shot("b9_01_armed")
+	var hp0: int = b.hp
+	b.set_process(true)
+	b.phase_t = 999.0
+	await _pt_throw()
+	var ok: bool = await _wait_until(func() -> bool: return ball.state == 2, 2.5)
+	_report("a real needle throw drops the bubble", ok)
+	await _wait(0.1)
+	_report("the slime is flattened and loses health", b.mode == "flat" and hp0 - b.hp == b.CRUSH_DMG, "mode=%s lost=%d" % [b.mode, hp0 - b.hp])
+	await _wait(0.3)
+	await _pt_shot("b9_02_crushed")
+	var hp1: int = b.hp
+	b.on_needle(Vector3.FORWARD)
+	_report("while flattened it takes double damage", hp1 - b.hp == 2)
+	ball.wait_t = 0.2
+	ok = await _wait_until(func() -> bool: return ball.state == 0, 2.0)
+	_report("the bubble swells again", ok and ball.is_in_group("target") and ball.bub.visible)
+	# 中に取り込まれている人がいるときに落ちると、吐き出される
+	_pt_calm(b)
+	player.clear_effects()
+	player.invuln = 0.0
+	b.try_swallow()
+	await _wait(0.6)
+	b.crush()
+	await _wait(0.3)
+	_report("crushing it while it holds you makes it spit you out", not player.swallowed and player.captured and b.mode == "flat")
+	player.clear_effects()
+	# プレイヤーが真下にいると包まれる
+	_pt_calm(b)
+	b.set_process(false)
+	b.position = b.home + Vector3(-14.0, 0, 4.0)
+	player.place(Vector3(ball.position.x, 0, ball.position.z), 0.0)
+	await _wait(0.3)
+	player.invuln = 0.0
+	ball.on_needle(Vector3.FORWARD)
+	ok = await _wait_until(func() -> bool: return player.captured, 2.0)
+	_report("a player standing under it gets wrapped", ok and not player.swallowed)
+	player.clear_effects()
+	ball.reset()
+	await _wait(1.0)
+	_pt_needle(ball.aim_point(), true)
+	await _wait(0.4)
+	_report("tiny needle cannot pop the ceiling bubble", ball.state == 0)
+
+	# ---- 泡沼ばらまき ----
+	b.set_process(true)
+	_pt_calm(b)
+	b.active = true
+	b.position = b.home
+	for n in get_tree().get_nodes_in_group("summoned") + get_tree().get_nodes_in_group("shot"):
+		n.queue_free()
+	player.place(b.home + Vector3(0, 0, 13.0), 0.0)
+	player.invuln = 99.0
+	player.pitch = -0.22
+	await _wait(0.3)
+	b.spray(6)
+	await _wait(1.3)
+	await _pt_shot("b9_03_flinging")
+	await _wait(1.9)
+	var pools: Array = get_tree().get_nodes_in_group("foam_pool")
+	_report("flings foam that stays as bogs", pools.size() >= 5, "n=%d" % pools.size())
+	var placed := true
+	for i in pools.size():
+		if level.blocked_at(pools[i].to, 1.0):
+			placed = false
+		for j in i:
+			if Vector2(pools[i].to.x - pools[j].to.x, pools[i].to.z - pools[j].to.z).length() < pools[i].RADIUS * 1.6:
+				placed = false
+	_report("bogs are on open floor and spread out", placed)
+	await _pt_shot("b9_04_bogs")
+	var pool: Node3D = null
+	for f in pools:
+		if level.ch(level.cell_of(f.to)) == "." and (pool == null or f.to.distance_to(b.position) > pool.to.distance_to(b.position)):
+			pool = f
+	if pool == null:
+		pool = pools[0]
+	var spot: Vector3 = pool.to
+	_report("the floor there counts as foam bog", level.floor_type_at(spot) == "f" and level.floor_type_at(spot + Vector3(0, 2.0, 0)) != "f")
+	b.set_process(false)
+	player.place(spot + Vector3(0, 0, 0.9), 0.0)
+	await _wait(0.3)
+	player.invuln = 0.0
+	Input.action_press("move_f")
+	await _wait(0.35)
+	var v := Vector2(player.velocity.x, player.velocity.z).length()
+	Input.action_release("move_f")
+	_report("walking in it is slow", v > 2.0 and v < 3.4, "v=%.2f" % v)
+	player.place(spot, 0.0)
+	await _wait(0.3)
+	player.invuln = 0.0
+	ok = await _wait_until(func() -> bool: return player.bind_count() >= 1, 2.5)
+	_report("standing in it sticks bubbles to your limbs", ok)
+	await _pt_shot("b9_05_in_bog")
+	var jumped: Vector2 = await _pt_jump(true)
+	_report("you can still jump out", jumped.x > 1.0, "h=%.2f" % jumped.x)
+	player.clear_effects()
+	player.invuln = 99.0
+	pool.age = pool.flight + pool.LIFE - 0.4
+	await _wait(0.8)
+	_report("a bog disappears after a while", not is_instance_valid(pool) and level.floor_type_at(spot) != "f")
+	b.set_process(true)
+	for i in 3:
+		_pt_calm(b)
+		b.spray(6)
+		await _wait(2.8)
+	_report("number of bogs is capped", b._foam_count() <= 9, "n=%d" % b._foam_count())
+	_report("fps with bogs", Engine.get_frames_per_second() > 30.0, "fps=%d" % Engine.get_frames_per_second())
+
+	# ---- 自分で戦わせる: 泡沼ばらまきも使う ----
+	for n in get_tree().get_nodes_in_group("summoned"):
+		n.queue_free()
+	await _wait(0.2)
+	b.reset_fight()
+	b.bag.clear()
+	player.clear_effects()
+	player.place(b.home + Vector3(0, 0, 14.0), 0.0)
+	var modes := {}
+	for i in 420:
+		player.invuln = 1.0
+		player.hp = player.max_hp
+		if player.captured:
+			player.escape()
+		modes[b.mode] = true
+		if modes.has("lob") and modes.has("jump") and modes.has("spray"):
+			break
+		await _wait(0.1)
+	_report("uses lob, jump and foam spray on its own", modes.has("lob") and modes.has("jump") and modes.has("spray"), str(modes.keys()))
+
+	# ---- 倒すと泡沼は消える ----
+	_pt_calm(b)
+	b.spray(4)
+	await _wait(2.6)
+	var before: int = get_tree().get_nodes_in_group("foam_pool").size()
+	# わざと体に重なったまま倒す → 出てきた魔法陣に、その場で乗ってしまわないこと
+	player.global_position = b.global_position + Vector3(0.4, 0.05, 0.3)
+	player.invuln = 99.0
+	b.hp = 1
+	b.on_needle(Vector3.FORWARD)
+	await _wait(0.5)
+	_report("bogs vanish when the slime is defeated", before >= 1 and get_tree().get_nodes_in_group("foam_patch").is_empty(), "before=%d" % before)
+
+	# ---- 本編: やり直しで泡沼が消え、大泡が戻る ----
+	await _wait(1.2)
+	var magic: Node3D = null
+	for n in level.get_children():
+		if n.get("kind") == "portal":
+			magic = n
+	var gap: float = Vector2(magic.position.x - player.global_position.x, magic.position.z - player.global_position.z).length() if magic != null else -1.0
+	_report("defeated while overlapping: the portal appears away from the player", gallery_arena == "mid4" and state == PLAY and gap > 1.5, "gap=%.1f arena=%s" % [gap, gallery_arena])
+	gallery_mode = false
+	gallery_arena = ""
+	force_variant = 4
+	await _goto_floor(2)
+	b = boss
+	balls = level.spawned.get("bb", [])
+	player.place(b.home + Vector3(0, 0, 14.0), 0.0)
+	player.invuln = 99.0
+	await _wait(0.8)
+	_pt_calm(b)
+	b.spray(4)
+	balls[0].on_needle(Vector3.FORWARD)
+	await _wait(2.8)
+	player.clear_effects()
+	player.hp = 0.0
+	on_player_defeated()
+	await _wait(0.4)
+	var over := state == GAMEOVER
+	retry()
+	await _wait(1.0)
+	_report("retry clears the bogs and restores the ceiling bubbles", over and get_tree().get_nodes_in_group("foam_patch").is_empty() and balls.all(func(n: Node) -> bool: return n.state == 0))
+	# 自動戦闘で倒せる
+	player.place(level.safe_point_near(b.home + Vector3(0, 0, 14.0)), 0.0)
+	await _wait(1.0)
+	var res: Array = await _bot_fight(b, 200.0)
+	_report("giant slime can be defeated with the new stage", not is_instance_valid(b) or b.dead, "time=%.1fs min_fps=%d" % [res[0], int(res[1])])
+	force_variant = -1
+	print("[playtest] done")
+	get_tree().quit()
+
+
+# 針を1回だけ、本当に投げる (狙いの自動調整も効く)
+func _pt_throw() -> void:
+	player.needles = player.NEEDLE_MAX
+	player.needle_cd = 0.0
+	Input.action_press("attack")
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	Input.action_release("attack")
+	await _wait(0.5)
+
+
+# 第8弾の確認 (--playtest=prev): 気力の減りの数値入力 / 泡のグローブと宝箱・かけら / 縮小中の小さな針 / 浮遊+足の泡玉の落下 / 巨大泡スライム
 func _playtest_batch8() -> void:
 	print("[playtest] batch8 start  seed=%d" % run_seed)
 	await _wait(0.8)
@@ -2179,7 +2419,7 @@ func _tap_action(action: String) -> void:
 	await get_tree().process_frame
 
 
-# 第7弾の確認 (--playtest=prev): 浮遊 (自動で跳ねない・見た目の浮き沈み・波紋・滑り・ゆっくりジャンプ・しゃっくりとの重なり・ダッシュ不可)
+# 第7弾の確認 (--playtest=prev2): 浮遊 (自動で跳ねない・見た目の浮き沈み・波紋・滑り・ゆっくりジャンプ・しゃっくりとの重なり・ダッシュ不可)
 func _playtest_batch7() -> void:
 	print("[playtest] batch7 start  seed=%d" % run_seed)
 	await _wait(0.8)
@@ -2304,7 +2544,7 @@ func _pt_jump(press: bool) -> Vector2:
 	return Vector2(top, float(air) / Engine.physics_ticks_per_second)
 
 
-# 第6弾の確認 (--playtest=prev2): ホーム画面とオプション / 泡がくっついている時間 / 手錠足かせ4つ / ギャラリーの C で全解除 / 魔女の強さ / 敵・罠の数
+# 第6弾の確認 (--playtest=prev3): ホーム画面とオプション / 泡がくっついている時間 / 手錠足かせ4つ / ギャラリーの C で全解除 / 魔女の強さ / 敵・罠の数
 func _playtest_batch6() -> void:
 	print("[playtest] batch6 start  seed=%d" % run_seed)
 	await _wait(0.8)
@@ -2475,7 +2715,7 @@ func _playtest_batch6() -> void:
 	get_tree().quit()
 
 
-# 第5弾の確認 (--playtest=prev3): 一人称の閉じ込め視界 / 追跡の間の四隅 / 送風機の向き / ギャラリーの敵の部屋とボスの間 / シャボンの妖精
+# 第5弾の確認 (--playtest=prev4): 一人称の閉じ込め視界 / 追跡の間の四隅 / 送風機の向き / ギャラリーの敵の部屋とボスの間 / シャボンの妖精
 func _playtest_batch5() -> void:
 	print("[playtest] batch5 start  seed=%d" % run_seed)
 	await _wait(0.8)

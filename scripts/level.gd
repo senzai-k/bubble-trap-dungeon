@@ -44,6 +44,7 @@ const GalleryScript = preload("res://scripts/gallery.gd")
 const FairyScript = preload("res://scripts/fairy.gd")
 const GalleryButtonScript = preload("res://scripts/gallery_button.gd")
 const GiantSlimeScript = preload("res://scripts/giant_slime.gd")
+const BigBubbleScript = preload("res://scripts/big_bubble.gd")
 
 const CELL := 4.0
 const WALL_H := 5.0
@@ -183,6 +184,10 @@ func ceil_h(c: Vector2i) -> float:
 
 
 func floor_type_at(pos: Vector3) -> String:
+	# ばらまかれた泡沼 (しばらくで消える) は、床の泡沼と同じ
+	for f in get_tree().get_nodes_in_group("foam_pool"):
+		if f.covers(pos):
+			return "f"
 	var c := cell_of(pos)
 	var s := ch(c)
 	if s == "~" or s == "f":
@@ -823,6 +828,8 @@ func _spawn(s: String, c: Vector2i) -> void:
 		"H":
 			boss = _add(GiantSlimeScript, pos)
 			_track("X", boss)
+		"I":
+			_track("bb", _add(BigBubbleScript, pos))
 		"1", "2", "3", "4":
 			var dirs := [Vector3.FORWARD, Vector3.RIGHT, Vector3.BACK, Vector3.LEFT]
 			var dir: Vector3 = dirs[int(s) - 1]

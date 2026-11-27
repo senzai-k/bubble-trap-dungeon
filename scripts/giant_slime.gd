@@ -3,13 +3,15 @@ extends Node3D
 #  近づきすぎると体の中に取り込まれる。少しのあいだ中にいたあと、シャボン玉に包まれて、
 #  ランダムな状態異常をつけられて吐き出される (中にいる間も気力は減る)。
 #  攻撃: 泡の山なり投げ / 泡スライムを分裂させて呼ぶ / 跳び上がって上から降ってくる (下にいると取り込まれる)。
-#  通ったあとと着地点には、粘着泡の跡が残る。
+#  泡沼もばらまく (foam_patch.gd。しばらくのあいだ床に残る)。通ったあとと着地点には、粘着泡の跡が残る。
+#  戦いの場には「天井の大泡」(big_bubble.gd) があり、真下にいるときに割られると、下じきになって潰れる。
 #  跳び降りたあとは、べしゃっと潰れて動けない (針のダメージ2倍。この間は触れても取り込まれない)。
 #  体力が減るほど体が少し小さくなる。半分を切ると色が変わり、続けて2回跳ぶようになる。
 
 const FX = preload("res://scripts/fx.gd")
+const FoamPatch = preload("res://scripts/foam_patch.gd")
 
-const MAX_HP := 42
+const MAX_HP := 46
 const BODY_R := 2.3          # 体の半径 (体力が満タンのとき)
 const BODY_H := 3.3          # 体の高さ (同じ)
 const MOVE_R := 1.9          # 壁や柱にぶつかる半径
@@ -23,6 +25,8 @@ const WINDUP := 0.9          # 跳ぶ前にしゃがむ時間
 const AIR_TIME := 1.35       # 跳んでから降りるまで
 const AIR_LOCK := 0.55       # 跳んでからこの秒数たつと、降りる場所が決まる (それまではプレイヤーを追う)
 const JUMP_H := 3.9          # 跳ぶ高さ
+const CRUSH_DMG := 3         # 天井の大泡の下じきになったときに減る体力
+const CRUSH_T := 3.5         # そのあと潰れて動けない秒数
 const COLOR_CALM := Color(0.35, 0.95, 0.8)
 const COLOR_RAGE := Color(0.75, 0.55, 1.0)
 
@@ -35,13 +39,14 @@ var active := false
 var dead := false
 var home := Vector3.ZERO
 var phase_t := 2.5
-var bag: Array = []   # 次に出す攻撃 (投げる・跳ぶ・分裂が、かたよらず出るように)
+var bag: Array = []   # 次に出す攻撃 (投げる・跳ぶ・分裂・泡沼が、かたよらず出るように)
 var queue: Array = []
-var mode := "idle"   # idle / lob / windup / jump / flat / hold
+var mode := "idle"   # idle / lob / spray / windup / jump / flat / hold
 var mt := 0.0
 var t := 0.0
 var flash := 0.0
 var swallow_cd := 0.0
+var ball_hinted := false       # 天井の大泡の使い方を、この戦いでもう知らせたか
 var trail_t := 2.0
 var air := 0.0                 # 跳んでいる時間
 var hop := 0.0                 # いまの体の高さ
@@ -55,7 +60,6 @@ var body_mat: StandardMaterial3D
 var shell: MeshInstance3D
 var face: Node3D
 var eyes: Array = []
-var mouth: MeshInstance3D
 var spread := 0.0               # 取り込んでいる間は、中の泡が外側に寄る (中の人が見えるように)
 var inner: Array = []
 
@@ -96,7 +100,6 @@ func _ready() -> void:
 		FX.mesh(eye, FX.sphere(0.17, 10), black, Vector3(0, 0, -0.26))
 		FX.mesh(eye, FX.sphere(0.06, 8), white, Vector3(0.07, 0.08, -0.4))
 		eyes.append(eye)
-	mouth = FX.mesh(face, FX.sphere(0.34, 12), black, Vector3(0, BODY_H * 0.4, -BODY_R * 0.98), Vector3.ZERO, Vector3(1.4, 0.35, 0.3))
 
 
 # 体力が減るほど少し小さくなる
@@ -171,6 +174,13 @@ func _process(delta: float) -> void:
 			mt -= delta
 			_face_to(to, delta * 4.0)
 			squash = squash.lerp(Vector2(0.9, 1.14), minf(1.0, delta * 7.0))
+			if not _swallow_if_near(pp, d) and mt <= 0.0:
+				mode = "idle"
+		"spray":
+			mt -= delta
+			_face_to(to, delta * 4.0)
+			var w := sin(t * 22.0) * 0.1
+			squash = squash.lerp(Vector2(1.1 + w, 0.9 - w), minf(1.0, delta * 12.0))
 			if not _swallow_if_near(pp, d) and mt <= 0.0:
 				mode = "idle"
 		"windup":
@@ -342,7 +352,6 @@ func _animate_body(delta: float) -> void:
 	# 一人称で中にいるときは、内側からも膜が見えるように
 	var inside_view: bool = mode == "hold" and game.player.first_person
 	body_mat.cull_mode = BaseMaterial3D.CULL_DISABLED if inside_view else BaseMaterial3D.CULL_BACK
-	mouth.visible = mode != "hold"
 	# おなかに取り込んでいる間は、目を細めてごきげん
 	var want_eye := Vector3.ONE
 	if mode == "hold":
@@ -365,11 +374,14 @@ func _animate_body(delta: float) -> void:
 
 func _next_attack() -> void:
 	if bag.is_empty():
-		bag = [0, 1, 2]
+		bag = [0, 1, 2, 3]
 		bag.shuffle()
 	var pick: int = bag.pop_back()
 	# 小さな泡スライムがもう多いときは、分裂のかわりに投げるか跳ぶ
 	if pick == 2 and get_tree().get_nodes_in_group("summoned").filter(_is_slime).size() >= (5 if enraged() else 3):
+		pick = randi() % 2
+	# 泡沼がもういっぱいのときは、投げるか跳ぶ
+	if pick == 3 and _foam_count() >= FoamPatch.MAX_ACTIVE - 2:
 		pick = randi() % 2
 	var rage := enraged()
 	phase_t = 2.4 if rage else 3.2
@@ -382,6 +394,8 @@ func _next_attack() -> void:
 		2:
 			_summon(3 if rage else 2)
 			game.message("巨大泡スライム「ぷるっ… ぽこんっ!」  体がちぎれて、小さな泡スライムが生まれた!", 2.5)
+		3:
+			spray(6 if rage else 4)
 
 
 static func _is_slime(n: Node) -> bool:
@@ -428,6 +442,104 @@ func _lob_mark(pos: Vector3, kind: String, time: float) -> void:
 	var tw := ring.create_tween()
 	tw.tween_property(ring, "scale", Vector3(0.8, 0.2, 0.8), time)
 	tw.tween_callback(ring.queue_free)
+
+
+# ---- 泡沼をばらまく ----
+func spray(n: int) -> void:
+	mode = "spray"
+	mt = 0.7 + n * 0.1
+	var spots := _foam_spots(mini(n, FoamPatch.MAX_ACTIVE - _foam_count()))
+	for i in spots.size():
+		_later(0.55 + i * 0.1, _fling_foam.bind(spots[i]))
+	game.sfx.play_at("blub", global_position, 5.0)
+	game.message("巨大泡スライム「ぶるぶるっ… ぼちゃぼちゃっ!」  泡沼がばらまかれる! (白い輪が落ちる場所)", 2.5)
+
+
+func _foam_count() -> int:
+	var n := 0
+	for f in get_tree().get_nodes_in_group("foam_patch"):
+		if not f.is_queued_for_deletion():
+			n += 1
+	return n
+
+
+# 落とす場所を決める。1つめはプレイヤーの行く手、残りはそのまわり。壁・柱や、ほかの泡沼とは重ねない
+func _foam_spots(n: int) -> Array:
+	var lv = game.level
+	var p = game.player
+	var pp: Vector3 = p.global_position
+	var used: Array = []
+	for f in get_tree().get_nodes_in_group("foam_patch"):
+		if not f.is_queued_for_deletion():
+			used.append(f.to)
+	var out: Array = []
+	for i in n:
+		for tries in 16:
+			var a := randf() * TAU
+			var q := Vector3(pp.x, 0, pp.z)
+			if i == 0 and tries == 0:
+				q += Vector3(p.velocity.x, 0, p.velocity.z) * 0.8
+			else:
+				q += Vector3(cos(a), 0, sin(a)) * randf_range(3.0, 9.5)
+			if lv.blocked_at(q, 1.3) or not lv.is_ground_cell(lv.cell_of(q)):
+				continue
+			q.y = lv.floor_h(q)
+			var near := false
+			for u in used:
+				if Vector2(u.x - q.x, u.z - q.z).length() < FoamPatch.RADIUS * 1.7:
+					near = true
+					break
+			if near:
+				continue
+			used.append(q)
+			out.append(q)
+			break
+	return out
+
+
+func _fling_foam(spot: Vector3) -> void:
+	var f: Node3D = FoamPatch.new()
+	f.game = game
+	f.from = global_position + Vector3(0, hop + BODY_H * size_k() * 0.9, 0)
+	f.to = spot
+	f.flight = randf_range(1.15, 1.45)
+	game.level.add_child(f)
+	squash = Vector2(1.15, 0.86)
+	game.sfx.play_at("blub", global_position, -4.0)
+
+
+# ---- 天井の大泡 ----
+func can_be_crushed() -> bool:
+	return not dead and active and hop < 0.5 and mode in ["idle", "lob", "spray", "windup", "hold"]
+
+
+# 体のてっぺんの高さ
+func body_top() -> float:
+	return global_position.y + hop + BODY_H * size_k() * squash.y
+
+
+func hint_big_bubble() -> void:
+	if ball_hinted:
+		return
+	ball_hinted = true
+	game.message("大泡が金色に光った! 真下に巨大泡スライムがいる。今、針で割れば落とせる!", 3.5)
+
+
+# 大泡の下じきになった
+func crush() -> void:
+	if dead:
+		return
+	if mode == "hold":
+		spit()
+	queue.clear()
+	_remove_marker()
+	jumps_left = 0
+	hop = 0.0
+	mode = "flat"
+	mt = CRUSH_T
+	squash = Vector2(1.5, 0.4)
+	game.message("どぱーんっ! 大泡の下じきになって、巨大泡スライムが潰れた! 今だ!", 3.0)
+	_damage(CRUSH_DMG)
 
 
 # ---- 跳び上がって、上から降ってくる ----
@@ -525,13 +637,16 @@ func on_needle(_dir: Vector3) -> void:
 		return
 	if not active:
 		active = true
-	var dmg := 2 if mode == "flat" else 1
+	squash += Vector2(0.05, -0.05)
+	_damage(2 if mode == "flat" else 1)
+
+
+func _damage(dmg: int) -> void:
 	var was := hp
 	hp -= dmg
 	flash = 0.2
-	squash += Vector2(0.05, -0.05)
 	game.sfx.play_at("hit", aim_point())
-	FX.pop(game.level, aim_point() + Vector3(0, 0.4, 0), COLOR_CALM, 0.3 * dmg)
+	FX.pop(game.level, aim_point() + Vector3(0, 0.4, 0), COLOR_CALM, minf(0.3 * dmg, 0.8))
 	if hp <= max_hp / 2 and was > max_hp / 2:
 		game.message("巨大泡スライム「ぼこ… ぼこぼこぼこっ!」  体の色が変わって、泡立ちはじめた!", 4.0)
 		_summon(2)
@@ -553,8 +668,30 @@ func _die() -> void:
 		FX.pop(game.level, global_position + off, FX.kind_color(FX.EFFECT_KINDS[randi() % FX.EFFECT_KINDS.size()]), randf_range(0.6, 1.4))
 	game.sfx.play("bigpop", 3.0)
 	visible = false
-	game.on_midboss_defeated(global_position, "巨大泡スライム「ぷるる… ぱちんっ!」  大きな体は、たくさんの泡になってはじけた!")
+	game.on_midboss_defeated(_portal_spot(), "巨大泡スライム「ぷるる… ぱちんっ!」  大きな体は、たくさんの泡になってはじけた!")
 	queue_free()
+
+
+# 魔法陣を出す場所。倒したときにプレイヤーが重なっていると、出たとたんに乗ってしまうので、離して出す
+func _portal_spot() -> Vector3:
+	var pp: Vector3 = game.player.global_position
+	if Vector2(pp.x - global_position.x, pp.z - global_position.z).length() > 3.0:
+		return global_position
+	# 少し離れた、開けた場所を選ぶ (魔法陣はマスの中心に出るので、マスの中心で確かめる)
+	var lv = game.level
+	var best := home
+	var best_d := 1.0e9
+	var mine: Vector2i = lv.cell_of(global_position)
+	for dz in range(-3, 4):
+		for dx in range(-3, 4):
+			var c := mine + Vector2i(dx, dz)
+			var q: Vector3 = lv.center(c)
+			var from_player := Vector2(pp.x - q.x, pp.z - q.z).length()
+			var d := Vector2(global_position.x - q.x, global_position.z - q.z).length()
+			if lv.ch(c) == "." and from_player > 3.5 and d < best_d:
+				best_d = d
+				best = q
+	return best
 
 
 func reset_fight() -> void:
@@ -569,3 +706,6 @@ func reset_fight() -> void:
 	squash = Vector2(1.0, 1.0)
 	position = home
 	phase_t = 2.5
+	ball_hinted = false
+	for n in get_tree().get_nodes_in_group("big_bubble"):
+		n.reset()
