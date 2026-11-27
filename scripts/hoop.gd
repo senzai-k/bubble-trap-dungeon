@@ -17,6 +17,7 @@ var film: MeshInstance3D
 
 
 func _ready() -> void:
+	add_to_group("bubble_target")
 	if not along_z:
 		rotation.y = PI * 0.5
 	var gold := FX.mat(Color(1.0, 0.75, 0.9), 0.3, 0.7, 0.5)

@@ -26,6 +26,7 @@ var col: CollisionShape3D
 
 
 func _ready() -> void:
+	add_to_group("bubble_target")
 	collision_layer = 2
 	collision_mask = 0
 	hit_radius = radius

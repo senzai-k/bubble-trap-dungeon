@@ -68,6 +68,13 @@ func _process(delta: float) -> void:
 	if opened:
 		return
 	if d < 2.2 and not p.captured and not p.frozen:
+		# 泡のグローブ (両手が泡) では開けられない。ミミックも同じ反応にする (見分けられないように)
+		if p.arms_bound():
+			game.set_prompt("両手が泡のグローブに包まれていて、宝箱を開けられない")
+			if Input.is_action_just_pressed("interact"):
+				game.sfx.play("squeak", -6.0, 0.8)
+				game.message("泡のグローブがふたの上をつるんと滑った… 宝箱を開けられない!", 2.5)
+			return
 		game.set_prompt("E : 宝箱を開ける")
 		if Input.is_action_just_pressed("interact"):
 			_open(p)

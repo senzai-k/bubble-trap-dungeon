@@ -26,6 +26,7 @@ var targetable := false
 
 
 func _ready() -> void:
+	add_to_group("bubble_target")
 	bub = FX.bubble(RADIUS, Color(0.8, 0.92, 1.0), 0.15, 0.05)
 	bub_mat = bub.material_override
 	add_child(bub)

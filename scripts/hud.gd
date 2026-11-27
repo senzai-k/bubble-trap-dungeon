@@ -3,6 +3,7 @@ extends CanvasLayer
 
 const FX = preload("res://scripts/fx.gd")
 const MinimapScript = preload("res://scripts/minimap.gd")
+const PlayerScript = preload("res://scripts/player.gd")
 const Lang = preload("res://scripts/lang.gd")
 # 画面の文は日本語で書く。英語モードでは Label が scripts/lang.gd の表で自動的に英語にする
 #  (%d などで組み立てる文だけは、組み立てる前に tr() で訳す)
@@ -44,6 +45,21 @@ void fragment() {
 const COLORS_TEXT := "【シャボン玉の色】 透明:閉じ込め  水色:手錠・足かせ  青:鈍足  ピンク:混乱  緑:浮遊  白:泡視界  紫:縮小  クリーム:粘着  藤色:催眠\nオレンジ:帰還 (時間内に割らないと灯火へ戻される)  黄:弾力 (弾き飛ばす)  赤:しゃっくり  黒:暗闇  桜色:泡魅了 (包まれると気力の減りが速い)  虹:何かが起こる\n金の縞のシャボン玉は針で割れない!"
 
 const CONTROLS_TEXT := "W A S D : 移動      マウス : 視点      左クリック : 針を投げる (シャボン玉を割る)\nSPACE : ジャンプ      SHIFT : ダッシュ      E : 調べる      Q : 泡除けの護符\nV : 一人称 / 三人称      ホイール : ズーム      ESC : ポーズ      M : 音のON/OFF      F11 : フルスクリーン"
+
+# 巨大泡スライムの中: 画面ぜんたいが、ゆらゆら揺れるぬめりごしになる
+const GEL_CODE := """
+shader_type canvas_item;
+uniform float amount = 0.0;
+uniform float depth = 0.0;
+void fragment() {
+	vec2 p = UV - 0.5;
+	float d = length(p * vec2(1.4, 1.0));
+	float w = sin(UV.x * 9.0 + TIME * 1.6) * 0.5 + sin(UV.y * 11.0 - TIME * 1.2 + UV.x * 4.0) * 0.5;
+	vec3 col = mix(vec3(0.25, 0.85, 0.7), vec3(0.8, 1.0, 0.95), smoothstep(0.55, 1.0, w));
+	float a = mix(0.06, 0.12, depth) + smoothstep(0.15, 0.7, d + w * 0.04) * mix(0.34, 0.4, depth) + smoothstep(0.7, 1.0, w) * 0.06;
+	COLOR = vec4(col, clamp(a, 0.0, 1.0) * amount);
+}
+"""
 
 const FOG_CODE := """
 shader_type canvas_item;
@@ -98,12 +114,15 @@ var title_focus: Control
 var pause_focus: Control
 var options_focus: Control
 var opt_controls: Dictionary = {}   # オプションの名前 -> SpinBox / OptionButton
+var drain_hint: Label               # 気力の減りの説明 (「満タンから約○秒」を数字に合わせて作り直す)
 var gallery_hint: Label
 var crosshair: ColorRect
 var play_ui: Control
 var blink := 0.0
 var fog_mat: ShaderMaterial
 var fog_amount := 0.0
+var gel_mat: ShaderMaterial
+var gel_amount := 0.0
 var gimmick_label: Label
 var event_label: Label
 var skin_labels: Array = []
@@ -240,6 +259,14 @@ func _build_overlays() -> void:
 	var fr := _rect(root, Color.WHITE)
 	fr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	fr.material = fog_mat
+	# 巨大泡スライムの中
+	var gsh := Shader.new()
+	gsh.code = GEL_CODE
+	gel_mat = ShaderMaterial.new()
+	gel_mat.shader = gsh
+	var gr := _rect(root, Color.WHITE)
+	gr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	gr.material = gel_mat
 	# 閉じ込められているときの虹色の縁
 	cap_mat = _overlay(0.3, 0.8, 0.55, 0.0)
 	# 頭を泡で覆われたときの視界不良
@@ -421,15 +448,7 @@ func _build_options() -> void:
 	grid.add_theme_constant_override("v_separation", 12)
 	_anchor(grid, 0.5, 0.2, -760, 0, 1520, 440)
 	o.add_child(grid)
-	var spin := SpinBox.new()
-	spin.min_value = 0
-	spin.max_value = 999
-	spin.step = 1
-	spin.rounded = true
-	spin.select_all_on_focus = true
-	spin.custom_minimum_size = Vector2(240, 44)
-	spin.get_line_edit().add_theme_font_size_override("font_size", 24)
-	spin.value_changed.connect(func(v: float) -> void: game.set_opt("stick_time", int(v)))
+	var spin := _spin("stick_time", 999)
 	_opt_row(grid, "泡がくっついている時間 (秒)", spin, "0 = 泡ごとの標準の時間   999 = 消えない\n(手錠・足かせ、鈍足・混乱などの状態異常)")
 	opt_controls["stick_time"] = spin
 	options_focus = spin.get_line_edit()
@@ -437,7 +456,11 @@ func _build_options() -> void:
 	_opt_choice(grid, "enemies", "敵の数", ["少ない", "ふつう", "多い", "とても多い"], "次に作られる層から反映 (ランダムの層)")
 	_opt_choice(grid, "traps", "罠の数", ["少ない", "ふつう", "多い"], "次に作られる層から反映 (ランダムの層)")
 	_opt_choice(grid, "film", "シャボン玉の膜のかたさ", ["やわらかい", "ふつう", "かたい", "とてもかたい"], "閉じ込められたとき、割るのに必要な連打の数")
-	_opt_choice(grid, "drain", "閉じ込め中の気力の減り", ["ふつう", "ゆっくり", "減らない"], "「減らない」なら、閉じ込められても力尽きない")
+	var dspin := _spin("drain_pct", PlayerScript.DRAIN_PCT_MAX)
+	drain_hint = _opt_row(grid, "閉じ込め中の気力の減り (%)", dspin, "")
+	dspin.value_changed.connect(func(_v: float) -> void: update_drain_hint())
+	opt_controls["drain_pct"] = dspin
+	update_drain_hint()
 	var sk := _button(grid, "キャラクター変更 (K)", 22, func() -> void: game.cycle_skin())
 	sk.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	var ln := _button(grid, "L : English", 22, func() -> void: game.toggle_language())
@@ -449,13 +472,40 @@ func _build_options() -> void:
 	_anchor(back, 0.5, 0.9, -150, 0, 300, 54)
 
 
-func _opt_row(grid: GridContainer, title: String, ctl: Control, hint: String) -> void:
+# 数を入力するオプションの入力欄
+func _spin(key: String, max_v: int) -> SpinBox:
+	var spin := SpinBox.new()
+	spin.min_value = 0
+	spin.max_value = max_v
+	spin.step = 1
+	spin.rounded = true
+	spin.select_all_on_focus = true
+	spin.custom_minimum_size = Vector2(240, 44)
+	spin.get_line_edit().add_theme_font_size_override("font_size", 24)
+	spin.value_changed.connect(func(v: float) -> void: game.set_opt(key, int(v)))
+	return spin
+
+
+# 気力が満タンから尽きるまでの秒数 (泡魅了などは含めない)
+func update_drain_hint() -> void:
+	if drain_hint == null or game == null:
+		return
+	var pct: int = game.opt("drain_pct")
+	var second := tr("いまは、閉じ込められても気力が減らない")
+	if pct > 0:
+		var sec: float = 100.0 / (PlayerScript.DRAIN * pct / 100.0)
+		second = tr("いまは、満タンから約 %d 秒で尽きる") % roundi(sec)
+	drain_hint.text = tr("100 = ふつう   0 = 減らない   大きいほど速い") + "\n" + second
+
+
+func _opt_row(grid: GridContainer, title: String, ctl: Control, hint: String) -> Label:
 	var l := _lbl(grid, title, 24, Color(1.0, 0.95, 0.75))
 	l.custom_minimum_size = Vector2(0, 44)
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	grid.add_child(ctl)
 	var h := _lbl(grid, hint, 18, Color(0.8, 0.88, 1.0))
 	h.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	return h
 
 
 func _opt_choice(grid: GridContainer, key: String, title: String, items: Array, hint: String) -> void:
@@ -479,6 +529,7 @@ func sync_options() -> void:
 			(c as SpinBox).set_value_no_signal(game.opt(k))
 		elif c is OptionButton:
 			(c as OptionButton).select(clampi(game.opt(k), 0, (c as OptionButton).item_count - 1))
+	update_drain_hint()
 
 
 # ---- 外から呼ぶもの ----
@@ -568,7 +619,11 @@ func _process(delta: float) -> void:
 
 	var lines: Array = []
 	if p.captured:
-		lines.append(["● 閉じ込め中!  気力が減っていく…", Color(1.0, 0.6, 0.9)])
+		var draining: bool = game.opt("drain_pct") > 0
+		if p.swallowed:
+			lines.append(["● スライムの中!  気力が減っていく…" if draining else "● スライムの中!", Color(0.6, 1.0, 0.85)])
+		else:
+			lines.append(["● 閉じ込め中!  気力が減っていく…" if draining else "● 閉じ込め中!", Color(1.0, 0.6, 0.9)])
 	if p.bind_count() > 0:
 		var parts: Array = []
 		for i in 4:
@@ -607,7 +662,10 @@ func _process(delta: float) -> void:
 	struggle_box.visible = p.captured and game.state == game.PLAY
 	if p.captured:
 		var sr: float = clampf(p.cap_progress / maxf(p.cap_strength, 1.0), 0.0, 1.0)
-		if p.is_carried():
+		if p.swallowed:
+			struggle_label.text = "スライムの中でぷかぷか… 連打すると、少し早く吐き出される"
+			sr = clampf(1.0 - p.swallow_t / maxf(p.swallow_total, 0.1), 0.0, 1.0)
+		elif p.is_carried():
 			struggle_label.text = "ころころ… シャボン玉ごと運ばれている!"
 			sr = 0.0
 		elif p.return_t > 0.0 and game.level.def.get("return_to_boss", false):
@@ -627,7 +685,10 @@ func _process(delta: float) -> void:
 	var want_blind := 1.0 if p.has_status("blind") else 0.0
 	blind_amount = move_toward(blind_amount, want_blind, delta * 3.0)
 	blind_mat.set_shader_parameter("amount", blind_amount)
-	var want_cap := 1.0 if p.captured else 0.0
+	var want_cap := 1.0 if p.captured and not p.swallowed else 0.0
+	gel_amount = move_toward(gel_amount, 1.0 if p.swallowed else 0.0, delta * 3.0)
+	gel_mat.set_shader_parameter("amount", gel_amount)
+	gel_mat.set_shader_parameter("depth", 1.0 if p.first_person else 0.0)
 	cap_amount = move_toward(cap_amount, want_cap, delta * 3.0)
 	cap_mat.set_shader_parameter("amount", cap_amount)
 	# 一人称で閉じ込められると、「泡視界」(白い泡) を少し強くしたような、白くかすんだ泡の膜ごしの視界になる

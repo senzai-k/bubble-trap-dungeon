@@ -593,6 +593,7 @@ class BarrierCore extends Node3D:
 
 	func _ready() -> void:
 		add_to_group("target")
+		add_to_group("bubble_target")
 		mesh = FX.kind_bubble("rainbow", 0.45)
 		add_child(mesh)
 

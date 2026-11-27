@@ -28,7 +28,7 @@ const STATUS_MSG := {
 	"confuse": "ピンクの泡がはじけた… 方向感覚がおかしい!【混乱】",
 	"float": "緑の泡に包まれて体がふわりと浮いた… 足もとがふわふわ滑る!【浮遊】",
 	"blind": "頭がシャボン玉にすっぽり覆われた!【泡視界】",
-	"shrink": "紫の泡で体が縮んでしまった!【縮小】",
+	"shrink": "紫の泡で体が縮んでしまった! 針も小さくなって、効きが弱い…【縮小】",
 	"hiccup": "赤い泡を吸いこんだ… ひっく! 勝手に体が跳ねる!【しゃっくり】",
 	"dark": "黒い泡がはじけて、あたりが真っ暗に!【暗闇】",
 	"allure": "甘い香りの泡… 頭がぼうっとする… シャボン玉に包まれると気力がどんどん減る!【泡魅了】",
@@ -39,12 +39,16 @@ const STATUS_MSG := {
 # 浮遊: 当たり判定は床につけたまま、見た目だけをゆっくり浮き沈みさせる (床の罠は普通に踏む)
 const FLOAT_G := 4.0           # 浮遊中の重力 (跳んでも落ちても、ゆっくり)
 const FLOAT_ACCEL := 5.0       # 浮遊中の加速 (床でもつるつる滑る)
+const FLOAT_LEGS_G := 2.4      # 浮遊 + 足の泡玉: 落ちていくときだけ、もっとゆっくり (跳ぶ高さは変わらない)
+const DRAIN_PCT_MAX := 500     # オプションの「閉じ込め中の気力の減り」の上限 (%)
+const SWALLOW_MASH := 0.12     # 巨大泡スライムの中で連打すると、1回ごとに吐き出されるのが早まる秒数
+const SWALLOW_MIN := 2.0       # どれだけ連打しても、この秒数は中にいる
 const FLOAT_LOW := 0.15        # 見た目が床から浮く高さ (いちばん低いとき)
 const FLOAT_HIGH := 0.45       # 同じく、いちばん高いとき
 const FLOAT_PERIOD := 3.0      # 浮き沈み 1 回の秒数
 const STICK_FOREVER := 999       # オプションの「泡がくっついている時間」がこれ以上なら消えない
 const FOREVER_T := 1.0e9
-const OPT_STD := {"stick_time": 0, "film": 1, "drain": 0}
+const OPT_STD := {"stick_time": 0, "film": 1, "drain_pct": 100}
 const STRUGGLE_ACTIONS := ["jump", "attack", "move_l", "move_r", "move_f", "move_b"]
 const CAM_MIN := 1.4             # マウスホイールで寄れる一番近い距離
 const CAM_MAX := 12.0            # 一番遠い距離
@@ -108,6 +112,7 @@ var pad_v := 0.0                # 跳ねるシャボン玉に乗ったときの�
 var first_person := false
 var foam_t := 0.0
 var needle_cd := 0.0
+var tiny_msg_cd := 0.0          # 小さな針が弾かれたときの説明を、続けて出さないための時間
 var needles := NEEDLE_MAX
 var needle_regen := 0.0
 var dash_cd := 0.0
@@ -124,6 +129,10 @@ var face_yaw := 0.0
 var walk_phase := 0.0
 var throw_t := 0.0
 var size_scale := 1.0
+var swallowed := false          # 巨大泡スライムの中にいる (captured も true になる)
+var swallower: Node3D = null
+var swallow_t := 0.0            # 吐き出されるまでの残り秒
+var swallow_total := 1.0
 var air_t := 0.0
 var last_safe := Vector3.ZERO
 var ext_vel := Vector3.ZERO     # 風・吸い込みなど外からの力 (毎フレーム足される)
@@ -444,7 +453,7 @@ func stick_dur(base: float) -> float:
 
 
 func _opt_drain() -> float:
-	return [1.0, 0.4, 0.0][clampi(_opt("drain"), 0, 2)]
+	return clampi(_opt("drain_pct"), 0, DRAIN_PCT_MAX) / 100.0
 
 
 func _opt_film() -> float:
@@ -584,6 +593,7 @@ func _pose_skin() -> void:
 func _tick(delta: float) -> void:
 	invuln = maxf(0.0, invuln - delta)
 	needle_cd = maxf(0.0, needle_cd - delta)
+	tiny_msg_cd = maxf(0.0, tiny_msg_cd - delta)
 	if needles < NEEDLE_MAX:
 		needle_regen += delta
 		if needle_regen >= NEEDLE_REGEN * (2.0 if gimmick() == "damp" else 1.0):
@@ -694,7 +704,11 @@ func _free_move(delta: float) -> void:
 				FX.pop(game.level, global_position + Vector3(0, 1.6 * size_scale, 0) - Basis(Vector3.UP, face_yaw).z * 0.3, FX.kind_color("hiccup"), 0.15)
 	else:
 		air_t += delta
-		velocity.y -= (FLOAT_G if floating else GRAVITY) * delta
+		var g := FLOAT_G if floating else GRAVITY
+		# 浮遊 + 足の泡玉: 落ちるときだけ、さらにふわふわ (穴の中に落ちてからは変えない)
+		if floating and legs_bound() and velocity.y < 0.0 and global_position.y > 0.0:
+			g = FLOAT_LEGS_G
+		velocity.y -= g * delta
 	pad_v = 0.0
 
 	if Input.is_action_just_pressed("dash") and dash_cd <= 0.0 and dir.length() > 0.1 and knock_t <= 0.0 and not sleeping:
@@ -724,10 +738,7 @@ func _free_move(delta: float) -> void:
 		foam_t = maxf(0.0, foam_t - delta)
 
 	if Input.is_action_pressed("attack") and needle_cd <= 0.0 and not sleeping:
-		if has_status("shrink"):
-			if Input.is_action_just_pressed("attack"):
-				game.message("体が小さすぎて針を投げられない!")
-		elif arms_bound():
+		if arms_bound():
 			if Input.is_action_just_pressed("attack"):
 				game.message("両手が泡のグローブに包まれていて、針をつかめない!")
 		elif needles > 0:
@@ -746,6 +757,9 @@ func _jump_scale() -> float:
 
 func _captured_move(delta: float) -> void:
 	cap_time += delta
+	if swallowed:
+		_swallowed_move(delta)
+		return
 	# 運ばれている間はもがいても割れない
 	if not carry_path.is_empty():
 		hp -= DRAIN * 0.5 * delta * drain_mult()
@@ -838,8 +852,106 @@ func _carry_done() -> void:
 	game.message("シャボン玉が止まった! 連打で割って脱出しよう!")
 
 
+# ---- 丸呑み (巨大泡スライム) ----
+
+# スライムの中に取り込まれる。泡の盾があれば、はじき返して false
+func swallow(by: Node3D, dur: float) -> bool:
+	if frozen or captured or invuln > 0.0:
+		return false
+	if _use_shield():
+		return false
+	captured = true
+	swallowed = true
+	swallower = by
+	swallow_t = dur
+	swallow_total = dur
+	cap_time = 0.0
+	cap_progress = 0.0
+	cap_strength = 1.0
+	cap_pulse = 0.0
+	cap_bubble.visible = false
+	limb_t.fill(0.0)
+	land_stick = 0.0
+	dash_t = 0.0
+	knock_t = 0.0
+	velocity = Vector3.ZERO
+	carry_path.clear()
+	carry_roll = false
+	return_t = 0.0
+	game.stat_captures += 1
+	game.sfx.play("capture")
+	return true
+
+
+# 中にいる間: 気力は減る。連打すると少し早く吐き出される。護符ならすぐ抜け出せる
+func _swallowed_move(delta: float) -> void:
+	if swallower == null or not is_instance_valid(swallower):
+		escape()
+		return
+	hp -= DRAIN * delta * drain_mult()
+	var pressed := 0
+	for a in STRUGGLE_ACTIONS:
+		if Input.is_action_just_pressed(a):
+			pressed += 1
+	if pressed > 0:
+		struggle(float(mini(pressed, 2)))
+	cap_pulse = move_toward(cap_pulse, 0.0, delta * 4.0)
+	if Input.is_action_just_pressed("charm"):
+		if charms > 0:
+			charms -= 1
+			game.message("泡除けの護符が輝いて、スライムの中から飛び出した!")
+			escape()
+			return
+		else:
+			game.message("護符を持っていない!")
+	# おなかのまん中へ、ゆっくり引き込まれる
+	var tgt: Vector3 = swallower.belly_pos()
+	global_position = global_position.lerp(tgt, 1.0 - exp(-delta * 7.0))
+	velocity = Vector3.ZERO
+	swallow_t -= delta
+	if swallow_t <= 0.0:
+		swallower.spit()
+
+
+# シャボン玉に包まれて吐き出される。drift の向きへふわりと流れ、kind の状態異常がついてくる
+func spit_out(drift: Vector3, kind: String, power: float) -> void:
+	if not swallowed:
+		return
+	swallowed = false
+	swallower = null
+	captured = false
+	invuln = 0.0
+	var msg := tr("ぷはっ… シャボン玉に包まれて吐き出された!")
+	if kind != "":
+		apply_status(kind)
+		msg = tr("ぷはっ… シャボン玉に包まれて吐き出された! 体には【%s】の泡が残っている…") % tr(STATUS_NAMES.get(kind, kind))
+	capture(power, msg, {"force": true})
+	velocity = drift
+	cap_drift = drift.normalized() * 0.9
+	cap_drift_t = 1.8
+	pull_immune = PULL_IMMUNE
+
+
+# 吐き出される前にスライムの中から出る (護符 / ギャラリーの C / やり直し)
+func _leave_swallower(move_out: bool) -> void:
+	var s := swallower
+	swallowed = false
+	swallower = null
+	if s != null and is_instance_valid(s):
+		if move_out:
+			global_position = s.exit_point()
+		s.on_player_left()
+
+
 func struggle(amount: float) -> void:
 	if not captured or not carry_path.is_empty():
+		return
+	if swallowed:
+		swallow_t = maxf(swallow_t - SWALLOW_MASH * amount, SWALLOW_MIN - cap_time)
+		cap_pulse = 1.0
+		if squeak_cd <= 0.0:
+			squeak_cd = 0.09
+			game.sfx.play("blub", -9.0, randf_range(1.1, 1.5))
 		return
 	cap_progress += amount
 	cap_pulse = 1.0
@@ -883,6 +995,7 @@ func _throw_needle() -> void:
 	for d in dirs:
 		var n: Node3D = NeedleScript.new()
 		n.game = game
+		n.tiny = has_status("shrink")
 		n.dir = d
 		n.position = muzzle + (d as Vector3) * 0.5
 		game.level.add_child(n)
@@ -893,7 +1006,7 @@ func _throw_needle() -> void:
 # ---- シャボン玉からの効果 ----
 
 func hit_by_bubble(kind: String, power: float, dir: Vector3 = Vector3.ZERO) -> bool:
-	if frozen:
+	if frozen or swallowed:
 		return false
 	if captured:
 		reinforce(power * 0.2)
@@ -986,7 +1099,7 @@ func capture(power: float, msg: String = "", opts: Dictionary = {}) -> void:
 
 # ころころ… シャボン玉ごと転がされて path の終わりまで運ばれる (ほかの泡に閉じ込められていても、包み直して運ぶ)
 func roll_away(path: Array, msg: String, speed: float = 7.5, after: float = 7.0) -> void:
-	if frozen:
+	if frozen or swallowed:
 		return
 	if captured:
 		captured = false
@@ -996,7 +1109,7 @@ func roll_away(path: Array, msg: String, speed: float = 7.5, after: float = 7.0)
 
 
 func reinforce(amount: float) -> void:
-	if not captured:
+	if not captured or swallowed:
 		return
 	var cap := cap_base * 1.7
 	if cap_strength >= cap:
@@ -1010,6 +1123,8 @@ func reinforce(amount: float) -> void:
 func escape() -> void:
 	if not captured:
 		return
+	if swallowed:
+		_leave_swallower(true)
 	captured = false
 	carry_path.clear()
 	return_t = 0.0
@@ -1105,6 +1220,8 @@ func heal(v: float) -> void:
 
 
 func clear_effects() -> void:
+	if swallowed:
+		_leave_swallower(false)
 	captured = false
 	cap_bubble.visible = false
 	cap_progress = 0.0

@@ -51,7 +51,7 @@
   Godot --path . -- --playtest        罠・敵・ボスの動作を自動で確認 (約10分、ウィンドウが開く)
   Godot --path . -- --seed=12345      迷宮の種を指定して起動
   Godot --path . -- --playtest=new    最新の追加要素を自動で確認 (--shotdir=フォルダ でスクリーンショット)
-  Godot --path . -- --playtest=prev   ひとつ前の追加要素を確認 (prev2 〜 prev5 でさらに前)
+  Godot --path . -- --playtest=prev   ひとつ前の追加要素を確認 (prev2 〜 prev6 でさらに前)
   Godot --path . -- --skintest=フォルダ  テスト用の MMD 人形を作って読み込みを確認
   Godot --path . -- --gimmick=fog     層の異変を指定
   Godot --path . -- --lang=en         英語で起動

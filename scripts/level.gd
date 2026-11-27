@@ -43,6 +43,7 @@ const LingerScript = preload("res://scripts/lingering.gd")
 const GalleryScript = preload("res://scripts/gallery.gd")
 const FairyScript = preload("res://scripts/fairy.gd")
 const GalleryButtonScript = preload("res://scripts/gallery_button.gd")
+const GiantSlimeScript = preload("res://scripts/giant_slime.gd")
 
 const CELL := 4.0
 const WALL_H := 5.0
@@ -819,6 +820,9 @@ func _spawn(s: String, c: Vector2i) -> void:
 		"G":
 			boss = _add(GolemScript, pos)
 			_track("X", boss)
+		"H":
+			boss = _add(GiantSlimeScript, pos)
+			_track("X", boss)
 		"1", "2", "3", "4":
 			var dirs := [Vector3.FORWARD, Vector3.RIGHT, Vector3.BACK, Vector3.LEFT]
 			var dir: Vector3 = dirs[int(s) - 1]
@@ -945,7 +949,7 @@ func _spawn_set_piece(sp: Dictionary) -> void:
 				props["warp_to"] = center(sp["to"], cell_h(sp["to"]))
 			var wn := _add(PickupScript, center(wc, cell_h(wc)), props)
 			_track("gw", wn)
-			_make_sign(center(wc, 3.4), sp["label"], 0.62)
+			_make_sign(center(wc, float(sp.get("label_y", 3.4))), sp["label"], 0.62)
 
 
 # 風よけの泡: 中にいると送風機の風を受けない (風の渡り廊下の安全地帯)

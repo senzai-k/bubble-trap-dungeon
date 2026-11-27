@@ -29,6 +29,8 @@ Godot 4.7 (GDScript, Forward+) の 3D アクションゲーム。シャボン玉
 - プレイヤーの状態異常は `player.status` (名前 → 残り秒)、泡の手錠・足かせは `player.limb_t` (右手・左手・右足・左足)。
   長さは `stick_dur()` を通す (オプションの「泡がくっついている時間」。昏睡 `sleep` は除く)。層の異変の allure / hypno は毎フレーム `status` に入れ直している。
   手錠・足かせは 4 つ全部ついた状態で、次の泡を受けると全身が包まれる (`add_bind`)。ギャラリーの C キーは `clear_bubbles()`。
+- 針で割れる「シャボン玉」を足すときは `target` に加えて `bubble_target` グループにも入れる (縮小中の小さな針 `needle.gd` の `tiny` は、シャボン玉を割れず、ほかの的は 2 回で 1 回ぶん)。
+- 丸呑み (巨大泡スライム `giant_slime.gd`) は `player.swallow()` → `spit_out()`。中にいる間は `captured` と `swallowed` が両方 true (ほかの泡は効かない)。抜けるのは `escape()` でもよく、そのとき `exit_point()` に出る。
 
 ## 確認のしかた
 - 文法チェック: `godot --headless --path . --check-only --script res://scripts/<file>.gd` (生成テストだけでは文法エラーが出ないことがある)

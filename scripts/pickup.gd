@@ -100,9 +100,13 @@ func _process(delta: float) -> void:
 			vis.rotation.y = t * 2.0
 			vis.position.y = 1.0 + sin(t * 2.6) * 0.12
 			if d < 1.2 and not p.frozen and not p.captured:
-				FX.pop(game.level, global_position + Vector3(0, 1.0, 0), Color(1.0, 0.75, 0.4), 0.5)
-				game.add_ember()
-				queue_free()
+				if p.arms_bound():
+					# 泡のグローブではつかめない (その場に残るので、あとで拾える)
+					game.set_prompt("両手が泡のグローブに包まれていて、灯火のかけらをつかめない")
+				else:
+					FX.pop(game.level, global_position + Vector3(0, 1.0, 0), Color(1.0, 0.75, 0.4), 0.5)
+					game.add_ember()
+					queue_free()
 		"potion":
 			vis.rotation.y = t
 			vis.position.y = 0.8 + sin(t * 2.3) * 0.08

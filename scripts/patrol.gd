@@ -18,6 +18,7 @@ var bub: MeshInstance3D
 
 
 func _ready() -> void:
+	add_to_group("bubble_target")
 	home = position
 	var col := Color(1.0, 0.75, 0.95) if kind == "capture" else FX.kind_color(kind)
 	bub = FX.bubble(RADIUS, col, 0.3 if kind == "capture" else 0.5, 0.06)

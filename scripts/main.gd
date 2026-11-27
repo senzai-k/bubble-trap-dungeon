@@ -25,7 +25,7 @@ var env: Environment
 var floor_index := 0
 var run_seed := 0
 var force_variant := -1
-var shot_only: Array = []   # --only=n,r,F,mid3,boss : 撮るスクリーンショットをしぼる
+var shot_only: Array = []   # --only=n,r,F,mid4,boss : 撮るスクリーンショットをしぼる
 var respawn_pos := Vector3.ZERO
 var respawn_yaw := 0.0
 const MAX_LIVES := 5
@@ -52,7 +52,7 @@ var skins: Array = []        # skins フォルダのモデル (絶対パス)
 var skin_index := -1         # -1 = 標準の体
 var skin_busy := false
 var gallery_mode := false    # ギャラリー (見学室): ゲームオーバーなし
-var gallery_arena := ""      # ギャラリーから来た戦いの場 ("" = 見学室, "mid0".."mid3" = 中ボス, "boss" = 泡の魔女)
+var gallery_arena := ""      # ギャラリーから来た戦いの場 ("" = 見学室, "mid0".."mid4" = 中ボス, "boss" = 泡の魔女)
 var gallery_back := Vector3.ZERO
 
 # オプション (ホーム画面 / ポーズのオプション。settings.cfg の [options] に保存)
@@ -61,8 +61,8 @@ var gallery_back := Vector3.ZERO
 #   enemies    : 敵の数 0 少ない / 1 ふつう / 2 多い / 3 とても多い (次に作る層から)
 #   traps      : 罠の数 0 少ない / 1 ふつう / 2 多い (次に作る層から)
 #   film       : シャボン玉の膜のかたさ 0 やわらかい / 1 ふつう / 2 かたい / 3 とてもかたい
-#   drain      : 閉じ込め中の気力の減り 0 ふつう / 1 ゆっくり / 2 減らない
-const OPT_DEFAULTS := {"stick_time": 0, "boss": 1, "enemies": 1, "traps": 1, "film": 1, "drain": 0}
+#   drain_pct  : 閉じ込め中の気力の減り (%)。100 = ふつう、0 = 減らない、大きいほど速い (上限は player.DRAIN_PCT_MAX)
+const OPT_DEFAULTS := {"stick_time": 0, "boss": 1, "enemies": 1, "traps": 1, "film": 1, "drain_pct": 100}
 var opts: Dictionary = OPT_DEFAULTS.duplicate()
 var options_open := false
 
@@ -134,18 +134,20 @@ func _ready() -> void:
 		if mode_arg == "quick":
 			_playtest_quick()
 		elif mode_arg == "new":
-			_playtest_batch7()
+			_playtest_batch8()
 		elif mode_arg == "lang":
 			_playtest_lang()
 		elif mode_arg == "prev":
-			_playtest_batch6()
+			_playtest_batch7()
 		elif mode_arg == "prev2":
-			_playtest_batch5()
+			_playtest_batch6()
 		elif mode_arg == "prev3":
-			_playtest_batch4()
+			_playtest_batch5()
 		elif mode_arg == "prev4":
-			_playtest_batch3()
+			_playtest_batch4()
 		elif mode_arg == "prev5":
+			_playtest_batch3()
+		elif mode_arg == "prev6":
 			_playtest_new()
 		else:
 			_playtest()
@@ -243,6 +245,7 @@ func toggle_language() -> void:
 	sfx.play("click")
 	hud.show_message("", 0.0)   # 前の言語で組み立てたメッセージは消す
 	_update_skin_label()
+	hud.update_drain_hint()
 	if level != null:
 		hud.set_floor(floor_title(level.def))
 	if state == PAUSE:
@@ -456,8 +459,7 @@ func _load_settings() -> void:
 	skins = SkinLoader.list_skins()
 	var cf := ConfigFile.new()
 	if cf.load(SETTINGS_PATH) == OK:
-		for k in OPT_DEFAULTS:
-			opts[k] = int(cf.get_value("options", k, OPT_DEFAULTS[k]))
+		read_options(cf)
 		hud.sync_options()
 		var want := String(cf.get_value("player", "skin", ""))
 		player.first_person = bool(cf.get_value("player", "first_person", false))
@@ -471,6 +473,14 @@ func _load_settings() -> void:
 					hud.set_skin_text(tr("前回のキャラクターを読み込めませんでした: ") + tr(err))
 					return
 	_update_skin_label()
+
+
+func read_options(cf: ConfigFile) -> void:
+	for k in OPT_DEFAULTS:
+		opts[k] = int(cf.get_value("options", k, OPT_DEFAULTS[k]))
+	# v1.2 までの設定: drain = 0 ふつう / 1 ゆっくり / 2 減らない → drain_pct に読みかえる
+	if not cf.has_section_key("options", "drain_pct") and cf.has_section_key("options", "drain"):
+		opts["drain_pct"] = [100, 40, 0][clampi(int(cf.get_value("options", "drain")), 0, 2)]
 
 
 func _save_settings() -> void:
@@ -1638,7 +1648,538 @@ func _tap_key(code: Key) -> void:
 	await get_tree().process_frame
 
 
-# 第7弾の確認 (--playtest=new): 浮遊 (自動で跳ねない・見た目の浮き沈み・波紋・滑り・ゆっくりジャンプ・しゃっくりとの重なり・ダッシュ不可)
+# 第8弾の確認 (--playtest=new): 気力の減りの数値入力 / 泡のグローブと宝箱・かけら / 縮小中の小さな針 / 浮遊+足の泡玉の落下 / 巨大泡スライム
+func _playtest_batch8() -> void:
+	print("[playtest] batch8 start  seed=%d" % run_seed)
+	await _wait(0.8)
+	# ---- 気力の減り (%) ----
+	(hud.menu_buttons[2] as Button).pressed.emit()
+	await _wait(0.3)
+	var sp: SpinBox = hud.opt_controls["drain_pct"]
+	_report("drain input: 0..500, default 100", sp.min_value == 0 and sp.max_value == 500 and sp.value == 100)
+	_report("drain hint: 100% = 20 s", hud.drain_hint.text.contains("約 20 秒"), hud.drain_hint.text.replace("\n", " / "))
+	await _pt_shot("b8_00_options")
+	sp.value = 500
+	_report("drain hint: 500% = 4 s", opt("drain_pct") == 500 and hud.drain_hint.text.contains("約 4 秒"))
+	sp.value = 0
+	_report("drain hint: 0 = no drain", opt("drain_pct") == 0 and hud.drain_hint.text.contains("減らない"))
+	sp.value = 40
+	_report("drain hint: 40% = 50 s", hud.drain_hint.text.contains("約 50 秒"))
+	toggle_language()
+	await _wait(0.3)
+	_report("drain hint translated", hud.drain_hint.text.contains("50") and not hud.drain_hint.text.contains("秒"), hud.drain_hint.text.replace("\n", " / "))
+	await _pt_shot("b8_01_options_en")
+	toggle_language()
+	sp.value = 100
+	# 古い設定 (drain 0/1/2) の読みかえ
+	var got: Array = []
+	for old in [0, 1, 2]:
+		var cf := ConfigFile.new()
+		cf.set_value("options", "drain", old)
+		read_options(cf)
+		got.append(opt("drain_pct"))
+	_report("old drain setting converts to %", got == [100, 40, 0], str(got))
+	var cf2 := ConfigFile.new()
+	cf2.set_value("options", "drain", 2)
+	cf2.set_value("options", "drain_pct", 250)
+	read_options(cf2)
+	_report("new setting wins over old", opt("drain_pct") == 250)
+	read_options(ConfigFile.new())
+	_report("no setting -> 100", opt("drain_pct") == 100)
+	open_options(false)
+	await _wait(0.2)
+
+	(hud.menu_buttons[1] as Button).pressed.emit()
+	await _wait(1.0)
+	var spot: Vector3 = level.start_pos
+	for pct in [0, 100, 300]:
+		player.place(spot, 0.0)
+		player.hp = player.max_hp
+		opts["drain_pct"] = pct
+		player.capture(99.0, "", {"force": true})
+		var h0: float = player.hp
+		var ms := Time.get_ticks_msec()
+		await _wait(1.0)
+		var rate: float = (h0 - player.hp) / (float(Time.get_ticks_msec() - ms) / 1000.0)
+		_report("drain %d%%" % pct, absf(rate - PlayerScript.DRAIN * pct / 100.0) < 0.25 * PlayerScript.DRAIN * maxf(pct / 100.0, 0.05), "%.1f /s" % rate)
+		if pct == 0:
+			_report("drain 0: HUD does not say it is draining", not (hud.status_labels[0] as Label).text.contains("減っていく"), (hud.status_labels[0] as Label).text)
+	opts["drain_pct"] = 100
+	player.clear_effects()
+	player.hp = player.max_hp
+
+	# ---- 泡のグローブ: 宝箱とミミック ----
+	for key in ["T", "M"]:
+		var chest: Node3D = _first(key)
+		_look_at_node(chest, 2.0)
+		player.global_position = chest.global_position + Vector3(0, 0.05, -1.5)
+		player.limb_t[0] = 60.0
+		player.limb_t[1] = 60.0
+		player.invuln = 99.0
+		await _wait(0.5)
+		var pr := prompt_text
+		await _tap_action("interact")
+		await _wait(0.3)
+		_report("glove: chest %s stays closed" % key, not chest.opened and pr.contains("開けられない"), pr)
+		if key == "T":
+			await _pt_shot("b8_02_glove_chest")
+		player.limb_t[0] = 0.0
+		await _wait(0.2)
+		_report("one free hand: prompt returns [%s]" % key, prompt_text.contains("E :"), prompt_text)
+		await _tap_action("interact")
+		await _wait(0.2)
+		_report("one free hand: chest %s opens" % key, chest.opened)
+		player.clear_effects()
+		await _wait(1.0)
+		player.clear_effects()
+	# 灯火のかけらは拾えない / 薬は拾える
+	player.place(spot, 0.0)
+	player.invuln = 99.0
+	player.limb_t[0] = 60.0
+	player.limb_t[1] = 60.0
+	await _wait(0.3)
+	var e0 := embers
+	var ember: Node3D = level.spawn_pickup("ember", player.global_position)
+	await _wait(0.5)
+	_report("glove: ember fragment stays", embers == e0 and is_instance_valid(ember))
+	player.hp = 40.0
+	var potion: Node3D = level.spawn_pickup("potion", player.global_position)
+	await _wait(0.5)
+	_report("glove: potion can still be taken", player.hp > 70.0 and not is_instance_valid(potion))
+	player.limb_t.fill(0.0)
+	await _wait(0.3)
+	_report("hands free: ember collected", embers == e0 + 1 and not is_instance_valid(ember))
+	player.hp = player.max_hp
+
+	# ---- 縮小: 小さな針 ----
+	player.place(spot, 0.0)
+	player.invuln = 99.0
+	player.apply_status("shrink", 1.0)
+	player.invuln = 0.0
+	player.apply_status("shrink", 60.0)
+	player.invuln = 99.0
+	await _wait(0.8)
+	var n0: int = player.needles
+	Input.action_press("attack")
+	await _wait(0.1)
+	Input.action_release("attack")
+	var tiny_n := 0
+	for c in level.get_children():
+		if c.get("tiny") == true:
+			tiny_n += 1
+	_report("shrink: can throw a tiny needle", player.needles < n0 and tiny_n >= 1, "needles %d -> %d" % [n0, player.needles])
+	await _wait(1.0)
+	var front: Vector3 = spot + Vector3(0, 1.0, -4.0)
+	var shot: Node3D = level.shoot("capture", front, Vector3.ZERO, 0.5, 20.0)
+	await _wait(0.2)
+	_pt_needle(front, true)
+	await _wait(0.4)
+	_report("tiny needle cannot pop a flying bubble", is_instance_valid(shot) and not shot.dead)
+	await _pt_shot("b8_03_tiny_deflect")
+	_pt_needle(front, false)
+	await _wait(0.4)
+	_report("normal needle pops it", not is_instance_valid(shot) or shot.dead)
+	var wall: Node3D = level.spawn_bubble_wall(spot + Vector3(0, 0, -5.0), 1.2, false, 30.0)
+	await _wait(0.7)
+	_pt_needle(wall.aim_point(), true)
+	await _wait(0.4)
+	_report("tiny needle cannot pop a bubble wall", wall.alive)
+	_pt_needle(wall.aim_point(), false)
+	await _wait(0.4)
+	_report("normal needle pops the wall", not wall.alive)
+	wall.queue_free()
+	var slime: Node3D = level.spawn_slime(spot + Vector3(0, 0, -4.0))
+	slime.set_process(false)
+	var hits := 0
+	while is_instance_valid(slime) and not slime.is_queued_for_deletion() and hits < 8:
+		_pt_needle(slime.aim_point(), true)
+		hits += 1
+		await _wait(0.35)
+	_report("tiny needle: enemies take half damage (slime 2 HP -> 4 hits)", hits == 4, "hits=%d" % hits)
+	player.clear_effects()
+
+	# ---- 浮遊 + 足の泡玉: 落ちるのだけ、もっとゆっくり ----
+	var fall_a: float = await _pt_fall(spot, false)
+	var fall_b: float = await _pt_fall(spot, true)
+	_report("float + legs: falls more slowly", fall_b > fall_a * 1.15, "float %.2fs / with leg ball %.2fs" % [fall_a, fall_b])
+	player.place(spot, 0.0)
+	player.invuln = 0.0
+	player.apply_status("float", 60.0)
+	var hop_a: Vector2 = await _pt_jump(true)
+	player.limb_t[2] = 60.0
+	player.limb_t[3] = 60.0
+	player.invuln = 0.0
+	player.apply_status("hiccup", 30.0)
+	var hop_b: Vector2 = await _pt_jump(false)
+	_report("float + legs: hiccup hop height unchanged, slower down", hop_b.x > 0.6 and hop_b.x < 1.2 and hop_b.y > 1.2, "h=%.2f air=%.2f (normal float jump h=%.2f)" % [hop_b.x, hop_b.y, hop_a.x])
+	player.clear_effects()
+
+	# ---- ボスの間の光 ----
+	const HallScript = preload("res://scripts/gallery.gd")
+	player.place(level.center(HallScript.HALL_ORG + Vector2i(7, 1)), PI)
+	player.pitch = -0.05
+	await _wait(0.8)
+	await _pt_shot("b8_04_boss_hall")
+	player.toggle_view()
+	await _wait(0.5)
+	await _pt_shot("b8_05_boss_hall_fp")
+	player.toggle_view()
+	var light: Node3D = null
+	for w in level.spawned.get("gw", []):
+		if w.arena == "mid4":
+			light = w
+	_report("gallery has the giant slime light", light != null)
+
+	# ---- 巨大泡スライム ----
+	gallery_travel("mid4", player.global_position)
+	await _wait(1.8)
+	var b = boss
+	_report("giant slime arena", b != null and is_instance_valid(b) and b.display_name == "巨大泡スライム")
+	if b == null:
+		get_tree().quit()
+		return
+	_report("not active at the entrance", not b.active)
+	player.invuln = 99.0
+	player.place(b.home + Vector3(0, 0, 18.0), 0.0)
+	player.invuln = 99.0
+	var ok: bool = await _wait_until(func() -> bool: return b.active, 3.0)
+	_report("activates when the player comes in", ok)
+	await _wait(0.5)
+	_report("splits off small slimes", get_tree().get_nodes_in_group("summoned").filter(func(n: Node) -> bool: return n.is_in_group("enemy")).size() >= 2)
+	player.pitch = -0.12
+	await _wait(0.6)
+	await _pt_shot("b8_06_slime")
+
+	# 泡除け中に体へ重なっていても、スライムの行動は止まらない
+	_pt_calm(b)
+	player.global_position = b.global_position + Vector3(0, 0.05, 0.8)
+	player.invuln = 99.0
+	b.phase_t = 0.2
+	var acted: bool = await _wait_until(func() -> bool:
+		player.invuln = 99.0
+		return b.mode != "idle" or b.phase_t > 1.0, 3.0)
+	_report("keeps attacking while the player is bubble-proof", acted and not player.swallowed, "mode=%s" % b.mode)
+
+	# 近づきすぎる → 取り込まれる
+	_pt_calm(b)
+	# 直前の攻撃で飛んでいる泡や、ついた泡を消してから確かめる
+	for s in get_tree().get_nodes_in_group("shot") + get_tree().get_nodes_in_group("lingering"):
+		s.queue_free()
+	await _wait(0.1)
+	player.clear_effects()
+	player.invuln = 0.0
+	player.global_position = b.global_position + Vector3(0, 0.05, b.body_r() + 1.6)
+	await _wait(0.15)
+	_report("not swallowed just outside the body", not player.swallowed)
+	player.invuln = 0.0
+	player.global_position = b.global_position + Vector3(0, 0.05, b.body_r() - 0.2)
+	ok = await _wait_until(func() -> bool: return player.swallowed, 1.0)
+	var swallowed_ms := Time.get_ticks_msec()
+	_report("too close -> swallowed", ok and player.captured and b.mode == "hold" and not player.cap_bubble.visible)
+	player.hp = player.max_hp
+	await _wait(1.2)
+	var inside := Vector2(player.global_position.x - b.global_position.x, player.global_position.z - b.global_position.z).length()
+	_report("held inside the body, stamina drains", inside < 0.8 and player.hp < player.max_hp - 3.0, "d=%.2f hp=%.1f" % [inside, player.hp])
+	player.pitch = -0.2
+	await _pt_shot("b8_07_inside")
+	player.toggle_view()
+	await _wait(0.5)
+	await _pt_shot("b8_08_inside_fp")
+	player.toggle_view()
+	var hit: bool = player.hit_by_bubble("heavy", 10.0)
+	player.roll_away([player.global_position + Vector3(5, 0, 0)], "x")
+	_report("other bubbles do nothing inside", not hit and player.swallowed and player.carry_path.is_empty())
+	ok = await _wait_until(func() -> bool: return not player.swallowed, 6.0)
+	var held: float = float(Time.get_ticks_msec() - swallowed_ms) / 1000.0
+	_report("spat out after a while", ok and player.captured and held > 3.5 and held < 6.5, "held about %.1fs" % held)
+	var debuffs: Array = player.status.keys()
+	_report("spat out in a bubble with one random debuff", debuffs.size() == 1 and b.SPIT_DEBUFFS.has(debuffs[0]) and player.cap_bubble.visible, str(debuffs))
+	await _pt_shot("b8_09_spat_out")
+	await _wait(1.6)
+	var outd := Vector2(player.global_position.x - b.global_position.x, player.global_position.z - b.global_position.z).length()
+	_report("bubble drifts out of the slime", outd > b.body_r() + 0.5 and not player.swallowed, "d=%.2f r=%.2f" % [outd, b.body_r()])
+	player.clear_effects()
+
+	# 連打すると早まる (でも 2 秒は中にいる)
+	_pt_calm(b)
+	player.invuln = 0.0
+	b.try_swallow()
+	var ms0 := Time.get_ticks_msec()
+	for i in 60:
+		if not player.swallowed:
+			break
+		player.struggle(2.0)
+		await _wait(0.08)
+	var mashed := float(Time.get_ticks_msec() - ms0) / 1000.0
+	_report("mashing gets you out sooner, but not under 2 s", not player.swallowed and mashed > 1.7 and mashed < 3.0, "%.1fs" % mashed)
+	player.clear_effects()
+
+	# 気力の減り 0 なら中でも減らない
+	_pt_calm(b)
+	opts["drain_pct"] = 0
+	player.invuln = 0.0
+	player.hp = 60.0
+	b.try_swallow()
+	await _wait(1.0)
+	_report("drain 0 also applies inside", player.swallowed and absf(player.hp - 60.0) < 0.01, "hp=%.2f" % player.hp)
+	opts["drain_pct"] = 100
+	# 護符ですぐ出られる
+	player.charms = 1
+	await _tap_action("charm")
+	await _wait(0.2)
+	outd = Vector2(player.global_position.x - b.global_position.x, player.global_position.z - b.global_position.z).length()
+	_report("charm breaks out immediately, outside the body", not player.captured and not player.swallowed and outd > b.body_r() and b.mode == "idle", "d=%.2f" % outd)
+	player.clear_effects()
+	# 泡の盾ではじく
+	_pt_calm(b)
+	player.invuln = 0.0
+	player.shield = 1
+	var got_in: bool = b.try_swallow()
+	_report("bubble shield blocks the swallow", not got_in and not player.swallowed and player.shield == 0)
+	# ギャラリーの C
+	_pt_calm(b)
+	player.invuln = 0.0
+	b.try_swallow()
+	await _wait(0.5)
+	await _tap_key(KEY_C)
+	await _wait(0.2)
+	_report("gallery C gets you out", not player.captured and not player.swallowed and b.mode == "idle")
+	player.clear_effects()
+	# ギャラリーで気力が尽きても、外に出て満タン
+	_pt_calm(b)
+	player.invuln = 0.0
+	b.try_swallow()
+	player.hp = 0.5
+	await _wait(0.5)
+	_report("gallery: running out inside just spits you out", state == PLAY and not player.swallowed and player.hp > 90.0 and b.mode == "idle")
+	player.clear_effects()
+
+	# ---- 泡の山なり投げ ----
+	_pt_calm(b)
+	player.place(b.global_position + Vector3(0, 0, 11.0), 0.0)
+	player.invuln = 99.0
+	for s in get_tree().get_nodes_in_group("shot"):
+		s.queue_free()
+	await _wait(0.2)
+	b.lob(5)
+	var seen := {}
+	var top := 0.0
+	var shot_t := false
+	for i in 150:
+		await get_tree().process_frame
+		for s in get_tree().get_nodes_in_group("shot"):
+			seen[s.get_instance_id()] = true
+			top = maxf(top, s.global_position.y)
+		if not shot_t and seen.size() >= 5:
+			shot_t = true
+			player.pitch = 0.05
+			await _pt_shot("b8_10_lob")
+		await _wait(0.012)
+	_report("lobs 5 bubbles in high arcs", seen.size() == 5 and top > 5.0 and top < 9.9, "n=%d top=%.1f" % [seen.size(), top])
+	player.clear_effects()
+	# 立ち止まっていると当たる
+	_pt_calm(b)
+	player.place(b.global_position + Vector3(0, 0, 9.0), 0.0)
+	await _wait(0.3)
+	player.invuln = 0.0
+	b._throw_one(0)
+	ok = await _wait_until(func() -> bool: return player.captured or player.bind_count() > 0 or not player.status.is_empty(), 3.0)
+	_report("a lobbed bubble lands on a still player", ok)
+	player.clear_effects()
+
+	# ---- 降ってくる攻撃: 立っていると取り込まれる ----
+	for s in get_tree().get_nodes_in_group("shot") + get_tree().get_nodes_in_group("summoned"):
+		s.queue_free()
+	_pt_calm(b)
+	b.position = b.home
+	player.place(b.home + Vector3(0, 0, 10.0), 0.0)
+	await _wait(0.3)
+	player.invuln = 0.0
+	b._start_jump(b.WINDUP)
+	await _wait(0.5)
+	player.pitch = -0.25
+	await _pt_shot("b8_11_jump_windup")
+	var peak := 0.0
+	while b.mode == "windup" or b.mode == "jump":
+		peak = maxf(peak, b.hop)
+		await get_tree().process_frame
+	_report("jumps high and lands on a still player -> swallowed", peak > 3.3 and player.swallowed, "peak=%.2f" % peak)
+	player.clear_effects()
+	await _wait(0.2)
+	# よける
+	_pt_calm(b)
+	b.position = b.home
+	player.place(b.home + Vector3(-4.0, 0, 9.0), 0.0)
+	await _wait(0.3)
+	player.invuln = 0.0
+	for s in get_tree().get_nodes_in_group("summoned"):
+		s.queue_free()
+	await _wait(0.1)
+	b._start_jump(b.WINDUP)
+	await _wait_until(func() -> bool: return b.mode == "jump" and b.air > b.AIR_LOCK + 0.05, 3.0)
+	player.global_position += Vector3(7.0, 0, 0)
+	await _wait_until(func() -> bool: return b.mode != "jump", 3.0)
+	_report("dodging the shadow: it lands flat", b.mode == "flat" and not player.swallowed)
+	var goo := get_tree().get_nodes_in_group("lingering").size()
+	_report("landing leaves sticky patches", goo >= 3, "n=%d" % goo)
+	player.pitch = -0.3
+	await _wait(0.3)
+	await _pt_shot("b8_12_flat")
+	var hp_b: int = b.hp
+	b.on_needle(Vector3.FORWARD)
+	_report("flat slime takes double damage", hp_b - b.hp == 2)
+	_pt_calm(b)
+	hp_b = b.hp
+	b.on_needle(Vector3.FORWARD)
+	_report("normal damage otherwise", hp_b - b.hp == 1)
+
+	# ---- 体力が半分: 色が変わり、続けて2回跳ぶ / 体は少し小さくなる ----
+	var r_full: float = b.BODY_R
+	b.hp = b.max_hp / 2
+	_report("shrinks a little as it weakens", b.body_r() < r_full * 0.92 and b.body_r() > r_full * 0.75, "r=%.2f" % b.body_r())
+	_pt_calm(b)
+	b.position = b.home
+	player.place(b.home + Vector3(0, 0, 9.0), 0.0)
+	player.invuln = 99.0
+	b.jumps_left = 1
+	b._start_jump(b.WINDUP)
+	var lands := 0
+	var prev_mode := "windup"
+	for i in 500:
+		await get_tree().process_frame
+		if prev_mode == "jump" and b.mode != "jump":
+			lands += 1
+		prev_mode = b.mode
+		if lands >= 2:
+			break
+		await _wait(0.01)
+	_report("enraged: two jumps in a row", lands == 2, "lands=%d" % lands)
+	await _wait(0.5)
+	await _pt_shot("b8_13_enraged")
+	# 自分で戦わせてみる (攻撃がひと通り出るか)
+	b.reset_fight()
+	player.clear_effects()
+	player.place(b.home + Vector3(0, 0, 14.0), 0.0)
+	var modes := {}
+	for i in 300:
+		player.invuln = 1.0
+		player.hp = player.max_hp
+		if player.captured:
+			player.escape()
+		modes[b.mode] = true
+		await _wait(0.1)
+	_report("uses lob and jump on its own", modes.has("lob") and modes.has("jump"), str(modes.keys()))
+	_report("stays inside the room", level.is_ground_cell(level.cell_of(b.position)) and not level.blocked_at(b.position, 1.0))
+	_report("fps with the giant slime", Engine.get_frames_per_second() > 30.0, "fps=%d" % Engine.get_frames_per_second())
+
+	# ---- 取り込んだまま倒される ----
+	b.reset_fight()
+	b.active = true
+	_pt_calm(b)
+	player.clear_effects()
+	player.invuln = 0.0
+	b.try_swallow()
+	await _wait(0.5)
+	b.hp = 1
+	b.on_needle(Vector3.FORWARD)
+	await _wait(0.5)
+	_report("defeated while holding: the player is freed", not player.captured and not player.swallowed and (not is_instance_valid(b) or b.dead))
+	var portal: Node3D = null
+	for n in level.get_children():
+		if n.get("kind") == "portal":
+			portal = n
+	_report("portal appears", portal != null)
+
+	# ---- 本編: 取り込まれたまま力尽きる → 灯火からやり直し ----
+	gallery_mode = false
+	gallery_arena = ""
+	force_variant = 4
+	await _goto_floor(2)
+	b = boss
+	_report("main game: floor 2 can be the giant slime", b != null and b.display_name == "巨大泡スライム")
+	if b != null:
+		player.place(b.home + Vector3(0, 0, 14.0), 0.0)
+		await _wait(0.6)
+		_pt_calm(b)
+		player.invuln = 0.0
+		b.try_swallow()
+		player.hp = 0.5
+		await _wait(0.6)
+		_report("main game: game over inside the slime", state == GAMEOVER)
+		retry()
+		await _wait(0.6)
+		_report("retry: out of the slime, boss reset", state == PLAY and not player.captured and not player.swallowed and b.hp == b.max_hp and b.mode == "idle" and not b.active)
+		# 自動戦闘で倒せる
+		player.place(level.safe_point_near(b.home + Vector3(0, 0, 14.0)), 0.0)
+		await _wait(1.0)
+		var res: Array = await _bot_fight(b, 200.0)
+		_report("giant slime can be defeated", not is_instance_valid(b) or b.dead, "time=%.1fs min_fps=%d" % [res[0], int(res[1])])
+	force_variant = -1
+	print("[playtest] done")
+	get_tree().quit()
+
+
+# 巨大泡スライムの攻撃を止めて、立った状態にする (テスト用)
+func _pt_calm(b: Node3D) -> void:
+	b.queue.clear()
+	b._remove_marker()
+	b.mode = "idle"
+	b.hop = 0.0
+	b.jumps_left = 0
+	b.phase_t = 999.0
+	b.swallow_cd = 0.0
+	b.squash = Vector2(1.0, 1.0)
+
+
+# target の少し手前から、まっすぐ針を1本とばす (テスト用)
+func _pt_needle(target: Vector3, tiny: bool) -> void:
+	var n: Node3D = preload("res://scripts/needle.gd").new()
+	n.game = self
+	n.tiny = tiny
+	n.dir = Vector3.FORWARD
+	n.position = target + Vector3(0, 0, 2.6)
+	level.add_child(n)
+
+
+# 浮遊で 2.5m の高さから落ちて、着くまでの秒数
+func _pt_fall(spot: Vector3, legs: bool) -> float:
+	player.place(spot, 0.0)
+	await _wait(0.4)
+	player.invuln = 0.0
+	player.apply_status("float", 60.0)
+	if legs:
+		player.limb_t[2] = 60.0
+		player.limb_t[3] = 60.0
+	player.global_position = spot + Vector3(0, 2.5, 0)
+	player.velocity = Vector3.ZERO
+	var frames := 0
+	await get_tree().physics_frame
+	while frames < 600:
+		await get_tree().physics_frame
+		frames += 1
+		if player.is_on_floor() and frames > 3:
+			break
+	player.clear_effects()
+	return float(frames) / Engine.physics_ticks_per_second
+
+
+func _tap_action(action: String) -> void:
+	var e := InputEventAction.new()
+	e.action = action
+	e.pressed = true
+	Input.parse_input_event(e)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var r := InputEventAction.new()
+	r.action = action
+	r.pressed = false
+	Input.parse_input_event(r)
+	await get_tree().process_frame
+
+
+# 第7弾の確認 (--playtest=prev): 浮遊 (自動で跳ねない・見た目の浮き沈み・波紋・滑り・ゆっくりジャンプ・しゃっくりとの重なり・ダッシュ不可)
 func _playtest_batch7() -> void:
 	print("[playtest] batch7 start  seed=%d" % run_seed)
 	await _wait(0.8)
@@ -1763,7 +2304,7 @@ func _pt_jump(press: bool) -> Vector2:
 	return Vector2(top, float(air) / Engine.physics_ticks_per_second)
 
 
-# 第6弾の確認 (--playtest=prev): ホーム画面とオプション / 泡がくっついている時間 / 手錠足かせ4つ / ギャラリーの C で全解除 / 魔女の強さ / 敵・罠の数
+# 第6弾の確認 (--playtest=prev2): ホーム画面とオプション / 泡がくっついている時間 / 手錠足かせ4つ / ギャラリーの C で全解除 / 魔女の強さ / 敵・罠の数
 func _playtest_batch6() -> void:
 	print("[playtest] batch6 start  seed=%d" % run_seed)
 	await _wait(0.8)
@@ -1851,16 +2392,16 @@ func _playtest_batch6() -> void:
 	_report("film very hard x2.2", absf(player.cap_strength - 22.0) < 0.1, "s=%.1f" % player.cap_strength)
 	player.clear_effects()
 	opts["film"] = 1
-	opts["drain"] = 2
+	opts["drain_pct"] = 0
 	player.invuln = 0.0
 	player.hp = 50.0
 	player.capture(99.0, "", {"force": true})
 	await _wait(1.0)
 	_report("drain off: stamina stays", absf(player.hp - 50.0) < 0.01, "hp=%.2f" % player.hp)
-	opts["drain"] = 1
+	opts["drain_pct"] = 40
 	await _wait(1.0)
 	_report("drain slow", player.hp < 50.0 and player.hp > 50.0 - PlayerScript.DRAIN * 0.6, "hp=%.2f" % player.hp)
-	opts["drain"] = 0
+	opts["drain_pct"] = 100
 	player.clear_effects()
 	player.hp = player.max_hp
 
@@ -1934,7 +2475,7 @@ func _playtest_batch6() -> void:
 	get_tree().quit()
 
 
-# 第5弾の確認 (--playtest=prev2): 一人称の閉じ込め視界 / 追跡の間の四隅 / 送風機の向き / ギャラリーの敵の部屋とボスの間 / シャボンの妖精
+# 第5弾の確認 (--playtest=prev3): 一人称の閉じ込め視界 / 追跡の間の四隅 / 送風機の向き / ギャラリーの敵の部屋とボスの間 / シャボンの妖精
 func _playtest_batch5() -> void:
 	print("[playtest] batch5 start  seed=%d" % run_seed)
 	await _wait(0.8)
@@ -1943,7 +2484,7 @@ func _playtest_batch5() -> void:
 	var GalleryScript = load("res://scripts/gallery.gd")
 	_report("gallery has an enemy room", not level.enemy_room.is_empty(), str(level.enemy_room))
 	_report("enemy room buttons", level.spawned.get("gb", []).size() == 9, "n=%d" % level.spawned.get("gb", []).size())
-	_report("gallery warp lights", level.spawned.get("gw", []).size() == 9, "n=%d" % level.spawned.get("gw", []).size())
+	_report("gallery warp lights", level.spawned.get("gw", []).size() == 10, "n=%d" % level.spawned.get("gw", []).size())
 	_report("enemy room starts empty", get_tree().get_nodes_in_group("gallery_enemy").is_empty() and get_tree().get_nodes_in_group("enemy").is_empty(),
 		"enemies=%d" % get_tree().get_nodes_in_group("enemy").size())
 	# ---- 送風機: 風の泡が風下へ流れ、壁の手前で消える ----
@@ -3010,7 +3551,8 @@ func _playtest() -> void:
 	await _test_new_stuff()
 
 	# ---- 中ボス (4種類すべて) ----
-	for vi in 4:
+	var mid_n: int = (Levels.FLOORS[2]["variants"] as Array).size()
+	for vi in mid_n:
 		force_variant = vi
 		await _goto_floor(2)
 		var mb = boss
@@ -3042,10 +3584,10 @@ func _playtest() -> void:
 		_report("midboss portal spawned [%s]" % nm, portal != null or floor_index == 3)
 		if floor_index == 3:
 			# ボットが倒した場所にそのまま魔法陣が出て、乗ってしまった
-			if vi != 3:
+			if vi != mid_n - 1:
 				force_variant = vi + 1
 				await _goto_floor(2)
-		elif portal != null and vi == 3:
+		elif portal != null and vi == mid_n - 1:
 			player.clear_effects()
 			player.place(portal.position, 0.0)
 			ok = await _wait_until(func() -> bool: return floor_index == 3 and state == PLAY, 4.0)
@@ -3248,7 +3790,7 @@ func _autotest(dir: String) -> void:
 			n += 1
 			player.invuln = 0.0
 	# 中ボス4種
-	for vi in 4:
+	for vi in (Levels.FLOORS[2]["variants"] as Array).size():
 		if not shot_only.is_empty() and not shot_only.has("mid%d" % vi):
 			continue
 		force_variant = vi

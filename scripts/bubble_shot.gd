@@ -24,6 +24,7 @@ var mesh: MeshInstance3D
 
 
 func _ready() -> void:
+	add_to_group("bubble_target")
 	hit_radius = radius
 	if not hard:
 		add_to_group("target")

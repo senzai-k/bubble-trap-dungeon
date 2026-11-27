@@ -33,8 +33,10 @@ const ENEMY_BUTTONS := [
 # ボスの間の光: [行き先, 名前]
 const BOSS_LIGHTS := [
 	["mid0", "中ボス\nシャボンガニ (特大)"], ["mid1", "中ボス\n泡クラゲの女王"], ["mid2", "中ボス\n泡ゴーレム"],
-	["mid3", "中ボス\n泡ドラゴン"], ["boss", "ラスボス\n泡の魔女"],
+	["mid3", "中ボス\n泡ドラゴン"], ["mid4", "中ボス\n巨大泡スライム"], ["boss", "ラスボス\n泡の魔女"],
 ]
+# 光を置く列 (ボスの間の左端から)。案内の文字が重ならないように、高さも交互に変える
+const BOSS_LIGHT_X := [1, 3, 6, 8, 11, 13]
 
 # 見本の泡の並び (ロビーの "i" に順番に置く)
 const STAND_KINDS := ["capture", "bind", "heavy", "confuse", "float", "blind", "shrink", "hiccup",
@@ -46,7 +48,7 @@ const KIND_TEXT := {
 	"confuse": "ピンクの泡\n混乱 (操作が逆さま)",
 	"float": "緑の泡\n浮遊",
 	"blind": "白い泡\n泡視界",
-	"shrink": "紫の泡\n縮小 (針が投げられない)",
+	"shrink": "紫の泡\n縮小 (針が小さくなる)",
 	"hiccup": "赤い泡\nしゃっくり",
 	"dark": "黒い泡\n暗闇",
 	"allure": "桜色の泡\n泡魅了 (閉じ込められると気力の減りが速い)",
@@ -301,7 +303,8 @@ static func build() -> Dictionary:
 	# ボスの間: 光に触れると、その中ボス / ラスボスの戦いの場へ
 	for i in BOSS_LIGHTS.size():
 		var bl: Array = BOSS_LIGHTS[i]
-		pieces.append({"type": "gwarp", "cell": HALL_ORG + Vector2i(1 + i * 3, 5), "arena": bl[0], "label": bl[1]})
+		pieces.append({"type": "gwarp", "cell": HALL_ORG + Vector2i(BOSS_LIGHT_X[i], 5), "arena": bl[0], "label": bl[1],
+			"label_y": 3.4 if i % 2 == 0 else 4.35})
 	pieces.append({"type": "gwarp", "cell": HALL_ORG + Vector2i(14, 1), "to": LOBBY_BACK, "label": "ロビーへ戻る"})
 	signs.append({"type": "sign", "pos": _w(HALL_ORG + Vector2i(7, 0), 3.9) + Vector3(0, 0, -1.4),
 		"text": "ボスの間\n光に触れると、その中ボス / ラスボスの本来の戦いの場へ移動する\n(向こうでも力尽きない。スタート横の光か、倒すと出る魔法陣で戻ってこられる)", "size": 0.72})
