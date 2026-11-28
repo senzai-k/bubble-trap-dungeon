@@ -274,7 +274,7 @@ func _origin() -> Vector3:
 
 
 func _kinds() -> Array:
-	return game.level.def.get("debuffs", ["heavy"])
+	return game.bubble_kinds("boss", game.level.def.get("debuffs", ["heavy"]))
 
 
 func _shot(k: String, pos: Vector3, vel: Vector3, r: float, life: float, homing: float, power: float, extra: Dictionary = {}) -> void:

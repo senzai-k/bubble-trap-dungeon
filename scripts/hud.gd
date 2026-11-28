@@ -5,6 +5,7 @@ const FX = preload("res://scripts/fx.gd")
 const MinimapScript = preload("res://scripts/minimap.gd")
 const PlayerScript = preload("res://scripts/player.gd")
 const Lang = preload("res://scripts/lang.gd")
+const Rates = preload("res://scripts/rates.gd")
 # 画面の文は日本語で書く。英語モードでは Label が scripts/lang.gd の表で自動的に英語にする
 #  (%d などで組み立てる文だけは、組み立てる前に tr() で訳す)
 
@@ -126,6 +127,23 @@ var gel_amount := 0.0
 var gimmick_label: Label
 var event_label: Label
 var skin_labels: Array = []
+var screen_name := ""             # いま出している画面 ("" = プレイ中)
+var overlay_rects: Array = []     # 画面の効果 (泡の膜・暗闇など。撮影で隠せる)
+var opt_pages: Array = []         # オプションの 2 つのページ
+var opt_tabs: Array = []
+var rates_focus: Control
+var rate_group := "enemy"         # 出現率の高度な設定で、いま開いている項目
+var rate_tabs: Dictionary = {}    # 項目 -> ボタン
+var rate_rows: Array = []         # [{box, name, spin, pct, key}]
+var rate_title: Label
+var rate_summary: Label
+var rate_note: Label
+var photo_panel: PanelContainer
+var photo_label: Label
+var photo_grid: Control
+var toast_label: Label
+var toast_t := 0.0
+var photo_capturing := false
 
 
 func _ready() -> void:
@@ -143,6 +161,7 @@ func _ready() -> void:
 	_build_overlays()
 	_build_play_ui()
 	_build_screens()
+	_build_photo_ui()
 	fade = _rect(root, Color(0, 0, 0, 0))
 	fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
@@ -247,6 +266,7 @@ func _overlay(hole: float, edge: float, max_alpha: float, min_alpha: float) -> S
 	var r := _rect(root, Color.WHITE)
 	r.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	r.material = m
+	overlay_rects.append(r)
 	return m
 
 
@@ -259,6 +279,7 @@ func _build_overlays() -> void:
 	var fr := _rect(root, Color.WHITE)
 	fr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	fr.material = fog_mat
+	overlay_rects.append(fr)
 	# 巨大泡スライムの中
 	var gsh := Shader.new()
 	gsh.code = GEL_CODE
@@ -267,6 +288,7 @@ func _build_overlays() -> void:
 	var gr := _rect(root, Color.WHITE)
 	gr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	gr.material = gel_mat
+	overlay_rects.append(gr)
 	# 閉じ込められているときの虹色の縁
 	cap_mat = _overlay(0.3, 0.8, 0.55, 0.0)
 	# 頭を泡で覆われたときの視界不良
@@ -279,6 +301,7 @@ func _build_overlays() -> void:
 	var r := _rect(root, Color.WHITE)
 	r.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	r.material = dark_mat
+	overlay_rects.append(r)
 
 
 func _build_play_ui() -> void:
@@ -364,7 +387,7 @@ func _build_play_ui() -> void:
 
 	gallery_hint = _center_label(play_ui, "C : 体についた泡をぜんぶ解除", 18, Color(0.75, 1.0, 0.9, 0.8), 1.0, -60.0)
 	gallery_hint.visible = false
-	var help := _center_label(play_ui, "WASD 移動 / マウス 視点 / クリック 針 / SPACE ジャンプ / SHIFT ダッシュ / E 調べる / Q 護符 / V 視点切替 / ホイール ズーム / ESC ポーズ", 16, Color(1, 1, 1, 0.55), 1.0, -34.0)
+	var help := _center_label(play_ui, "WASD 移動 / マウス 視点 / クリック 針 / SPACE ジャンプ / SHIFT ダッシュ / E 調べる / Q 護符 / V 視点切替 / ホイール ズーム / ESC ポーズ / F1 撮影", 16, Color(1, 1, 1, 0.55), 1.0, -34.0)
 	help.add_theme_constant_override("outline_size", 4)
 
 
@@ -410,6 +433,7 @@ func _build_screens() -> void:
 	var p := _screen("pause", Color(0.03, 0.02, 0.1, 0.65))
 	_center_label(p, "ポーズ", 80, Color(1.0, 0.9, 1.0), 0.16, 0.0)
 	_center_label(p, CONTROLS_TEXT, 24, Color(0.85, 0.9, 1.0), 0.36, 0.0)
+	_center_label(p, "撮影 : H 画面の表示    P 時間を止める    F フリーカメラ    G カメラ固定    F2 画面を保存    F1 くわしい操作", 22, Color(0.75, 1.0, 0.9), 0.47, 0.0)
 	_center_label(p, COLORS_TEXT, 21, Color(1.0, 0.95, 0.8), 0.52, 0.0)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 18)
@@ -425,6 +449,7 @@ func _build_screens() -> void:
 	_center_label(p, "L : English", 20, Color(0.85, 0.95, 1.0), 0.87, 0.0)
 
 	_build_options()
+	_build_rates()
 
 	var o := _screen("over", Color(0.12, 0.02, 0.12, 0.6))
 	over_label = _center_label(o, "泡に囚われてしまった…", 84, Color(1.0, 0.7, 0.9), 0.24, 0.0)
@@ -441,35 +466,268 @@ func _build_screens() -> void:
 # オプション画面 (ホーム画面・ポーズの「オプション」)
 func _build_options() -> void:
 	var o := _screen("options", Color(0.03, 0.02, 0.1, 0.8))
-	_center_label(o, "オプション", 64, Color(1.0, 0.9, 1.0), 0.06, 0.0)
-	var grid := GridContainer.new()
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 22)
-	grid.add_theme_constant_override("v_separation", 12)
-	_anchor(grid, 0.5, 0.2, -760, 0, 1520, 440)
-	o.add_child(grid)
+	_center_label(o, "オプション", 64, Color(1.0, 0.9, 1.0), 0.04, 0.0)
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 18)
+	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+	_anchor(tabs, 0.5, 0.16, -600, 0, 1200, 48)
+	o.add_child(tabs)
+	for i in 2:
+		var tb := _button(tabs, ["遊びやすさ", "敵と泡の出現"][i], 24, show_option_page.bind(i))
+		tb.custom_minimum_size = Vector2(300, 46)
+		tb.toggle_mode = true
+		opt_tabs.append(tb)
+	for i in 2:
+		var grid := GridContainer.new()
+		grid.columns = 3
+		grid.add_theme_constant_override("h_separation", 22)
+		grid.add_theme_constant_override("v_separation", 10)
+		_anchor(grid, 0.5, 0.24, -760, 0, 1520, 420)
+		o.add_child(grid)
+		opt_pages.append(grid)
+
+	# ---- 遊びやすさ ----
+	var g0: GridContainer = opt_pages[0]
 	var spin := _spin("stick_time", 999)
-	_opt_row(grid, "泡がくっついている時間 (秒)", spin, "0 = 泡ごとの標準の時間   999 = 消えない\n(手錠・足かせ、鈍足・混乱などの状態異常)")
+	_opt_row(g0, "泡がくっついている時間 (秒)", spin, "0 = 泡ごとの標準の時間   999 = 消えない\n(手錠・足かせ、鈍足・混乱などの状態異常)")
 	opt_controls["stick_time"] = spin
 	options_focus = spin.get_line_edit()
-	_opt_choice(grid, "boss", "ラスボス (泡の魔女) の強さ", ["やさしい", "ふつう", "むずかしい"], "攻撃の間隔・追いかけてくる泡の数・体力が変わる")
-	_opt_choice(grid, "enemies", "敵の数", ["少ない", "ふつう", "多い", "とても多い"], "次に作られる層から反映 (ランダムの層)")
-	_opt_choice(grid, "traps", "罠の数", ["少ない", "ふつう", "多い"], "次に作られる層から反映 (ランダムの層)")
-	_opt_choice(grid, "film", "シャボン玉の膜のかたさ", ["やわらかい", "ふつう", "かたい", "とてもかたい"], "閉じ込められたとき、割るのに必要な連打の数")
+	_opt_choice(g0, "stack", "泡効果の累積", ["オフ", "オン"], "オン: 同じ泡をもう一度受けると、残り時間が足されて延びる")
+	_opt_choice(g0, "boss", "ラスボス (泡の魔女) の強さ", ["やさしい", "ふつう", "むずかしい"], "攻撃の間隔・追いかけてくる泡の数・体力が変わる")
+	_opt_choice(g0, "film", "シャボン玉の膜のかたさ", ["やわらかい", "ふつう", "かたい", "とてもかたい"], "閉じ込められたとき、割るのに必要な連打の数")
 	var dspin := _spin("drain_pct", PlayerScript.DRAIN_PCT_MAX)
-	drain_hint = _opt_row(grid, "閉じ込め中の気力の減り (%)", dspin, "")
+	drain_hint = _opt_row(g0, "閉じ込め中の気力の減り (%)", dspin, "")
 	dspin.value_changed.connect(func(_v: float) -> void: update_drain_hint())
 	opt_controls["drain_pct"] = dspin
 	update_drain_hint()
-	var sk := _button(grid, "キャラクター変更 (K)", 22, func() -> void: game.cycle_skin())
-	sk.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	var ln := _button(grid, "L : English", 22, func() -> void: game.toggle_language())
+	_opt_choice(g0, "slime_hold", "スライムの自動解放", ["オン", "オフ"], "巨大泡スライムに丸呑みされたとき。オフ: もがかないと出られず、\n抜けてもシャボン玉の中 (ゲージを2回ためる)")
+
+	# ---- 敵と泡の出現 ----
+	var g1: GridContainer = opt_pages[1]
+	_opt_choice(g1, "enemies", "敵の数", ["少ない", "ふつう", "多い", "とても多い"], "次に作られる層から反映 (ランダムの層)")
+	_opt_choice(g1, "traps", "罠の数", ["少ない", "ふつう", "多い"], "次に作られる層から反映 (ランダムの層)")
+	var enemy_items: Array = ["標準"]
+	for c in Rates.ENEMIES:
+		enemy_items.append(Rates.ENEMY_NAMES[c])
+	_opt_choice(g1, "fav_enemy", "よく出る敵", enemy_items, "選んだ敵が出やすくなる (次に作られる層から)")
+	_opt_choice(g1, "fav_enemy_rate", "よく出る敵の割合", ["少し多め", "多め", "そればかり"], "")
+	var kind_items: Array = ["標準"]
+	for k in Rates.KINDS:
+		kind_items.append(Rates.KIND_NAMES[k])
+	_opt_choice(g1, "fav_kind", "よく出る泡", kind_items, "敵や罠が使う泡のうち、選んだ泡が増える")
+	_opt_choice(g1, "fav_kind_rate", "よく出る泡の割合", ["少し多め", "多め", "そればかり"], "")
+	var adv := _button(g1, "高度な設定…", 22, func() -> void: game.open_rates(true))
+	adv.custom_minimum_size = Vector2(240, 46)
+	_lbl(g1, "敵ごとの出やすさと、敵・罠ごとの泡の割合を数で決める", 18, Color(0.8, 0.88, 1.0))
+	_lbl(g1, "", 18)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_anchor(row, 0.5, 0.72, -600, 0, 1200, 46)
+	o.add_child(row)
+	_button(row, "キャラクター変更 (K)", 22, func() -> void: game.cycle_skin())
+	var ln := _button(row, "L : English", 22, func() -> void: game.toggle_language())
 	ln.custom_minimum_size = Vector2(240, 0)
-	_lbl(grid, "", 20)
-	skin_labels.append(_center_label(o, "", 20, Color(1.0, 0.85, 0.95), 0.78, 0.0))
-	_center_label(o, "※ ギャラリーでは C キーで、体についた泡をいつでもぜんぶ解除できる", 20, Color(0.75, 1.0, 0.9), 0.84, 0.0)
+	skin_labels.append(_center_label(o, "", 20, Color(1.0, 0.85, 0.95), 0.79, 0.0))
+	_center_label(o, "※ ギャラリーでは C キーで、体についた泡をいつでもぜんぶ解除できる", 20, Color(0.75, 1.0, 0.9), 0.845, 0.0)
 	var back := _button(o, "もどる (ESC)", 28, func() -> void: game.open_options(false))
 	_anchor(back, 0.5, 0.9, -150, 0, 300, 54)
+	show_option_page(0)
+
+
+func show_option_page(i: int) -> void:
+	for k in opt_pages.size():
+		(opt_pages[k] as Control).visible = k == i
+		(opt_tabs[k] as Button).set_pressed_no_signal(k == i)
+
+
+# 出現率の高度な設定: 左で項目を選び、右で数を入れる
+func _build_rates() -> void:
+	var s := _screen("rates", Color(0.03, 0.02, 0.1, 0.86))
+	_center_label(s, "出現率の高度な設定", 52, Color(1.0, 0.9, 1.0), 0.02, 0.0)
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 7)
+	_anchor(list, 0.5, 0.14, -760, 0, 290, 620)
+	s.add_child(list)
+	for g in ["enemy"] + Rates.TARGETS:
+		var b := _button(list, Rates.TARGET_NAMES[g], 20, show_rate_group.bind(g))
+		b.custom_minimum_size = Vector2(290, 42)
+		b.toggle_mode = true
+		rate_tabs[g] = b
+	rates_focus = rate_tabs["enemy"]
+	rate_title = _lbl(s, "", 30, Color(1.0, 0.95, 0.75))
+	_anchor(rate_title, 0.5, 0.14, -430, 0, 1180, 40)
+	rate_note = _lbl(s, "", 18, Color(0.8, 0.88, 1.0))
+	_anchor(rate_note, 0.5, 0.14, -430, 46, 1180, 80)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 26)
+	grid.add_theme_constant_override("v_separation", 12)
+	_anchor(grid, 0.5, 0.14, -430, 138, 1180, 320)
+	s.add_child(grid)
+	for i in Rates.KINDS.size():
+		var box := HBoxContainer.new()
+		box.add_theme_constant_override("separation", 8)
+		grid.add_child(box)
+		var nm := _lbl(box, "", 21)
+		nm.custom_minimum_size = Vector2(170, 42)
+		nm.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		var sp := SpinBox.new()
+		sp.min_value = 0
+		sp.max_value = Rates.MAX_WEIGHT
+		sp.step = 1
+		sp.rounded = true
+		sp.select_all_on_focus = true
+		sp.custom_minimum_size = Vector2(120, 42)
+		sp.get_line_edit().add_theme_font_size_override("font_size", 21)
+		box.add_child(sp)
+		var pct := _lbl(box, "", 19, Color(0.75, 1.0, 0.9))
+		pct.custom_minimum_size = Vector2(62, 42)
+		pct.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		var row := {"box": box, "name": nm, "spin": sp, "pct": pct, "key": ""}
+		sp.value_changed.connect(func(v: float) -> void:
+			game.set_rate(rate_group, String(row["key"]), int(v))
+			_refresh_rates())
+		rate_rows.append(row)
+	rate_summary = _lbl(s, "", 21, Color(1.0, 0.85, 0.95))
+	_anchor(rate_summary, 0.5, 0.14, -430, 482, 1180, 90)
+	rate_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var btns := HBoxContainer.new()
+	btns.add_theme_constant_override("separation", 18)
+	btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	_anchor(btns, 0.5, 0.9, -600, 0, 1200, 54)
+	s.add_child(btns)
+	_button(btns, "この項目を標準に戻す", 24, func() -> void:
+		game.clear_rates(rate_group)
+		_refresh_rates())
+	_button(btns, "すべて標準に戻す", 24, func() -> void:
+		game.clear_rates()
+		_refresh_rates())
+	_button(btns, "もどる (ESC)", 24, func() -> void: game.open_rates(false))
+
+
+func show_rate_group(g: String) -> void:
+	rate_group = g
+	_refresh_rates()
+
+
+func _refresh_rates() -> void:
+	if game == null or rate_title == null:
+		return
+	var is_enemy := rate_group == "enemy"
+	var keys: Array = Rates.ENEMIES if is_enemy else Rates.KINDS
+	var names: Dictionary = Rates.ENEMY_NAMES if is_enemy else Rates.KIND_NAMES
+	var cur: Dictionary = game.rates.get(rate_group, {})
+	var total := Rates.total(cur)
+	for g in rate_tabs:
+		var b: Button = rate_tabs[g]
+		b.set_pressed_no_signal(g == rate_group)
+		b.text = ("● " if game.rates.has(g) else "") + tr(Rates.TARGET_NAMES[g])
+	rate_title.text = Rates.TARGET_NAMES[rate_group] if is_enemy else tr("%s が使う泡") % tr(Rates.TARGET_NAMES[rate_group])
+	var note := tr("数は割合の重み (0〜100)。たとえば 60 と 40 を入れると 6 : 4 になる。ぜんぶ 0 の項目は標準のまま。")
+	var extra := "すでにいる敵や仕掛けには、次の層 (この層のやり直し) から反映されるものがある。"
+	if is_enemy:
+		extra = "ランダムに作られる層に、どの敵をどれくらい出すか。次に作られる層から反映される (敵の数はオプションの「敵の数」)。"
+	elif rate_group == "cannon":
+		extra = "次に作られる層から反映される。細い橋の大砲は、仕掛けのために弾力の泡のまま。"
+	elif rate_group == "boss":
+		extra = "中ボスと泡の魔女の、色がいろいろな攻撃に使う泡。決まった泡を使う技は変わらない。"
+	rate_note.text = note + "\n" + tr(extra)
+	var parts: Array = []
+	for i in rate_rows.size():
+		var row: Dictionary = rate_rows[i]
+		(row["box"] as Control).visible = i < keys.size()
+		if i >= keys.size():
+			continue
+		var k: String = keys[i]
+		row["key"] = k
+		var nm: Label = row["name"]
+		nm.text = names[k]
+		nm.add_theme_color_override("font_color", Color(1.0, 0.95, 0.75) if is_enemy else FX.kind_color(k).lerp(Color.WHITE, 0.5))
+		var v := int(cur.get(k, 0))
+		(row["spin"] as SpinBox).set_value_no_signal(v)
+		var share := roundi(v * 100.0 / total) if total > 0.0 else 0
+		(row["pct"] as Label).text = "%d%%" % share if v > 0 else "-"
+		if v > 0:
+			parts.append("%s %d%%" % [tr(names[k]), share])
+	if parts.is_empty():
+		var fav_on: bool = game.opt("fav_enemy" if is_enemy else "fav_kind") > 0
+		rate_summary.text = "いまは: 標準 (かんたん設定の「よく出る…」を反映)" if fav_on else "いまは: 標準のまま"
+	else:
+		rate_summary.text = tr("いまは: %s") % Lang.join(parts)
+
+
+# 撮影の画面: 操作の一覧 (左下)、構図の線、短いお知らせ
+func _build_photo_ui() -> void:
+	photo_grid = Control.new()
+	photo_grid.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	photo_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	photo_grid.visible = false
+	root.add_child(photo_grid)
+	for i in [1, 2]:
+		var v := _rect(photo_grid, Color(1, 1, 1, 0.45))
+		v.anchor_left = i / 3.0
+		v.anchor_right = i / 3.0
+		v.anchor_bottom = 1.0
+		v.offset_right = 2.0
+		var h := _rect(photo_grid, Color(1, 1, 1, 0.45))
+		h.anchor_top = i / 3.0
+		h.anchor_bottom = i / 3.0
+		h.anchor_right = 1.0
+		h.offset_bottom = 2.0
+	photo_panel = PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.04, 0.02, 0.12, 0.72)
+	sb.set_corner_radius_all(10)
+	sb.set_content_margin_all(12.0)
+	photo_panel.add_theme_stylebox_override("panel", sb)
+	photo_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	photo_panel.anchor_top = 1.0
+	photo_panel.anchor_bottom = 1.0
+	photo_panel.offset_left = 18.0
+	photo_panel.offset_top = -64.0
+	photo_panel.offset_bottom = -64.0
+	photo_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	photo_panel.visible = false
+	root.add_child(photo_panel)
+	photo_label = _lbl(photo_panel, "", 17, Color(0.92, 0.98, 1.0))
+	photo_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	toast_label = _center_label(root, "", 24, Color(0.85, 1.0, 0.95), 1.0, -120.0)
+	toast_label.visible = false
+
+
+func show_toast(text: String, dur: float = 1.6) -> void:
+	if toast_label == null:
+		return
+	toast_label.text = text
+	toast_t = dur
+
+
+# 画面を保存する一瞬だけ、撮影の一覧・構図の線・お知らせを隠す
+func set_photo_capturing(on: bool) -> void:
+	photo_capturing = on
+	_update_photo_ui(0.0)
+
+
+func _update_photo_ui(delta: float) -> void:
+	if photo_panel == null:
+		return
+	toast_t = maxf(0.0, toast_t - delta / maxf(Engine.time_scale, 0.01))
+	toast_label.visible = toast_t > 0.0 and not photo_capturing and screen_name == ""
+	toast_label.modulate.a = _fade_alpha(toast_t, 0.4)
+	var ph = game.photo if game != null else null
+	if ph == null:
+		return
+	var playing: bool = screen_name == "" and game.state == game.PLAY and not photo_capturing
+	photo_panel.visible = playing and ph.ui_level == 0 and (ph.help_on or ph.active())
+	if photo_panel.visible:
+		photo_label.text = ph.help_text()
+	photo_grid.visible = playing and ph.grid_on
+	play_ui.visible = screen_name != "title" and screen_name != "clear" and screen_name != "options" and screen_name != "rates" \
+		and (screen_name != "" or ph.ui_level == 0)
+	for r in overlay_rects:
+		(r as Control).visible = ph.ui_level < 2 or screen_name != ""
 
 
 # 数を入力するオプションの入力欄
@@ -530,19 +788,29 @@ func sync_options() -> void:
 		elif c is OptionButton:
 			(c as OptionButton).select(clampi(game.opt(k), 0, (c as OptionButton).item_count - 1))
 	update_drain_hint()
+	_refresh_rates()
 
 
 # ---- 外から呼ぶもの ----
 
 func show_screen(sname: String) -> void:
+	var from_menu := screen_name == "title" or screen_name == "pause"
+	screen_name = sname
 	for k in screens:
 		screens[k].visible = k == sname
-	play_ui.visible = sname != "title" and sname != "clear" and sname != "options"
+	play_ui.visible = sname != "title" and sname != "clear" and sname != "options" and sname != "rates"
 	if sname == "pause" and game != null:
 		update_seed_label()
 	if sname == "options":
+		if from_menu:
+			show_option_page(0)
 		sync_options()
-	var f: Control = {"title": title_focus, "pause": pause_focus, "options": options_focus}.get(sname, null)
+	if sname == "rates":
+		rates_focus = rate_tabs[rate_group]
+		_refresh_rates()
+	_update_photo_ui(0.0)
+	var f: Control = {"title": title_focus, "pause": pause_focus, "options": options_focus if opt_pages.is_empty() or (opt_pages[0] as Control).visible else opt_tabs[1],
+		"rates": rates_focus}.get(sname, null)
 	if f != null:
 		f.grab_focus.call_deferred()
 
@@ -605,6 +873,7 @@ func _process(delta: float) -> void:
 
 	if game == null or game.player == null:
 		return
+	_update_photo_ui(delta)
 	var p = game.player
 	gallery_hint.visible = game.gallery_mode and game.state == game.PLAY
 	var ratio: float = clampf(p.hp / p.max_hp, 0.0, 1.0)
@@ -663,8 +932,13 @@ func _process(delta: float) -> void:
 	if p.captured:
 		var sr: float = clampf(p.cap_progress / maxf(p.cap_strength, 1.0), 0.0, 1.0)
 		if p.swallowed:
-			struggle_label.text = "スライムの中でぷかぷか… 連打すると、少し早く吐き出される"
-			sr = clampf(1.0 - p.swallow_t / maxf(p.swallow_total, 0.1), 0.0, 1.0)
+			if p.auto_release():
+				struggle_label.text = "スライムの中でぷかぷか… 連打すると、少し早く吐き出される"
+				sr = clampf(1.0 - p.swallow_t / maxf(p.swallow_total, 0.1), 0.0, 1.0)
+			else:
+				struggle_label.text = "スライムの中! 連打でゲージをためて、体の外へ抜け出せ!"
+		elif p.ride != null:
+			struggle_label.text = "ころころ… 回りつづける! 転がりながら連打で割れ!"
 		elif p.is_carried():
 			struggle_label.text = "ころころ… シャボン玉ごと運ばれている!"
 			sr = 0.0
@@ -677,7 +951,7 @@ func _process(delta: float) -> void:
 		struggle_fill.offset_right = struggle_fill.offset_left + 512.0 * sr
 		struggle_fill.color = Color(1.0, 0.65, 0.3) if p.return_t > 0.0 else Color(0.5, 0.95, 1.0)
 		struggle_label.modulate = Color(1, 1, 1).lerp(Color(1.0, 1.0, 0.5), 0.5 + 0.5 * sin(blink * 12.0))
-	crosshair.visible = not p.captured
+	crosshair.visible = not p.captured and not game.photo.cam_active()
 	var want_dark := 1.0 if p.has_status("dark") else 0.0
 	dark_amount = move_toward(dark_amount, want_dark, delta * 2.0)
 	dark_mat.set_shader_parameter("amount", dark_amount)
@@ -688,12 +962,12 @@ func _process(delta: float) -> void:
 	var want_cap := 1.0 if p.captured and not p.swallowed else 0.0
 	gel_amount = move_toward(gel_amount, 1.0 if p.swallowed else 0.0, delta * 3.0)
 	gel_mat.set_shader_parameter("amount", gel_amount)
-	gel_mat.set_shader_parameter("depth", 1.0 if p.first_person else 0.0)
+	gel_mat.set_shader_parameter("depth", 1.0 if p.view_fp() else 0.0)
 	cap_amount = move_toward(cap_amount, want_cap, delta * 3.0)
 	cap_mat.set_shader_parameter("amount", cap_amount)
 	# 一人称で閉じ込められると、「泡視界」(白い泡) を少し強くしたような、白くかすんだ泡の膜ごしの視界になる
 	#  (泡視界: 穴 0.07 / 縁 0.42 / 最大 0.7 / 最小 0.1 → 穴をせまく、全体をもう一段白く)
-	cap_fp = move_toward(cap_fp, 1.0 if p.first_person else 0.0, delta * 4.0)
+	cap_fp = move_toward(cap_fp, 1.0 if p.view_fp() else 0.0, delta * 4.0)
 	cap_mat.set_shader_parameter("hole", lerpf(0.3, 0.04, cap_fp))
 	cap_mat.set_shader_parameter("edge", lerpf(0.8, 0.34, cap_fp))
 	cap_mat.set_shader_parameter("max_alpha", lerpf(0.55, 0.78, cap_fp))

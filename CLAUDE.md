@@ -12,8 +12,9 @@ Godot 4.7 (GDScript, Forward+) の 3D アクションゲーム。シャボン玉
 - スクリプトは LF 改行・UTF-8 (BOM なし)。
 - 1 種類の罠・敵ごとに 1 スクリプト (`scripts/*.gd`)。マップ記号の一覧は `scripts/levels.gd` の先頭にある。
 - 罠・敵の配置は `scripts/level.gd` の `_spawn` (記号 → スクリプト)。ランダム生成の部屋テンプレートは `scripts/dungeon_gen.gd` の `TEMPLATES`。
-- オプション (ホーム画面 / ポーズの「オプション」) の値は `main.gd` の `opts` (`OPT_DEFAULTS`。settings.cfg の [options] に保存)、画面は `hud.gd` の `_build_options`。各スクリプトからは `game.opt("名前")` で読む。
+- オプション (ホーム画面 / ポーズの「オプション」) の値は `main.gd` の `opts` (`OPT_DEFAULTS`。settings.cfg の [options] に保存)、画面は `hud.gd` の `_build_options` (2 ページ。出現率の高度な設定は `_build_rates` と `main.gd` の `rates` / [rates])。各スクリプトからは `game.opt("名前")` で読む。
 - ギャラリー (ホーム画面の「ギャラリー」) の展示は `scripts/gallery.gd`。新しい罠・敵はギャラリーにも置くと確認しやすい。
+- 敵や罠が泡の種類を選ぶときは、層の一覧をそのまま使わず `game.bubble_kinds("対象", 一覧)` を通す (出現率の設定。対象は `scripts/rates.gd` の `TARGETS`)。返るのは割合どおりに並んだ一覧なので、`randi() % size()` でも順番に使ってもよい。ふだん決まった泡を使う撃ち方は `game.custom_kinds("対象")` なら一覧から選ぶ。新しい敵を足したら `ENEMIES` / `TARGETS` と、ランダム生成の敵の表にも入れる。
 
 ## 作品の方針 (本家の方針。改変版では自由に変えてよい)
 - シャボン玉に閉じ込められる・手足に泡がくっつく・転がされる、を楽しむゲーム。泡をつけたままゆっくり味わえる要素 (ギャラリー・オプション) を大事にする。
@@ -31,6 +32,9 @@ Godot 4.7 (GDScript, Forward+) の 3D アクションゲーム。シャボン玉
   手錠・足かせは 4 つ全部ついた状態で、次の泡を受けると全身が包まれる (`add_bind`)。ギャラリーの C キーは `clear_bubbles()`。
 - 針で割れる「シャボン玉」を足すときは `target` に加えて `bubble_target` グループにも入れる (縮小中の小さな針 `needle.gd` の `tiny` は、シャボン玉を割れず、ほかの的は 2 回で 1 回ぶん)。
 - 丸呑み (巨大泡スライム `giant_slime.gd`) は `player.swallow()` → `spit_out()`。中にいる間は `captured` と `swallowed` が両方 true (ほかの泡は効かない)。抜けるのは `escape()` でもよく、そのとき `exit_point()` に出る。
+- 撮影モードは `photo.gd` (main の子。ALWAYS)。時間停止は `get_tree().paused`。カメラを借りている間は `player.locked()` / `player.view_fp()` を使う (`Input.is_action_just_pressed` や `first_person` を直接見ない → `player._just()`)。`H` で隠す 3D の案内板はグループ `sign3d`。層の移動などでは `photo.reset_camera()`。
+- 巡回の回廊で転がされている間は `player.ride` が回廊 (`bubble_loop.gd`) を指し、`captured` も true (転がりながら、もがける)。やめるときは `escape()` / `clear_effects()` が `release()` を呼ぶ。通路の当たりは距離ではなく「通路のマスの中で、道のり上の近さ」で見る (壁ぎわでもすり抜けない)。
+- 天井の高さが違うマスの境目の「段差の壁」は、見た目だけでなく当たり判定も必要 (ないと天井の上に出られる)。
 - 時間で消える泡沼は `foam_patch.gd` (グループ `foam_pool` の `covers()` を `level.floor_type_at` が見て、床の泡沼 `f` と同じ扱いにする)。針の自動の狙いは、的に `aim_bias()` があれば足して決める (小さいほど優先。天井の大泡 `big_bubble.gd`)。
 
 ## 確認のしかた

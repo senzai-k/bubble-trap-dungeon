@@ -142,7 +142,7 @@ func _open() -> void:
 func _scatter(n: int, spd: float) -> void:
 	if n <= 0:
 		return
-	var kinds: Array = game.level.def.get("debuffs", ["bind"])
+	var kinds: Array = game.bubble_kinds("trap", game.level.def.get("debuffs", ["bind"]))
 	var a0 := randf() * TAU
 	for i in n:
 		var a := a0 + TAU * i / float(n)

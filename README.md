@@ -26,9 +26,11 @@
 | ESC | ポーズ |
 | L | 日本語 / English |
 | C (ギャラリー) | 体についた泡をぜんぶ解除 |
+| H / P / F / G | 撮影: UI を隠す / 時間を止める / フリーカメラ / カメラ固定 |
+| F2 / F1 | 撮影: 画像を保存 / 撮影の操作の一覧 |
 | K (タイトル・ポーズ画面) | キャラクターの見た目の切り替え |
 
-タイトル画面 (ホーム画面) の **ゲーム開始 / ギャラリー / オプション** から選びます。オプションでは、泡がくっついている時間 (999 で消えない)・泡の魔女の強さ・敵や罠の数・シャボン玉の膜のかたさ・閉じ込め中の気力の減りを変えられます。
+タイトル画面 (ホーム画面) の **ゲーム開始 / ギャラリー / オプション** から選びます。オプションでは、泡がくっついている時間 (999 で消えない)・泡効果の累積・泡の魔女の強さ・シャボン玉の膜のかたさ・閉じ込め中の気力の減り・スライムの自動解放・敵や罠の数・敵と泡の出現率 (敵や罠ごとの細かい設定もできます) を変えられます。
 
 くわしくは [遊び方.txt](遊び方.txt) を見てください。
 
@@ -57,7 +59,8 @@ A 3D action game where you make your way through a dungeon full of soap-bubble t
 
 - **Play in your browser** (desktop only): https://senzai-k.github.io/bubble-trap-dungeon/
 - **Windows version**: download the zip from [Releases](https://github.com/senzai-k/bubble-trap-dungeon/releases/latest), extract it and run `BubbleTrapDungeon.exe`.
-- The home screen has **Start Game / Gallery / Options**. Options let you set how long bubbles stay stuck to you (999 = forever), the Bubble Witch's difficulty, the number of enemies and traps, bubble film toughness and Spirit loss while trapped. In the Gallery, **C** clears every bubble stuck to you.
+- The home screen has **Start Game / Gallery / Options**. Options let you set how long bubbles stay stuck to you (999 = forever), whether bubble effects stack, the Bubble Witch's difficulty, bubble film toughness, Spirit loss while trapped, whether the Giant Slime lets you go, the number of enemies and traps, and the spawn rates of enemies and bubbles (down to each enemy and trap). In the Gallery, **C** clears every bubble stuck to you.
+- Photo mode works anywhere: **H** hides the HUD, **P** freezes time, **F** free camera, **G** locks the camera, **F2** saves a picture and **F1** lists all the controls.
 - Press **L** on the title screen to switch to English. See [How to Play.txt](How%20to%20Play.txt) for details.
 - Requires a keyboard and mouse. Phones and tablets aren't supported.
 - License: [CC0](LICENSE) — free to modify and redistribute, no credit needed (the bundled Godot Engine and font keep their own licenses).

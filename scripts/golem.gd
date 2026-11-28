@@ -227,7 +227,7 @@ func _stomp() -> void:
 	arm_l.rotation.x = 0.0
 	arm_r.rotation.x = 0.0
 	game.sfx.play_at("stomp", global_position, 4.0)
-	var kinds: Array = game.level.def.get("debuffs", ["bind"])
+	var kinds: Array = game.bubble_kinds("boss", game.level.def.get("debuffs", ["bind"]))
 	var waves := 2 if enraged() else 1
 	for w in waves:
 		var n := 24
@@ -256,7 +256,7 @@ func _throw(pp: Vector3) -> void:
 	var spd := flat.length() / tt
 	var g := 12.0
 	var vy := (target.y - o.y) / tt + 0.5 * g * tt
-	var kinds: Array = game.level.def.get("debuffs", ["bind"])
+	var kinds: Array = game.bubble_kinds("boss", game.level.def.get("debuffs", ["bind"]))
 	game.level.shoot("capture", o, flat.normalized() * spd + Vector3(0, vy, 0), 1.0, 5.0, 0.0, 18.0,
 		{"gravity": g, "split_n": 7 if enraged() else 6, "split_kinds": kinds})
 	game.sfx.play_at("blub", global_position, 4.0)

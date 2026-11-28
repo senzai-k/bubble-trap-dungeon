@@ -42,7 +42,7 @@ var kinds: Array = []
 func _ready() -> void:
 	add_to_group("target")
 	add_to_group("enemy")
-	kinds = game.level.def.get("fairy_kinds", ["bind", "sticky", "heavy", "confuse"])
+	kinds = game.bubble_kinds("fairy", game.level.def.get("fairy_kinds", ["bind", "sticky", "heavy", "confuse"]))
 	fig = Node3D.new()
 	fig.position.y = HOVER
 	add_child(fig)

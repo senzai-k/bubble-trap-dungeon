@@ -24,7 +24,7 @@ var flap := 0.0
 func _ready() -> void:
 	add_to_group("target")
 	add_to_group("enemy")
-	var kinds: Array = game.level.def.get("bat_kinds", ["bind", "heavy"])
+	var kinds: Array = game.bubble_kinds("bat", game.level.def.get("bat_kinds", ["bind", "heavy"]))
 	kind = kinds[randi() % kinds.size()]
 	var lv = game.level
 	hang = Vector3(position.x, lv.ceil_h(lv.cell_of(position)) - 0.55, position.z)

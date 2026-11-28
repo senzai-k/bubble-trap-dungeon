@@ -131,7 +131,11 @@ func _process(delta: float) -> void:
 		claw_r.rotation.x = -0.8
 		game.sfx.play_at("snip", global_position)
 		if p.invuln <= 0.0:
-			p.add_bind(1, "蟹のハサミで泡を手足に塗りつけられた!")
+			if game.custom_kinds("crab"):
+				var ks: Array = game.bubble_kinds("crab", ["bind"])
+				p.hit_by_bubble(ks[randi() % ks.size()], 10.0, to.normalized())
+			else:
+				p.add_bind(1, "蟹のハサミで泡を手足に塗りつけられた!")
 			p.knock(to.normalized() * 6.0 + Vector3(0, 2.0, 0), 0.25)
 	var cl: float = -1.2 if charging > 0.0 else 0.0
 	claw_l.rotation.x = lerpf(claw_l.rotation.x, cl, minf(1.0, delta * 8.0))
@@ -162,7 +166,7 @@ func _blow(pp: Vector3) -> void:
 	var aim := pp + Vector3(0, 0.9, 0) - origin
 	aim.y *= 0.3
 	aim = aim.normalized()
-	var kinds: Array = game.level.def.get("crab_kinds", ["bind", "heavy"])
+	var kinds: Array = game.bubble_kinds("crab", game.level.def.get("crab_kinds", ["bind", "heavy"]))
 	if shots % 3 == 0:
 		# 泡の連射
 		for i in 7:

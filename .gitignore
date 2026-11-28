@@ -8,5 +8,7 @@ build/
 skins/*
 !skins/.gdignore
 !skins/*.txt
+# このパソコンだけの引き継ぎメモ (公開・配布しない)
+CLAUDE.local.md
 # このパソコン専用の起動用ファイル
 ゲーム起動.bat

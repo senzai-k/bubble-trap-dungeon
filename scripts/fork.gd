@@ -196,7 +196,7 @@ func _trap(kind: String, btn: Node3D) -> void:
 	var lv = game.level
 	var p = game.player
 	var pp: Vector3 = p.global_position
-	var kinds: Array = lv.def.get("debuffs", ["bind"])
+	var kinds: Array = game.bubble_kinds("trap", lv.def.get("debuffs", ["bind"]))
 	var tail := "\n" + tr("もう片方の道の膜は、固く閉ざされてしまった。")
 	match kind:
 		"swarm":

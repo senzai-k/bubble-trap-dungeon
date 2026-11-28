@@ -9,6 +9,8 @@ extends RefCounted
 #   h 気力の薬    c 泡除けの灯火 (復活地点)     T 宝箱   M ミミック
 #   ^ 泡噴出孔    P 感圧板      x 隠しスイッチ  t 落とし穴
 #   ~ 石けん床    f 泡沼        p 穴 (泡だまり) b 細い橋
+#   : 泡風呂 (腰までの泡。歩くと遅く、泡がくっつく)
+#   , 床のくぼみ (坂でゆるくくぼむ。ときどき底が抜ける。hollow.gd)
 #   o 足場        q 沈む足場    u 動く足場
 #   z 崩れる石けん床   y 崩れる石の床   % 穴か石けん床 (ランダム)
 #   C 天井の待ち伏せシャボン   O 巡回する大シャボン   W シャボン膜の輪っか
@@ -106,8 +108,8 @@ const FLOORS := [
 		"patrol_kinds": ["capture", "return"],
 		"turret_modes": ["track", "track", "spin", "lob"],
 		"gen": {
-			"w": 4, "h": 3, "keys": 1, "checkpoints": 2, "potions": 2, "loops": 0.2,
-			"set_pieces": ["athletic", "chase", "wind", "bubblemaze", "trail", "fork"],
+			"w": 5, "h": 3, "keys": 1, "checkpoints": 2, "potions": 2, "loops": 0.2,
+			"set_pieces": ["athletic", "chase", "wind", "bubblemaze", "trail", "fork", "loop"],
 			"traps": {"^": 3, "v": 2, "P": 3, "x": 2, "t": 2, "C": 3, "O": 2, "n": 2, "&": 3, "@": 2, ".": 3},
 			"enemies": {"s": 3, "m": 2, "K": 3, "J": 2, "Z": 2, "r": 1, "L": 2, ".": 1},
 			"treasure": {"T": 3, "M": 3, "h": 1, "e": 1, ".": 3},
@@ -329,8 +331,8 @@ const FLOORS := [
 		"patrol_kinds": ["capture", "return", "return"],
 		"turret_modes": ["track", "spin", "lob", "lob"],
 		"gen": {
-			"w": 5, "h": 3, "keys": 2, "checkpoints": 3, "potions": 2, "loops": 0.2,
-			"set_pieces": ["bridge", "slope", "chase", "athletic", "wind", "bubblemaze", "trail", "fork"],
+			"w": 6, "h": 3, "keys": 2, "checkpoints": 3, "potions": 2, "loops": 0.2,
+			"set_pieces": ["bridge", "slope", "chase", "athletic", "wind", "bubblemaze", "trail", "fork", "loop"],
 			"traps": {"^": 3, "v": 2, "P": 3, "x": 3, "t": 3, "C": 3, "O": 2, "n": 3, "&": 3, "@": 3, ".": 2},
 			"enemies": {"s": 3, "m": 3, "K": 3, "J": 3, "Z": 3, "r": 2, "L": 3, ".": 1},
 			"treasure": {"T": 3, "M": 4, "h": 1, "e": 1, ".": 2},

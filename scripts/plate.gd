@@ -94,7 +94,7 @@ func _fire(p, d: float) -> void:
 		bub.scale = Vector3.ONE * DOME_R0
 	else:
 		# 追尾する泡が5つ飛び出す
-		var kinds: Array = game.level.def.get("debuffs", ["heavy"])
+		var kinds: Array = game.bubble_kinds("trap", game.level.def.get("debuffs", ["heavy"]))
 		for i in 5:
 			var a := TAU * i / 5.0 + randf()
 			var k: String = kinds[randi() % kinds.size()]
@@ -124,7 +124,7 @@ func _end_dome(scatter: bool) -> void:
 	game.sfx.play_at("bigpop", global_position, -3.0)
 	if not scatter:
 		return
-	var kinds: Array = game.level.def.get("debuffs", ["bind"])
+	var kinds: Array = game.bubble_kinds("trap", game.level.def.get("debuffs", ["bind"]))
 	for i in 8:
 		var a := TAU * i / 8.0
 		var k: String = kinds[randi() % kinds.size()]

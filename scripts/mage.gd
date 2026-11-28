@@ -101,19 +101,21 @@ func _cast(pp: Vector3) -> void:
 	cast_t = randf_range(2.2, 3.2)
 	var origin := global_position + Vector3(0, 1.7, 0) - global_transform.basis.z * 0.7
 	var aim := (pp + Vector3(0, 0.95, 0) - origin).normalized()
-	var kinds: Array = game.level.def.get("debuffs", ["heavy"])
+	var kinds: Array = game.bubble_kinds("mage", game.level.def.get("debuffs", ["heavy"]))
+	# 出現率で泡を指定しているときは、どの撃ち方もその泡を使う
+	var custom: bool = game.custom_kinds("mage")
 	var lv = game.level
 	match randi() % 3:
 		0:
-			lv.shoot("capture", origin, aim * 3.7, 0.75, 7.5, 1.7, 16.0)
+			lv.shoot(kinds[randi() % kinds.size()] if custom else "capture", origin, aim * 3.7, 0.75, 7.5, 1.7, 16.0)
 		1:
 			for a in [-0.32, 0.0, 0.32]:
 				var ang: float = a
 				var k: String = kinds[randi() % kinds.size()]
 				lv.shoot(k, origin, aim.rotated(Vector3.UP, ang) * 7.5, 0.42, 5.0, 0.0, 12.0)
 		2:
-			lv.shoot("bind", origin, aim.rotated(Vector3.UP, 0.08) * 9.0, 0.4, 4.0, 0.0, 12.0)
-			lv.shoot("bind", origin, aim.rotated(Vector3.UP, -0.08) * 6.5, 0.4, 5.0, 0.0, 12.0)
+			lv.shoot(kinds[randi() % kinds.size()] if custom else "bind", origin, aim.rotated(Vector3.UP, 0.08) * 9.0, 0.4, 4.0, 0.0, 12.0)
+			lv.shoot(kinds[randi() % kinds.size()] if custom else "bind", origin, aim.rotated(Vector3.UP, -0.08) * 6.5, 0.4, 5.0, 0.0, 12.0)
 	game.sfx.play_at("warp", global_position, -6.0)
 
 

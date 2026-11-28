@@ -2,9 +2,10 @@ extends RefCounted
 # ギャラリー (タイトル画面の G から): 泡と罠を自由に見て、さわって、体験できる見学用の層。
 #  ゲームオーバーはない (気力が尽きても満タンに戻る)。ESC → T でタイトルへ。
 #
-#  並び (5列 × 4段。1部屋は 7x7、部屋どうしは1マスの壁で区切られる):
-#    上の段 (ロビー) : 見本の泡その1 | 見本の泡その2・宝箱 | 床の罠 | 頭上と宙の罠 | 地形と風
+#  並び (6列 × 4段。1部屋は 7x7、部屋どうしは1マスの壁で区切られる):
+#    上の段 (ロビー) : 見本の泡その1 | 見本の泡その2・宝箱 | 床の罠 | 頭上と宙の罠 | 地形と風 | 撮影コーナー
 #    2・3段目        : 坂 (2部屋ぶん) | アスレチック/跳ねる泡 | 追跡の間/分岐路 | 細い橋/風の渡り廊下 | 狭い通路/泡の林
+#                      | 巡回の回廊/泡風呂の間
 #    いちばん下の段  : 敵の部屋 (3部屋ぶん) | ボスの間 (2部屋ぶん)
 #  2・3段目の部屋は、ふだんの迷宮の仕掛け部屋のテンプレート (dungeon_gen.gd) をそのまま使う。
 #  敵の部屋: はじめは誰もいない。敵の名前が書かれたボタンを踏む (乗ったまま E でもう1体) とその敵が出てくる。
@@ -15,7 +16,7 @@ const Gen = preload("res://scripts/dungeon_gen.gd")
 const CELL := 4.0
 const N := 7
 const STEP := 8
-const COLS := 5
+const COLS := 6
 const ROWS := 4
 
 # 敵の部屋 (いちばん下の段の左3部屋ぶん) とボスの間 (右2部屋ぶん)
@@ -106,6 +107,15 @@ const LOBBY := [
 		"2.ppp..",
 		".......",
 	]},
+	{"title": "撮影コーナー\nH 画面の表示 / P 時間を止める / F フリーカメラ / G カメラ固定 / F2 撮影して保存\nF1 で撮影の操作の一覧。ギャラリーでは数字キー 1〜9 で好きな泡をつけられる (0 で全部はずす)", "rows": [
+		".......",
+		".......",
+		".......",
+		".......",
+		".......",
+		".......",
+		".......",
+	]},
 ]
 
 # 下の段: [列, 段, テンプレート名, 案内]
@@ -119,6 +129,8 @@ const EXHIBITS := [
 	[3, 2, "wind", "風の渡り廊下\nランプが黄色に点滅したら風が来る。緑の「風よけの泡」の中は安全"],
 	[4, 1, "chase", "狭い通路\n入ると後ろから巨大なシャボン玉が転がってくる。止まるな!"],
 	[4, 2, "bubblemaze", "泡の林\n泡の柱に触れると、その色の効果を受ける。金の縞の柱は割れない"],
+	[5, 1, "loop", "巡回の回廊\n大きなシャボン玉が回り続ける。くぼみに隠れるか走り抜ける。くぼみはときどき抜ける。巻き込まれると転がされつづける (もがいて割れる)"],
+	[5, 2, "bath", "泡風呂の間\n腰まで泡がたまった床。歩きにくく、中にいると泡が少しずつ体にくっつく"],
 ]
 
 const CHAR_TEXT := {
@@ -255,7 +267,8 @@ static func build() -> Dictionary:
 			grid[16][cx * STEP + 4] = "."
 			# いちばん下の段 (敵の部屋 / ボスの間) への出入口
 			var bc: Vector2i = Gen.tpl_open_cell(tpl, 2)
-			if (tpl["open"] as Array).has(2) and not Gen.WALLISH.contains(String(rows_t[bc.y])[bc.x]):
+			var below := cx * STEP + 4
+			if below < HALL_ORG.x + HALL_SIZE.x and (tpl["open"] as Array).has(2) and not Gen.WALLISH.contains(String(rows_t[bc.y])[bc.x]):
 				grid[ARENA_ORG.y - 1][cx * STEP + 4] = "."
 		var top := org + Gen.tpl_open_cell(tpl, 0)
 		var bot := org + Gen.tpl_open_cell(tpl, 2)
@@ -279,6 +292,8 @@ static func build() -> Dictionary:
 				pieces.append({"type": "fork", "org": org, "gates": gates, "buttons": buttons})
 			"wind":
 				pieces.append({"type": "wind", "org": org, "size": size, "safe": safe})
+			"loop":
+				pieces.append({"type": "loop", "org": org})
 
 	# ---- いちばん下の段: 敵の部屋とボスの間 ----
 	for org_sz in [[ARENA_ORG, ARENA_SIZE], [HALL_ORG, HALL_SIZE]]:

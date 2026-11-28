@@ -228,7 +228,7 @@ func _tentacle_slam() -> void:
 func _spiral(rot: float) -> void:
 	if dead:
 		return
-	var kinds: Array = game.level.def.get("debuffs", ["bind"])
+	var kinds: Array = game.bubble_kinds("boss", game.level.def.get("debuffs", ["bind"]))
 	var o := aim_point()
 	var n := 10
 	for i in n:

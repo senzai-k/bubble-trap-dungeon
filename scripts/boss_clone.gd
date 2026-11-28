@@ -61,7 +61,7 @@ func _process(delta: float) -> void:
 		var o := global_position + Vector3(0, 1.6, 0)
 		var pp: Vector3 = p.global_position
 		var aim := (pp + Vector3(0, 0.9, 0) - o).normalized()
-		var kinds: Array = game.level.def.get("debuffs", ["heavy"])
+		var kinds: Array = game.bubble_kinds("boss", game.level.def.get("debuffs", ["heavy"]))
 		var angs: Array = [-0.25, 0.0, 0.25] if not phantom else [-0.36, -0.18, 0.0, 0.18, 0.36]
 		for a in angs:
 			var ang: float = a

@@ -124,7 +124,7 @@ func _process(delta: float) -> void:
 
 # 噴き上げた泡が小さなシャボン玉になってまわりに降る
 func _scatter() -> void:
-	var kinds: Array = game.level.def.get("debuffs", ["bind"])
+	var kinds: Array = game.bubble_kinds("trap", game.level.def.get("debuffs", ["bind"]))
 	var n := 6
 	var a0 := randf() * TAU
 	for i in n:

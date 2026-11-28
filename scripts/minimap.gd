@@ -9,6 +9,8 @@ func _process(delta: float) -> void:
 	t += delta
 	if t > 0.08:
 		t = 0.0
+		if game != null and game.level != null and game.player != null:
+			game.level.reveal(game.level.cell_of(game.player.global_position))
 		queue_redraw()
 
 
@@ -18,8 +20,6 @@ func _draw() -> void:
 	var lv = game.level
 	var p = game.player
 	var pp: Vector3 = p.global_position
-	var pc: Vector2i = lv.cell_of(pp)
-	lv.reveal(pc)
 	var lw: int = lv.w
 	var lh: int = lv.h
 	var S: float = floorf(minf(size.x / float(lw), size.y / float(lh)))
@@ -41,6 +41,10 @@ func _draw() -> void:
 			col = Color(0.95, 0.8, 0.5, 0.9)
 		elif s == "t" and lv.tiles.has(cv) and lv.tiles[cv].soap:
 			col = Color(1.0, 0.7, 0.95, 0.85)
+		elif s == ":":
+			col = Color(1.0, 0.82, 0.9, 0.9)
+		elif lv.hollows.has(cv):
+			col = Color(0.6, 1.0, 0.85, 0.9)
 		elif lv.hmap.has(cv):
 			col = Color(0.85, 0.9, 1.0, 0.9)
 		draw_rect(Rect2(origin + Vector2(cv.x, cv.y) * S, Vector2(g, g)), col)

@@ -10,6 +10,9 @@ extends RefCounted
 #   b 細い橋   x 隠しスイッチ   t 落とし穴   1 2 3 4 送風機 (壁。北/東/南/西へ風を送る)
 #   + 少し高いブロック (水位の上がる部屋)   a 跳ねるシャボン玉 (穴の上)
 #   = 分岐路の泡の膜   j 分岐路のボタン
+#   : 泡風呂 (腰まで泡がたまった床)   , 床のくぼみ (levels.gd の記号)
+
+const Rates = preload("res://scripts/rates.gd")
 
 const N := 7
 const STEP := 8
@@ -101,6 +104,16 @@ const TEMPLATES := {
 		"#.?...#",
 		"##...##",
 		"###.###",
+	]},
+	# 泡風呂の間: 腰まで色とりどりの泡がたまっていて、歩きにくい。中にいると、泡が少しずつ体にくっつく
+	"bath": {"open": [0, 1, 2, 3], "w": 4, "rows": [
+		"#.:::.#",
+		".:::::.",
+		":::?:::",
+		"::!$!::",
+		":::?:::",
+		".:::::.",
+		"#.:::.#",
 	]},
 	# 穴だらけの部屋。壁の送風機が穴の方へ吹き飛ばしてくる
 	"pitroom": {"open": [0, 1, 2, 3], "w": 5, "rows": [
@@ -206,6 +219,17 @@ const TEMPLATES := {
 		"#p.ppp4",
 		"2p...p#",
 		"#..g..#",
+	]},
+	# 巡回の回廊: 四角い通路を大きなシャボン玉が回り続ける。横のくぼみ (y: ときどき抜ける) と床のくぼみ (,) で
+	#  やりすごす。内側のくぼみには宝 ($) や灯火のかけら (e)。つながっていない出入口は、抜けないくぼみになる
+	"loop": {"open": [0, 1, 2, 3], "set": "loop", "w": 0, "rows": [
+		"#y#.###",
+		"#...,.#",
+		"#,#$#.y",
+		"..###..",
+		"y.#e#,#",
+		"#.,...#",
+		"###.#y#",
 	]},
 	# 泡の林: 大きな泡の壁 (Q: 針で割れるがまた膨らむ / U: 割れない) が立ち並ぶ部屋。すき間を縫うか、割って進む。
 	"bubblemaze": {"open": [0, 1, 2, 3], "set": "bubblemaze", "w": 0, "rows": [
@@ -372,12 +396,12 @@ static func apply_options(cfg: Dictionary, enemies: int, traps: int) -> Dictiona
 	return c
 
 
-static func _weight_sum(table: Dictionary) -> int:
-	var n := 0
+static func _weight_sum(table: Dictionary) -> float:
+	var n := 0.0
 	for k in table:
 		if k != ".":
-			n += int(table[k])
-	return maxi(n, 1)
+			n += float(table[k])
+	return maxf(n, 1.0)
 
 
 static func generate(cfg: Dictionary, seed_value: int) -> Dictionary:
@@ -584,7 +608,7 @@ static func _try(cfg: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 		var ok := false
 		for tries in 30:
 			var nm := _pick_w(generic, rng)
-			if r == start_r and (nm == "traphall" or nm == "pitroom" or nm == "gallery"):
+			if r == start_r and (nm == "traphall" or nm == "pitroom" or nm == "gallery" or nm == "bath"):
 				continue
 			for o in _shuffled([0, 1, 2, 3, 4, 5, 6, 7], rng):
 				if _fits(TEMPLATES[nm], o, adj[r]):
@@ -610,6 +634,12 @@ static func _try(cfg: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 				best = i
 		if best >= 0:
 			cp_rooms.append(path[best])
+	# 通り道が仕掛け部屋ばかりなら、わき道の部屋に1つは置く
+	if cp_rooms.is_empty():
+		for r in rooms:
+			if r != start_r and r != exit_r and not TEMPLATES[assign[r][0]].has("set"):
+				cp_rooms.append(r)
+				break
 
 	# ---- 1枚のマップに書き出す ----
 	var W := mw * STEP + 1
@@ -700,6 +730,8 @@ static func _try(cfg: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 				set_pieces.append({"type": "chase", "org": org,
 					"a": org + OPEN_CELL[sd[0]], "b": org + OPEN_CELL[sd[1]],
 					"out_a": org + OPEN_CELL[sd[0]] + SIDES[sd[0]], "out_b": org + OPEN_CELL[sd[1]] + SIDES[sd[1]]})
+			"loop":
+				set_pieces.append({"type": "loop", "org": org})
 			"flood":
 				set_pieces.append({"type": "flood", "org": org, "size": rect_size})
 			"trail":

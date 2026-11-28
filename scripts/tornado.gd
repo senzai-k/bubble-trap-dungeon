@@ -28,6 +28,8 @@ var fig: Node3D
 var balls: Array = []
 var seeds: Array = []
 var base_mat: StandardMaterial3D
+var _kind_list: Array = []
+var _kind_rev := -1
 
 
 func _ready() -> void:
@@ -51,9 +53,14 @@ func _ready() -> void:
 
 
 func _kinds() -> Array:
+	# 見た目と飛ばす泡で同じ一覧を使い回す (毎回作り直さない)
+	if not _kind_list.is_empty() and _kind_rev == game.rates_rev:
+		return _kind_list
 	var ks: Array = game.level.def.get("debuffs", ["bind"]).duplicate()
 	ks.append("capture")
-	return ks
+	_kind_list = game.bubble_kinds("tornado", ks)
+	_kind_rev = game.rates_rev
+	return _kind_list
 
 
 func aim_point() -> Vector3:

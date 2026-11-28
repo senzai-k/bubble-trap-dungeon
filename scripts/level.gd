@@ -45,6 +45,8 @@ const FairyScript = preload("res://scripts/fairy.gd")
 const GalleryButtonScript = preload("res://scripts/gallery_button.gd")
 const GiantSlimeScript = preload("res://scripts/giant_slime.gd")
 const BigBubbleScript = preload("res://scripts/big_bubble.gd")
+const HollowScript = preload("res://scripts/hollow.gd")
+const LoopScript = preload("res://scripts/bubble_loop.gd")
 
 const CELL := 4.0
 const WALL_H := 5.0
@@ -77,6 +79,9 @@ var ceil_map: Dictionary = {}   # Vector2i -> 天井の高さ
 var cannon_over: Dictionary = {}
 var bridges: Dictionary = {}    # Vector2i -> 橋が z 方向か
 var tiles: Dictionary = {}      # Vector2i -> 落とし穴 / 崩れる床
+var hollows: Dictionary = {}    # Vector2i -> 床のくぼみ (hollow.gd)
+var bath_nodes: Array = []      # 泡風呂の泡 (ゆらゆら揺らす)
+var bath_t := 0.0
 var wind_safe: Array = []       # 風よけの泡の位置 (送風機の風を受けない)
 var enemy_room: Array = []      # ギャラリーの敵の部屋 [org, size] (ボタンで呼んだ敵が出てくる所)
 var floor_mat: ShaderMaterial
@@ -114,7 +119,9 @@ func blocked_cell(c: Vector2i) -> bool:
 
 func is_ground_cell(c: Vector2i) -> bool:
 	var s := ch(c)
-	if s == "." or s == "~" or s == "f" or s == "D":
+	if hollows.has(c) and is_instance_valid(hollows[c]):
+		return not hollows[c].is_open()
+	if s == "." or s == "~" or s == "f" or s == "D" or s == ":":
 		return true
 	if s == "t" and tiles.has(c) and is_instance_valid(tiles[c]):
 		return tiles[c].is_safe()
@@ -161,6 +168,8 @@ func cell_h(c: Vector2i) -> float:
 # その地点の床の高さ (穴なら泡だまりの表面)
 func floor_h(pos: Vector3) -> float:
 	var c := cell_of(pos)
+	if hollows.has(c) and is_instance_valid(hollows[c]):
+		return hollows[c].floor_y(pos)
 	var s := ch(c)
 	if s == "p":
 		return PIT_Y
@@ -190,7 +199,7 @@ func floor_type_at(pos: Vector3) -> String:
 			return "f"
 	var c := cell_of(pos)
 	var s := ch(c)
-	if s == "~" or s == "f":
+	if s == "~" or s == "f" or s == ":":
 		return s
 	if s == "t" and tiles.has(c) and is_instance_valid(tiles[c]) and tiles[c].soap:
 		return "~"
@@ -299,6 +308,8 @@ func spawn_pickup(kind: String, pos: Vector3) -> Node3D:
 
 
 func spawn_slime(pos: Vector3, kind: String = "bind") -> Node3D:
+	if game != null and game.custom_kinds("slime"):
+		kind = _pick(_bubble_kinds("slime", [kind]), kind)
 	var s := _add(SlimeScript, pos, {"kind": kind})
 	s.add_to_group("summoned")
 	return s
@@ -330,6 +341,11 @@ func _track(key: String, n: Node) -> void:
 	if not spawned.has(key):
 		spawned[key] = []
 	spawned[key].append(n)
+
+
+# オプションの出現率を反映した泡の一覧
+func _bubble_kinds(target: String, base: Array) -> Array:
+	return game.bubble_kinds(target, base) if game != null else base
 
 
 func _pick(list: Array, fallback: String) -> String:
@@ -388,7 +404,7 @@ func build(d: Dictionary, index: int, seed_value: int) -> void:
 				rows[z][x] = "p"
 			elif "tzXyY".contains(s):
 				rows[z][x] = "t"
-			elif s != "~" and s != "f" and s != "D" and s != "b":
+			elif s != "~" and s != "f" and s != "D" and s != "b" and s != ":":
 				rows[z][x] = "."
 	for sp in gen_data.get("set_pieces", []):
 		_spawn_set_piece(sp)
@@ -490,7 +506,7 @@ func _build_geometry() -> void:
 			var c := Vector2i(x, z)
 			var flat := false
 			var hh := 0.0
-			if x < w and _raw_kind(c) == 1:
+			if x < w and _raw_kind(c) == 1 and rows[z][x] != ",":
 				var v: Vector3 = hmap.get(c, Vector3.ZERO)
 				if absf(v.y) + absf(v.z) < 0.0001:
 					flat = true
@@ -565,6 +581,13 @@ func _build_geometry() -> void:
 						var bp := center(c, ch_ + dh * 0.5) + Vector3(dv.x, 0, dv.y) * (CELL * 0.5)
 						var bsz := Vector3(0.3, dh, CELL) if dv.x != 0 else Vector3(CELL, dh, 0.3)
 						FX.mesh(self, FX.box(bsz), wall_mat, bp)
+						# 当たり判定も置く (ないと、高い所から跳ぶと壁を抜けて天井の上に乗れてしまう)
+						var scs := CollisionShape3D.new()
+						var sbs := BoxShape3D.new()
+						sbs.size = bsz
+						scs.shape = sbs
+						scs.position = bp
+						body.add_child(scs)
 			if run_start >= 0 and (not open or absf(ch_ - run_h) > 0.001):
 				var n := x - run_start
 				var cs := CollisionShape3D.new()
@@ -641,11 +664,45 @@ func _build_geometry() -> void:
 					FX.mesh(self, FX.box(tsz), trim, cp + off)
 	var foam_mat := FX.mat(Color(0.92, 0.96, 1.0, 0.78), 0.25, 0.0, 0.25)
 	_multi(FX.sphere(1.0, 12), Vector3.ONE, foam_xf, foam_mat)
+	_build_bath()
 	_multi(BoxMesh.new(), Vector3(CELL, 0.5, CELL), pool_xf, FX.mat(Color(0.75, 0.82, 0.95), 0.4, 0.0, 0.35))
 	if not col_xf.is_empty():
 		var cm := FX.bubble_mat(Color.WHITE, 0.55, 0.06)
 		var mmi := _multi(FX.unit_sphere(), Vector3.ONE, col_xf, cm, col_c)
 		mmi.name = "PoolBubbles"
+
+
+# 泡風呂 (マップ記号 ":"): 腰まで色とりどりの泡がたまった床
+func _build_bath() -> void:
+	var base_xf: Array[Transform3D] = []
+	var bub_xf: Array[Transform3D] = []
+	var bub_col: Array[Color] = []
+	var brng := RandomNumberGenerator.new()
+	brng.seed = 4242 + floor_no
+	var tints := [Color(1.0, 0.6, 0.85), Color(0.6, 0.85, 1.0), Color(0.68, 1.0, 0.78), Color(1.0, 0.92, 0.6), Color(0.78, 0.66, 1.0), Color.WHITE]
+	for z in h:
+		for x in w:
+			if rows[z][x] != ":":
+				continue
+			var cp := center(Vector2i(x, z))
+			# 床が見えないように、平たい泡を格子状に敷きつめる
+			for i in 49:
+				var r := brng.randf_range(0.3, 0.5)
+				var off := Vector3(-1.72 + (i % 7) * 0.573 + brng.randf_range(-0.2, 0.2), brng.randf_range(0.02, 0.14),
+					-1.72 + (i / 7) * 0.573 + brng.randf_range(-0.2, 0.2))
+				base_xf.append(Transform3D(Basis().scaled(Vector3(r, r * 0.55, r)), cp + off))
+			for i in 34:
+				var r := brng.randf_range(0.1, 0.34)
+				var off := Vector3(brng.randf_range(-1.85, 1.85), brng.randf_range(0.18, 0.78), brng.randf_range(-1.85, 1.85))
+				bub_xf.append(Transform3D(Basis().scaled(Vector3.ONE * r), cp + off))
+				bub_col.append(tints[brng.randi() % tints.size()])
+	if bub_xf.is_empty():
+		return
+	_multi(FX.sphere(1.0, 10), Vector3.ONE, base_xf, FX.mat(Color(1.0, 0.93, 0.98, 0.5), 0.2, 0.0, 0.2))
+	var before := get_child_count()
+	_multi(FX.sphere(1.0, 14), Vector3.ONE, bub_xf, FX.bubble_mat(Color.WHITE, 0.62, 0.05), bub_col)
+	for i in range(before, get_child_count()):
+		bath_nodes.append(get_child(i))
 
 
 func _multi(mesh: Mesh, msize: Vector3, xfs: Array, mat: Material, colors: Array = []) -> MultiMeshInstance3D:
@@ -789,7 +846,7 @@ func _spawn(s: String, c: Vector2i) -> void:
 			boss = _add(DragonScript, pos)
 			_track("X", boss)
 		"n":
-			_track("n", _add(TurretScript, pos, {"kinds": def.get("turret_kinds", def.get("cannon_kinds", ["bind"])),
+			_track("n", _add(TurretScript, pos, {"kinds": _bubble_kinds("cannon", def.get("turret_kinds", def.get("cannon_kinds", ["bind"]))),
 				"mode": _pick(def.get("turret_modes", []), "track"), "gated": def.get("cannons_wait_boss", false)}))
 		"r":
 			_track("r", _add(TornadoScript, pos))
@@ -798,6 +855,7 @@ func _spawn(s: String, c: Vector2i) -> void:
 			var wk: Array = def.get("debuffs", ["bind"]).duplicate()
 			wk.erase("bounce")
 			wk.append_array(["capture", "capture", "bind"])
+			wk = _bubble_kinds("trap", wk)
 			_track(s, _add(WallScript, pos, {"hard": s == "U", "radius": 1.85, "kind": _pick(wk, "capture"), "touch": true}))
 		"P":
 			var pm := 0
@@ -876,7 +934,8 @@ func _spawn(s: String, c: Vector2i) -> void:
 				dir = Vector3.FORWARD
 			elif s == "V":
 				dir = Vector3.BACK
-			var kinds: Array = cannon_over.get(c, def.get("cannon_kinds", ["bind"]))
+			# 細い橋の大砲 (cannon_over) は弾く泡が仕掛けそのものなので、出現率の設定を受けない
+			var kinds: Array = cannon_over[c] if cannon_over.has(c) else _bubble_kinds("cannon", def.get("cannon_kinds", ["bind"]))
 			var props := {"dir": dir, "kinds": kinds, "offset": rng.randf() * 2.0,
 				"pattern": _pick(def.get("cannon_patterns", []), "single"),
 				"interval": float(def.get("cannon_interval", 2.3)), "gated": def.get("cannons_wait_boss", false)}
@@ -889,7 +948,7 @@ func _spawn(s: String, c: Vector2i) -> void:
 				props["size_mult"] = 0.85
 			_track(">", _add(CannonScript, pos + dir * (CELL * 0.5) + Vector3(0, 0.85, 0), props))
 		"s":
-			_track("s", _add(SlimeScript, pos, {"kind": _pick(def.get("slime_kinds", []), "bind")}))
+			_track("s", _add(SlimeScript, pos, {"kind": _pick(_bubble_kinds("slime", def.get("slime_kinds", [])), "bind")}))
 		"m":
 			_track("m", _add(MageScript, pos))
 		"K":
@@ -901,6 +960,12 @@ func _spawn(s: String, c: Vector2i) -> void:
 		"B":
 			boss = _add(BossScript, pos)
 			_track("B", boss)
+		",":
+			# 通路が東西に続いていれば東西向きのくぼみ
+			var hn := _add(HollowScript, center(c), {"cell": c,
+				"along_x": _raw_kind(c + Vector2i(1, 0)) != 0 and _raw_kind(c + Vector2i(-1, 0)) != 0})
+			hollows[c] = hn
+			_track(",", hn)
 
 
 func _spawn_set_piece(sp: Dictionary) -> void:
@@ -918,6 +983,10 @@ func _spawn_set_piece(sp: Dictionary) -> void:
 			_track("H", n)
 		"flood":
 			_track("L", _add(FloodScript, Vector3.ZERO, {"room_org": sp["org"], "room_size": sp.get("size", Vector2i(7, 7))}))
+		"loop":
+			var lorg: Vector2i = sp["org"]
+			var ln := _add(LoopScript, center(lorg + Vector2i(3, 3)), {"room_org": lorg, "turn": 1.0 if rng.randf() < 0.5 else -1.0})
+			_track("lp", ln)
 		"trail":
 			_track("I", _add(TrailScript, Vector3.ZERO, {"room_org": sp["org"], "open_cells": sp["open"], "repeatable": def.get("gallery", false)}))
 		"fork":
@@ -990,6 +1059,9 @@ func _make_sign(pos: Vector3, text: String, size: float = 1.0) -> Label3D:
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.no_depth_test = false
 	l.position = pos
+	l.add_to_group("sign3d")
+	if game != null and game.photo != null and game.photo.ui_level > 0:
+		l.visible = false
 	add_child(l)
 	return l
 
@@ -1075,7 +1147,7 @@ func spawn_bat(pos: Vector3) -> Node3D:
 func spawn_enemy(code: String, pos: Vector3) -> Node3D:
 	match code:
 		"s":
-			return _add(SlimeScript, pos, {"kind": _pick(def.get("slime_kinds", []), "bind")})
+			return _add(SlimeScript, pos, {"kind": _pick(_bubble_kinds("slime", def.get("slime_kinds", [])), "bind")})
 		"m":
 			return _add(MageScript, pos)
 		"K":
@@ -1161,6 +1233,9 @@ func reset_tiles() -> void:
 	for c in tiles:
 		if is_instance_valid(tiles[c]):
 			tiles[c].restore()
+	for c in hollows:
+		if is_instance_valid(hollows[c]):
+			hollows[c].restore()
 
 
 func _make_door(c: Vector2i) -> void:
@@ -1198,6 +1273,10 @@ func _process(delta: float) -> void:
 	if game == null or game.player == null:
 		return
 	door_hint_cd = maxf(0.0, door_hint_cd - delta)
+	if not bath_nodes.is_empty():
+		bath_t += delta
+		for i in bath_nodes.size():
+			(bath_nodes[i] as Node3D).position = Vector3(sin(bath_t * 0.7 + i) * 0.05, sin(bath_t * 1.3 + i * 2.1) * 0.05, cos(bath_t * 0.6 + i) * 0.05)
 	if doors.is_empty():
 		return
 	var pp: Vector3 = game.player.global_position

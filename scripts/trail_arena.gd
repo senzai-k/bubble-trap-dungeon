@@ -248,7 +248,7 @@ func _run(delta: float, p) -> void:
 	ghost_t -= delta
 	if ghost_t <= 0.0 and ball_on:
 		ghost_t = 2.2
-		var kinds: Array = game.level.def.get("debuffs", ["bind"])
+		var kinds: Array = game.bubble_kinds("trap", game.level.def.get("debuffs", ["bind"]))
 		var base := ball.global_position
 		for i in 3:
 			var a := randf() * TAU

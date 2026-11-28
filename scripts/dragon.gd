@@ -158,7 +158,7 @@ func _set_target(on: bool) -> void:
 
 
 func _kinds() -> Array:
-	return game.level.def.get("dragon_kinds", game.level.def.get("debuffs", ["bind"]))
+	return game.bubble_kinds("boss", game.level.def.get("dragon_kinds", game.level.def.get("debuffs", ["bind"])))
 
 
 func _process(delta: float) -> void:

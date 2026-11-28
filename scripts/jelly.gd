@@ -20,7 +20,7 @@ var kind := "bind"
 func _ready() -> void:
 	add_to_group("target")
 	add_to_group("enemy")
-	var kinds: Array = game.level.def.get("jelly_kinds", ["bind", "float", "heavy"])
+	var kinds: Array = game.bubble_kinds("jelly", game.level.def.get("jelly_kinds", ["bind", "float", "heavy"]))
 	kind = kinds[randi() % kinds.size()]
 	var col := FX.kind_color(kind).lerp(Color(1.0, 0.7, 0.95), 0.45)
 	bell = Node3D.new()

@@ -2,6 +2,8 @@ extends Node3D
 # 中ボス: 巨大泡スライム
 #  近づきすぎると体の中に取り込まれる。少しのあいだ中にいたあと、シャボン玉に包まれて、
 #  ランダムな状態異常をつけられて吐き出される (中にいる間も気力は減る)。
+#  オプションの「スライムの自動解放」がオフだと、もがいて抜け出すまで出られない (抜けてもシャボン玉の中)。
+#  取り込んでいる間は、ごきげんで沼の広間をうろうろする (オン・オフどちらでも)。
 #  攻撃: 泡の山なり投げ / 泡スライムを分裂させて呼ぶ / 跳び上がって上から降ってくる (下にいると取り込まれる)。
 #  泡沼もばらまく (foam_patch.gd。しばらくのあいだ床に残る)。通ったあとと着地点には、粘着泡の跡が残る。
 #  戦いの場には「天井の大泡」(big_bubble.gd) があり、真下にいるときに割られると、下じきになって潰れる。
@@ -48,6 +50,8 @@ var flash := 0.0
 var swallow_cd := 0.0
 var ball_hinted := false       # 天井の大泡の使い方を、この戦いでもう知らせたか
 var trail_t := 2.0
+var stroll_to := Vector3.ZERO   # 取り込んでいる間の、散歩の行き先
+var stroll_t := 0.0
 var air := 0.0                 # 跳んでいる時間
 var hop := 0.0                 # いまの体の高さ
 var jump_from := Vector3.ZERO
@@ -219,7 +223,7 @@ func _process(delta: float) -> void:
 					swallow_cd = maxf(swallow_cd, 0.8)   # 起き上がるまでの、ひと呼吸
 					phase_t = 1.6 if enraged() else 2.2
 		"hold":
-			squash = squash.lerp(Vector2(1.0 + sin(t * 5.0) * 0.05, 1.0 - sin(t * 5.0) * 0.05), minf(1.0, delta * 6.0))
+			_stroll(delta)
 
 
 # 近づきすぎていたら取り込む (取り込めたら true)
@@ -241,6 +245,7 @@ func try_swallow() -> bool:
 		swallow_cd = 2.0
 		return false
 	mode = "hold"
+	stroll_t = 0.0
 	queue.clear()
 	jumps_left = 0
 	hop = 0.0
@@ -251,8 +256,59 @@ func try_swallow() -> bool:
 	return true
 
 
-# シャボン玉に包んで、状態異常をひとつつけて吐き出す
-func spit() -> void:
+# 取り込んでいる間: 沼の広間を、ぷよんぷよんとあてもなく歩き回る
+func _stroll(delta: float) -> void:
+	stroll_t -= delta
+	var to := stroll_to - position
+	to.y = 0.0
+	if stroll_t <= 0.0 or to.length() < 0.6:
+		_pick_stroll()
+		to = stroll_to - position
+		to.y = 0.0
+	var moved := false
+	if to.length() > 0.3:
+		var n := to.normalized()
+		_face_to(n, delta * 2.5)
+		var spd := 2.1 if enraged() else 1.7
+		var before := position
+		position = game.level.slide(position, n * spd * delta, MOVE_R)
+		moved = position.distance_to(before) > spd * delta * 0.3
+		if not moved:
+			stroll_t = minf(stroll_t, 0.2)   # 壁や柱に当たったら、行き先を決め直す
+	var w := sin(t * 5.0) * (0.08 if moved else 0.04)
+	squash = squash.lerp(Vector2(1.0 + w, 1.0 - w), minf(1.0, delta * 8.0))
+	if moved:
+		trail_t -= delta
+		if trail_t <= 0.0:
+			trail_t = 2.4
+			game.level.spawn_lingering("sticky", global_position - to.normalized() * body_r() * 1.15)
+
+
+# まっすぐ歩いて行ける、少し離れた所を選ぶ (出入口の通路には入らない)
+func _pick_stroll() -> void:
+	var lv = game.level
+	stroll_t = randf_range(3.5, 6.0)
+	stroll_to = home
+	for tries in 24:
+		var c := Vector2i(randi_range(1, lv.w - 2), randi_range(1, 10))
+		if lv.ch(c) != "." and lv.ch(c) != "~":
+			continue
+		var q: Vector3 = lv.center(c, position.y)
+		var d := Vector2(q.x - position.x, q.z - position.z).length()
+		if d < 6.0 or lv.blocked_at(q, MOVE_R):
+			continue
+		var clear := true
+		for i in range(1, int(d / 1.5) + 1):
+			if lv.blocked_at(position.lerp(q, i * 1.5 / d), MOVE_R):
+				clear = false
+				break
+		if clear:
+			stroll_to = q
+			return
+
+
+# シャボン玉に包んで、状態異常をひとつつけて吐き出す (broke = もがいて抜け出された)
+func spit(broke: bool = false) -> void:
 	var p = game.player
 	if not p.swallowed or p.swallower != self:
 		return
@@ -260,7 +316,7 @@ func spit() -> void:
 	var pool: Array = SPIT_DEBUFFS.duplicate()
 	pool.erase(String(game.gimmick))
 	var k: String = pool[randi() % pool.size()]
-	p.spit_out(dir * SPIT_SPEED, k, SPIT_POWER)
+	p.spit_out(dir * SPIT_SPEED, k, SPIT_POWER, broke)
 	FX.pop(game.level, global_position + Vector3(0, 1.4, 0) + dir * body_r(), Color(0.85, 1.0, 0.95), 1.2)
 	game.sfx.play_at("bigpop", global_position, -2.0)
 	rotation.y = atan2(-dir.x, -dir.z)
@@ -350,7 +406,7 @@ func _animate_body(delta: float) -> void:
 		n.scale = (b["base"] as Vector3) * (1.0 - 0.45 * spread)
 	spread = move_toward(spread, 1.0 if mode == "hold" else 0.0, delta * 2.5)
 	# 一人称で中にいるときは、内側からも膜が見えるように
-	var inside_view: bool = mode == "hold" and game.player.first_person
+	var inside_view: bool = mode == "hold" and game.player.view_fp()
 	body_mat.cull_mode = BaseMaterial3D.CULL_DISABLED if inside_view else BaseMaterial3D.CULL_BACK
 	# おなかに取り込んでいる間は、目を細めてごきげん
 	var want_eye := Vector3.ONE
@@ -426,7 +482,8 @@ func _throw_one(i: int) -> void:
 	var time := randf_range(1.45, 1.75)
 	var diff := Vector3(tgt.x, fy + 0.5, tgt.z) - from
 	var vel := Vector3(diff.x / time, (diff.y + 0.5 * LOB_G * time * time) / time, diff.z / time)
-	var kind: String = LOB_KINDS[randi() % LOB_KINDS.size()]
+	var lobs: Array = game.bubble_kinds("boss", LOB_KINDS)
+	var kind: String = lobs[randi() % lobs.size()]
 	lv.shoot(kind, from, vel, 0.55, time + 0.8, 0.0, 14.0, {"gravity": LOB_G})
 	_lob_mark(Vector3(tgt.x, fy + 0.05, tgt.z), kind, time)
 	squash = Vector2(1.08, 0.9)

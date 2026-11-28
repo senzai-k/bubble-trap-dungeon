@@ -11,6 +11,8 @@ const GenScript = preload("res://scripts/dungeon_gen.gd")
 const FX = preload("res://scripts/fx.gd")
 const SkinLoader = preload("res://scripts/skin_loader.gd")
 const Lang = preload("res://scripts/lang.gd")
+const Rates = preload("res://scripts/rates.gd")
+const PhotoScript = preload("res://scripts/photo.gd")
 const SETTINGS_PATH := "user://settings.cfg"
 
 enum { TITLE, PLAY, PAUSE, GAMEOVER, CLEAR, TRANSITION }
@@ -19,6 +21,7 @@ var state := TITLE
 var level = null
 var player = null
 var hud = null
+var photo = null              # 撮影モード (photo.gd)
 var sfx = null
 var boss = null
 var env: Environment
@@ -62,9 +65,17 @@ var gallery_back := Vector3.ZERO
 #   traps      : 罠の数 0 少ない / 1 ふつう / 2 多い (次に作る層から)
 #   film       : シャボン玉の膜のかたさ 0 やわらかい / 1 ふつう / 2 かたい / 3 とてもかたい
 #   drain_pct  : 閉じ込め中の気力の減り (%)。100 = ふつう、0 = 減らない、大きいほど速い (上限は player.DRAIN_PCT_MAX)
-const OPT_DEFAULTS := {"stick_time": 0, "boss": 1, "enemies": 1, "traps": 1, "film": 1, "drain_pct": 100}
+#   stack      : 泡効果の累積 0 オフ / 1 オン (同じ泡をもう一度受けると、残り時間が足される)
+#   slime_hold : スライムの自動解放 0 オン (少したつと吐き出される) / 1 オフ (もがいて抜け出すまで中のまま)
+#   fav_enemy  : よく出る敵 0 標準 / 1〜 rates.gd の ENEMIES の順。fav_enemy_rate : 0 少し多め / 1 多め / 2 そればかり
+#   fav_kind   : よく出る泡 0 標準 / 1〜 rates.gd の KINDS の順。  fav_kind_rate  : 同上
+const OPT_DEFAULTS := {"stick_time": 0, "boss": 1, "enemies": 1, "traps": 1, "film": 1, "drain_pct": 100,
+	"stack": 0, "slime_hold": 0, "fav_enemy": 0, "fav_enemy_rate": 1, "fav_kind": 0, "fav_kind_rate": 1}
 var opts: Dictionary = OPT_DEFAULTS.duplicate()
+var rates: Dictionary = {}    # 出現率の高度な設定 (rates.gd。settings.cfg の [rates])
+var rates_rev := 0            # 出現率を変えた回数 (覚えている一覧を作り直す合図)
 var options_open := false
+var rates_open := false       # オプションの中の「出現率の高度な設定」の画面
 
 var stat_time := 0.0
 var stat_captures := 0
@@ -115,6 +126,10 @@ func _ready() -> void:
 	hud.game = self
 	add_child(hud)
 
+	photo = PhotoScript.new()
+	photo.game = self
+	add_child(photo)
+
 	_setup_ambient()
 	if OS.has_feature("web"):
 		get_window().files_dropped.connect(_on_files_dropped)
@@ -134,22 +149,24 @@ func _ready() -> void:
 		if mode_arg == "quick":
 			_playtest_quick()
 		elif mode_arg == "new":
-			_playtest_batch9()
+			_playtest_batch10()
 		elif mode_arg == "lang":
 			_playtest_lang()
 		elif mode_arg == "prev":
-			_playtest_batch8()
+			_playtest_batch9()
 		elif mode_arg == "prev2":
-			_playtest_batch7()
+			_playtest_batch8()
 		elif mode_arg == "prev3":
-			_playtest_batch6()
+			_playtest_batch7()
 		elif mode_arg == "prev4":
-			_playtest_batch5()
+			_playtest_batch6()
 		elif mode_arg == "prev5":
-			_playtest_batch4()
+			_playtest_batch5()
 		elif mode_arg == "prev6":
-			_playtest_batch3()
+			_playtest_batch4()
 		elif mode_arg == "prev7":
+			_playtest_batch3()
+		elif mode_arg == "prev8":
 			_playtest_new()
 		else:
 			_playtest()
@@ -294,6 +311,7 @@ func gallery_travel(a: String, back: Vector3 = Vector3.INF) -> void:
 func gallery_jump(pos: Vector3, yaw: float) -> void:
 	if state != PLAY:
 		return
+	photo.reset_camera()
 	state = TRANSITION
 	player.frozen = true
 	sfx.play("warp")
@@ -390,6 +408,8 @@ func _setup_ambient() -> void:
 # ---- 層の読み込みと進行 ----
 
 func load_floor(i: int) -> void:
+	if photo != null:
+		photo.reset_camera()
 	floor_index = i
 	if level != null:
 		var old: Node = level
@@ -438,13 +458,79 @@ func set_opt(k: String, v: int) -> void:
 	if opt(k) == v:
 		return
 	opts[k] = v
+	rates_rev += 1
 	if OS.get_cmdline_user_args().is_empty():
 		_save_settings()
 
 
-# ランダム生成の設定に、オプションの敵の数・罠の数を反映する
+# ランダム生成の設定に、オプションの敵の出現率・敵の数・罠の数を反映する
 func gen_cfg(cfg: Dictionary) -> Dictionary:
-	return GenScript.apply_options(cfg, opt("enemies"), opt("traps"))
+	var c := cfg
+	var base: Dictionary = cfg.get("enemies", {})
+	var table: Dictionary = Rates.enemy_table(base, rates.get("enemy", {}), _fav("fav_enemy", Rates.ENEMIES), _fav_share("fav_enemy_rate"))
+	if table != base:
+		c = cfg.duplicate(true)
+		c["enemies"] = table
+	return GenScript.apply_options(c, opt("enemies"), opt("traps"))
+
+
+# ---- 出現率 ----
+
+func _fav(k: String, list: Array) -> String:
+	var i := opt(k)
+	return String(list[i - 1]) if i >= 1 and i <= list.size() else ""
+
+
+func _fav_share(k: String) -> float:
+	return Rates.SHARES[clampi(opt(k), 0, Rates.SHARES.size() - 1)]
+
+
+# target (rates.gd の TARGETS) が使う泡の一覧。base は層ごとの標準の一覧
+func bubble_kinds(target: String, base: Array) -> Array:
+	return Rates.kinds(base, rates.get(target, {}), _fav("fav_kind", Rates.KINDS), _fav_share("fav_kind_rate"))
+
+
+# 泡の種類を指定しているか (決まった泡を使う撃ち方も、指定に合わせる)
+func custom_kinds(target: String) -> bool:
+	return Rates.total(rates.get(target, {})) > 0.0 or _fav("fav_kind", Rates.KINDS) != ""
+
+
+func set_rate(group: String, key: String, v: int) -> void:
+	var d: Dictionary = rates.get(group, {}).duplicate()
+	if v <= 0:
+		d.erase(key)
+	else:
+		d[key] = mini(v, Rates.MAX_WEIGHT)
+	if d.is_empty():
+		rates.erase(group)
+	else:
+		rates[group] = d
+	rates_rev += 1
+	if OS.get_cmdline_user_args().is_empty():
+		_save_settings()
+
+
+# group = "" ならぜんぶ標準に戻す
+func clear_rates(group: String = "") -> void:
+	if group == "":
+		rates.clear()
+	else:
+		rates.erase(group)
+	rates_rev += 1
+	if OS.get_cmdline_user_args().is_empty():
+		_save_settings()
+
+
+func open_rates(on: bool) -> void:
+	if on == rates_open or not options_open:
+		return
+	rates_open = on
+	sfx.play("click")
+	hud.show_screen("rates" if on else "options")
+
+
+func photo_blocks_needle() -> bool:
+	return photo != null and photo.blocks_needle()
 
 
 func open_options(on: bool) -> void:
@@ -483,6 +569,12 @@ func read_options(cf: ConfigFile) -> void:
 	# v1.2 までの設定: drain = 0 ふつう / 1 ゆっくり / 2 減らない → drain_pct に読みかえる
 	if not cf.has_section_key("options", "drain_pct") and cf.has_section_key("options", "drain"):
 		opts["drain_pct"] = [100, 40, 0][clampi(int(cf.get_value("options", "drain")), 0, 2)]
+	var saved := {}
+	if cf.has_section("rates"):
+		for k in cf.get_section_keys("rates"):
+			saved[k] = cf.get_value("rates", k)
+	rates = Rates.sanitize(saved)
+	rates_rev += 1
 
 
 func _save_settings() -> void:
@@ -490,6 +582,10 @@ func _save_settings() -> void:
 	cf.load(SETTINGS_PATH)
 	for k in opts:
 		cf.set_value("options", k, opts[k])
+	if cf.has_section("rates"):
+		cf.erase_section("rates")
+	for k in rates:
+		cf.set_value("rates", k, rates[k])
 	cf.set_value("player", "skin", String(skins[skin_index]).get_file() if skin_index >= 0 else "")
 	cf.set_value("player", "first_person", player.first_person)
 	cf.set_value("player", "cam_dist", player.cam_dist)
@@ -691,6 +787,7 @@ func next_floor() -> void:
 		show_clear()
 		return
 	state = TRANSITION
+	photo.reset_camera()
 	player.frozen = true
 	sfx.play("clear", -4.0)
 	await hud.fade_to(1.0, 0.5)
@@ -721,6 +818,7 @@ func return_to_checkpoint() -> void:
 		boss.absorb_player()
 		return
 	state = TRANSITION
+	photo.reset_camera()
 	player.frozen = true
 	sfx.play("warp")
 	message("帰還の泡はふわふわと漂い… 灯火のところまで運び戻されてしまった!", 4.0)
@@ -742,6 +840,7 @@ func on_player_defeated() -> void:
 			player.escape()
 		message("ギャラリーでは力尽きない… 気力が満タンに戻った。", 3.0)
 		return
+	photo.reset_camera()
 	state = GAMEOVER
 	stat_defeats += 1
 	lives -= 1
@@ -871,6 +970,7 @@ func show_clear() -> void:
 	if gallery_mode:
 		gallery_travel("")
 		return
+	photo.reset_camera()
 	state = CLEAR
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -892,13 +992,16 @@ func set_pause(on: bool) -> void:
 		if OS.get_cmdline_user_args().is_empty():
 			_save_settings()
 		state = PAUSE
+		photo.step_left = 0
 		get_tree().paused = true
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		hud.show_screen("pause")
 	elif not on and state == PAUSE:
 		options_open = false
+		rates_open = false
 		state = PLAY
-		get_tree().paused = false
+		# 撮影で時間を止めていたら、止めたまま戻る
+		get_tree().paused = photo.frozen
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		hud.show_screen("")
 
@@ -916,6 +1019,7 @@ func restart_floor() -> void:
 
 
 func to_title() -> void:
+	photo.reset_all()
 	get_tree().paused = false
 	get_tree().reload_current_scene()
 
@@ -950,7 +1054,10 @@ func _input(event: InputEvent) -> void:
 	if options_open:
 		# オプション画面: ESC でもどる (数の入力中の文字キーは入力欄へ)
 		if event.is_action_pressed("pause"):
-			open_options(false)
+			if rates_open:
+				open_rates(false)
+			else:
+				open_options(false)
 			get_viewport().set_input_as_handled()
 		return
 	match state:
@@ -965,6 +1072,8 @@ func _input(event: InputEvent) -> void:
 		PLAY:
 			if event.is_action_pressed("pause"):
 				set_pause(true)
+			elif key and photo.handle_key(event.physical_keycode):
+				get_viewport().set_input_as_handled()
 			elif event.is_action_pressed("view"):
 				player.toggle_view()
 				_save_settings()
@@ -999,6 +1108,8 @@ func _gallery_clear() -> void:
 	if player.frozen:
 		return
 	if player.clear_bubbles():
+		if photo.frozen:
+			player.refresh_pose(0.4)   # 時間を止めていても、すぐ見た目に反映する
 		message("体についた泡をぜんぶはじいた! (C : 泡を全解除)", 2.5)
 	else:
 		message("体に泡はついていない。(C : 泡を全解除)", 1.8)
@@ -1008,7 +1119,7 @@ func _process(delta: float) -> void:
 	if player == null:
 		return
 	_web_pointer_check()
-	if state == PLAY:
+	if state == PLAY and not photo.frozen:
 		stat_time += delta
 		_tick_gimmick(delta)
 		prompt_t -= delta
@@ -1090,6 +1201,33 @@ func _gentest(n: int) -> void:
 					if r2.is_empty():
 						fails += 1
 						print("[gentest] FAIL floor %d options e%d t%d seed %d" % [fi, eo, to, sd])
+	# 出現率で敵を1種類だけにしても作れるか。灯火の部屋の数も数える (仕掛け部屋が増えて置き場がなくならないように)
+	var cp_min := {}
+	for fi in Levels.FLOORS.size():
+		var def: Dictionary = Levels.FLOORS[fi]
+		if not def.has("gen"):
+			continue
+		for code in GenScript.Rates.ENEMIES:
+			var cfg3: Dictionary = def["gen"].duplicate(true)
+			cfg3["enemies"] = GenScript.Rates.enemy_table(cfg3["enemies"], {code: 100}, "", 0.0)
+			for sd in range(1, 6):
+				var r3: Dictionary = GenScript.generate(cfg3, sd * 31337 + fi)
+				var other := false
+				if not r3.is_empty():
+					for line in r3["map"]:
+						for ch in String(line):
+							if GenScript.Rates.ENEMIES.has(ch) and ch != code:
+								other = true
+				if r3.is_empty() or other:
+					fails += 1
+					print("[gentest] FAIL floor %d enemy mix %s seed %d" % [fi, code, sd])
+		for sd in range(1, n + 1):
+			var r4: Dictionary = GenScript.generate(def["gen"], sd * 7919 + fi)
+			var cps := 0
+			for line in r4["map"]:
+				cps += String(line).count("c")
+			cp_min[fi] = mini(int(cp_min.get(fi, 99)), cps)
+	print("[gentest] fewest checkpoints per floor: ", cp_min)
 	print("[gentest] template usage: ", counts)
 	print("[gentest] %s  fails=%d  max_attempts=%d" % ["PASS" if fails == 0 else "FAIL", fails, max_att])
 	get_tree().quit()
@@ -1632,6 +1770,8 @@ func _playtest_lang() -> void:
 func _pt_shot(sname: String) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shotdir="):
+			if sname.begins_with("b10_") and player != null:
+				player.invuln = 0.0
 			await _wait(0.15)
 			await _shot(a.split("=", true, 1)[1], sname)
 
@@ -1650,7 +1790,623 @@ func _tap_key(code: Key) -> void:
 	await get_tree().process_frame
 
 
-# 第9弾の確認 (--playtest=new): 巨大泡スライムの口の削除 / 天井の大泡 / 泡沼ばらまき
+# 第10弾の確認 (--playtest=new): 撮影モード / 出現率 / 泡効果の累積 / 鈍足と浮遊の見た目 / スライムの自動解放 /
+#  巡回の回廊 / 泡風呂 / 段差の壁の当たり判定
+func _playtest_batch10() -> void:
+	print("[playtest] batch10 start  seed=%d" % run_seed)
+	await _wait(0.8)
+
+	# ---- オプション画面と出現率の画面 ----
+	(hud.menu_buttons[2] as Button).pressed.emit()
+	await _wait(0.3)
+	_report("options: two pages, new rows exist", (hud.opt_pages[0] as Control).visible and not (hud.opt_pages[1] as Control).visible
+		and hud.opt_controls.has("stack") and hud.opt_controls.has("slime_hold") and hud.opt_controls.has("fav_kind"))
+	_report("defaults: stacking off, slime lets go, standard rates", opt("stack") == 0 and opt("slime_hold") == 0 and opt("fav_enemy") == 0 and opt("fav_kind") == 0 and rates.is_empty())
+	await _pt_shot("b10_00_options")
+	(hud.opt_tabs[1] as Button).pressed.emit()
+	await _wait(0.3)
+	await _pt_shot("b10_01_options_rates")
+	open_rates(true)
+	await _wait(0.3)
+	_report("advanced rates screen opens", rates_open and (hud.screens["rates"] as Control).visible and not (hud.screens["options"] as Control).visible)
+	(hud.rate_tabs["slime"] as Button).pressed.emit()
+	await _wait(0.2)
+	_rate_spin("heavy").value = 100
+	(hud.rate_tabs["fairy"] as Button).pressed.emit()
+	await _wait(0.2)
+	_rate_spin("capture").value = 60
+	_rate_spin("hiccup").value = 40
+	await _wait(0.2)
+	_report("spin boxes set the rates", rates.get("slime", {}) == {"heavy": 100} and rates.get("fairy", {}) == {"capture": 60, "hiccup": 40}, str(rates))
+	await _pt_shot("b10_02_rates_fairy")
+	(hud.rate_tabs["enemy"] as Button).pressed.emit()
+	await _wait(0.2)
+	await _pt_shot("b10_03_rates_enemy")
+	await _tap_key(KEY_ESCAPE)
+	await _wait(0.2)
+	_report("ESC: rates -> options", not rates_open and options_open and (hud.screens["options"] as Control).visible)
+	await _tap_key(KEY_ESCAPE)
+	await _wait(0.2)
+	_report("ESC: options -> home", not options_open and (hud.screens["title"] as Control).visible)
+
+	# ---- 出現率の計算 ----
+	var count := func(list: Array, k: String) -> float: return list.count(k) / float(maxi(list.size(), 1))
+	var sk: Array = bubble_kinds("slime", ["bind", "sticky"])
+	_report("slime 100% slow", count.call(sk, "heavy") == 1.0, str(sk.size()))
+	var fk: Array = bubble_kinds("fairy", ["bind"])
+	_report("fairy 60/40", absf(count.call(fk, "capture") - 0.6) < 0.02 and absf(count.call(fk, "hiccup") - 0.4) < 0.02, "n=%d" % fk.size())
+	_report("untouched target keeps the floor list", bubble_kinds("crab", ["bind", "heavy"]) == ["bind", "heavy"] and not custom_kinds("crab"))
+	opts["fav_kind"] = 6   # 泡視界
+	opts["fav_kind_rate"] = 1
+	var ck: Array = bubble_kinds("crab", ["bind", "heavy"])
+	_report("simple setting: favored bubble 70%", absf(count.call(ck, "blind") - 0.7) < 0.03 and absf(count.call(ck, "bind") - 0.15) < 0.03, "blind=%.2f" % count.call(ck, "blind"))
+	_report("advanced setting wins over the simple one", count.call(bubble_kinds("slime", ["bind"]), "heavy") == 1.0)
+	opts["fav_kind"] = 0
+	var base: Dictionary = Levels.FLOORS[0]["gen"]
+	set_rate("enemy", "J", 100)
+	var tb: Dictionary = gen_cfg(base)["enemies"]
+	_report("enemy mix replaces the floor's enemies (empty slots kept)", tb.keys().filter(func(k: String) -> bool: return k != ".") == ["J"] and tb.has("."), str(tb))
+	clear_rates("enemy")
+	opts["fav_enemy"] = 7   # 妖精
+	opts["fav_enemy_rate"] = 0
+	tb = gen_cfg(base)["enemies"]
+	_report("favored enemy is added to the floor", float(tb.get("L", 0.0)) > 0.0 and float(tb.get("s", 0.0)) > 0.0, str(tb))
+	opts["fav_enemy"] = 0
+	_report("standard again", gen_cfg(base) == base)
+	var cf := ConfigFile.new()
+	cf.set_value("rates", "slime", {"heavy": 500, "nope": 3, "bind": -2})
+	cf.set_value("rates", "junk", {"heavy": 1})
+	var keep: Dictionary = rates.duplicate(true)
+	read_options(cf)
+	_report("saved rates are cleaned up when loaded", rates == {"slime": {"heavy": 100}}, str(rates))
+	opts = OPT_DEFAULTS.duplicate()
+	rates = keep
+
+	# ---- ギャラリー ----
+	(hud.menu_buttons[1] as Button).pressed.emit()
+	await _wait(1.2)
+	var sl: Node3D = level.spawn_enemy("s", player.global_position + Vector3(6, 0, 0))
+	sl.set_process(false)
+	_report("a spawned slime follows the rate setting", sl.kind == "heavy", sl.kind)
+	sl.queue_free()
+	clear_rates()
+
+	# ---- 泡効果の累積 ----
+	player.clear_effects()
+	player.invuln = 0.0
+	player.apply_status("heavy")
+	player.apply_status("heavy")
+	_report("stacking off: the same bubble does not add time", float(player.status["heavy"]) <= 6.01)
+	player.clear_effects()
+	opts["stack"] = 1
+	player.invuln = 0.0
+	player.apply_status("heavy")
+	player.apply_status("heavy")
+	player.apply_status("heavy")
+	_report("stacking on: time adds up", absf(float(player.status["heavy"]) - 18.0) < 0.1, "%.1f" % float(player.status["heavy"]))
+	player.invuln = 0.0
+	player.add_bind(1)
+	var t0: float = player.limb_t.max()
+	player.add_bind(1)
+	_report("stacking on: earlier limb bubbles last longer too", player.limb_t.max() > t0 + 8.0 and player.bind_count() == 2, str(player.limb_t))
+	player.clear_effects()
+	player.status["sticky"] = 8.0
+	player.sticky_cd = 0.0
+	player.invuln = 0.0
+	player.touch_sticky_residue()
+	_report("sticky floor residue does not stack", float(player.status["sticky"]) <= 8.01)
+	opts["stack"] = 0
+	player.clear_effects()
+
+	# ---- 鈍足の足もとの泡 / 浮遊の浮き輪 ----
+	player.place(level.start_pos + Vector3(0, 0, 1.0), 0.0)
+	player.cam_dist = 3.2
+	player.pitch = -0.32
+	await _wait(0.5)
+	_report("no bubbles on the feet or waist normally", not (player.heavy_bits[0] as Node3D).visible and not player.float_ring.visible)
+	player.invuln = 0.0
+	player.apply_status("heavy", 60.0)
+	player.face_yaw = PI * 0.75
+	await _wait(0.6)
+	_report("slow: fine bubbles on the feet", (player.heavy_bits[0] as Node3D).visible and (player.heavy_floor[0] as Node3D).visible)
+	player.invuln = 0.0
+	await _pt_shot("b10_04_slow_feet")
+	Input.action_press("move_f")
+	await _wait(0.7)
+	await _pt_shot("b10_05_slow_walking")
+	Input.action_release("move_f")
+	player.clear_effects()
+	player.place(level.start_pos + Vector3(0, 0, 1.0), 0.0)
+	player.pitch = -0.32
+	await _wait(0.3)
+	player.invuln = 0.0
+	player.apply_status("float", 60.0)
+	player.face_yaw = PI * 0.8
+	await _wait(1.4)
+	_report("float: a swim ring around the body", player.float_ring.visible and player.float_ring.scale.x > 0.9)
+	player.invuln = 0.0
+	await _pt_shot("b10_06_float_ring")
+	player.status.erase("float")
+	await _wait(0.8)
+	_report("the ring goes away when float ends", not player.float_ring.visible)
+	player.cam_dist = 5.0
+
+	# ---- 段差の壁 (坂の部屋から浮遊で跳んでも、天井の上に出ない) ----
+	player.clear_effects()
+	var wall_z := 9.0 * 4.0        # 坂の部屋の北の端
+	var max_y := -99.0
+	var crossed := false
+	for x_off in [0.0, -1.2, 1.2]:
+		player.place(Vector3(4.5 * 4.0 + x_off, 5.55, 11.5 * 4.0), 0.0)
+		await _wait(0.4)
+		player.invuln = 99.0
+		player.status["float"] = 60.0
+		Input.action_press("move_f")
+		await _tap_action("jump")
+		for i in 90:
+			await get_tree().physics_frame
+			var gp: Vector3 = player.global_position
+			if gp.z < wall_z - 0.5:
+				max_y = maxf(max_y, gp.y)
+				if gp.y > 4.9:
+					crossed = true
+		await _wait(0.6)
+		Input.action_release("move_f")
+	_report("floating jump cannot go through the wall above the doorway", not crossed, "max_y beyond the wall=%.2f" % max_y)
+	player.clear_effects()
+
+	# ---- 巡回の回廊 ----
+	var loops: Array = get_tree().get_nodes_in_group("bubble_loop")
+	_report("gallery has the patrol cloister", loops.size() == 1 and level.hollows.size() == 4, "loops=%d hollows=%d" % [loops.size(), level.hollows.size()])
+	if loops.size() == 1:
+		await _test_loop(loops[0])
+
+	# ---- 泡風呂 ----
+	var bath := Vector2i(-1, -1)
+	for z in level.h:
+		for x in level.w:
+			if level.rows[z][x] == ":" and level.rows[z][x - 1] == ":" and level.rows[z][x + 1] == ":" and level.rows[z - 1][x] == ":" and level.rows[z + 1][x] == ":":
+				bath = Vector2i(x, z)
+	_report("gallery has the foam bath", bath.x >= 0 and not level.bath_nodes.is_empty())
+	if bath.x >= 0:
+		var bp: Vector3 = level.center(bath)
+		player.place(bp + Vector3(0, 0, 3.0), 0.0)
+		await _wait(0.4)
+		player.invuln = 99.0
+		Input.action_press("move_f")
+		await _wait(0.5)
+		var v := Vector2(player.velocity.x, player.velocity.z).length()
+		Input.action_release("move_f")
+		_report("wading in the bath is slower", v > 3.5 and v < 5.2, "v=%.2f" % v)
+		player.place(bp, 0.0)
+		player.pitch = -0.35
+		await _wait(0.6)
+		await _pt_shot("b10_12_bath")
+		player.invuln = 0.0
+		var got: bool = await _wait_until(func() -> bool: return player.bind_count() > 0 or not player.status.is_empty(), 9.0)
+		_report("bubbles cling to you in the bath", got, "binds=%d status=%s" % [player.bind_count(), str(player.status.keys())])
+		await _wait(0.4)
+		await _pt_shot("b10_13_bath_cling")
+		player.clear_effects()
+		player.invuln = 0.0
+		player.capture(10.0, "", {"force": true})
+		await _wait(0.4)
+		player.escape()
+		await _wait(0.5)
+		_report("after escaping, small bubbles stay on the body for a while", player.cling.size() >= 8, "n=%d" % player.cling.size())
+		await _pt_shot("b10_14_cling")
+		await _wait(6.5)
+		_report("and they pop one by one", player.cling.is_empty())
+
+	await _test_photo()
+	await _test_slime_hold()
+
+	# ---- 本編のランダムの層にも出る ----
+	gallery_mode = false
+	gallery_arena = ""
+	await _goto_floor(1)
+	_report("floor 2 has the patrol cloister", level.spawned.has("lp") and level.hollows.size() == 4)
+	await _goto_floor(3)
+	_report("floor 3 has the patrol cloister", level.spawned.has("lp"))
+	print("[playtest] done")
+	get_tree().quit()
+
+
+func _rate_spin(key: String) -> SpinBox:
+	for row in hud.rate_rows:
+		if row["key"] == key:
+			return row["spin"]
+	return null
+
+
+func _test_loop(lp: Node3D) -> void:
+	var c: Vector3 = lp.global_position
+	# くぼみが勝手に抜けないようにしておく
+	lp.shake_t = 999.0
+	player.place(c + Vector3(0, 0, -16.0), PI)
+	await _wait(0.5)
+	# 上から見た様子
+	photo.set_cam_mode(photo.CAM_FIXED)
+	photo.cam.global_position = c + Vector3(-9.4, 4.5, -9.4)
+	photo.cam_pitch = -0.4
+	photo.cam_yaw = -PI * 0.75 + 0.42
+	photo.cam_fov = 95.0
+	photo.set_ui_level(1)
+	await _wait(0.8)
+	await _pt_shot("b10_07_loop_above")
+	photo.set_ui_level(0)
+	photo.reset_camera()
+	# 横のくぼみ / 内側のくぼみ / 床のくぼみ は安全
+	var safe_spots := {"doorway nook": Vector2i(0, -3), "inner nook": Vector2i(0, -1)}
+	for nm in safe_spots:
+		var off: Vector2i = safe_spots[nm]
+		var spot := c + Vector3(off.x * 4.0, 0, off.y * 4.0)
+		player.place(spot, 0.0)
+		await _wait(0.3)
+		player.invuln = 0.0
+		var caught := false
+		for i in 90:
+			await _wait(0.1)
+			if player.captured:
+				caught = true
+				break
+		_report("loop: safe in the %s" % nm, not caught and lp.rider == null)
+		player.clear_effects()
+	var hc: Vector2i = level.hollows.keys().filter(func(k: Vector2i) -> bool: return lp._in_room_cell(k))[0]
+	var hn: Node3D = level.hollows[hc]
+	var hpos: Vector3 = level.center(hc)
+	player.place(hpos + Vector3(0, -1.1, 0), 0.0)
+	await _wait(0.6)
+	player.invuln = 0.0
+	_report("loop: the floor dip is below the path", player.global_position.y < -1.0 and player.is_on_floor(), "y=%.2f" % player.global_position.y)
+	var passed := 0
+	var near := false
+	var caught2 := false
+	var shot_done := false
+	for i in 110:
+		await _wait(0.1)
+		var now_near := false
+		for b in lp.balls:
+			var bp: Vector3 = (b["node"] as Node3D).global_position
+			if Vector2(bp.x - hpos.x, bp.z - hpos.z).length() < 1.6:
+				now_near = true
+		if now_near and not near:
+			passed += 1
+		if now_near and not shot_done:
+			shot_done = true
+			player.cam_dist = 5.5
+			player.pitch = -0.6
+			await _pt_shot("b10_08_loop_dip")
+		near = now_near
+		if player.captured:
+			caught2 = true
+			break
+	player.cam_dist = 5.0
+	_report("loop: bubbles roll over you in the dip", passed >= 2 and not caught2, "passed=%d" % passed)
+	# 歩くだけで出られる (ジャンプできなくても)
+	player.place(hpos + Vector3(0, -1.1, 0), (PI * 0.5) if hn.along_x else 0.0)
+	lp.set_process(false)
+	await _wait(0.4)
+	player.invuln = 99.0
+	player.limb_t[2] = 60.0
+	player.limb_t[3] = 60.0
+	Input.action_press("move_f")
+	await _wait(1.6)
+	Input.action_release("move_f")
+	_report("loop: you can walk out of the dip even with both legs stuck", player.global_position.y > -0.2, "y=%.2f" % player.global_position.y)
+	player.clear_effects()
+	# 底が抜ける → 落ちて泡だまりから運び戻される
+	player.place(hpos + Vector3(0, -1.1, 0), 0.0)
+	await _wait(0.5)
+	player.invuln = 0.0
+	hn.warn(0.6)
+	await _wait(0.3)
+	await _pt_shot("b10_09_loop_dip_warn")
+	var fell: bool = await _wait_until(func() -> bool: return player.is_carried(), 3.0)
+	_report("loop: the dip can give way (fall into the foam)", fell and not level.is_ground_cell(hc))
+	await _wait_until(func() -> bool: return not player.is_carried(), 8.0)
+	player.clear_effects()
+	hn.restore()
+	# 横のくぼみの床が抜ける
+	var pit_cell := Vector2i(-1, -1)
+	for k in level.tiles:
+		if lp._in_room_cell(k):
+			pit_cell = k
+	player.place(level.center(pit_cell), 0.0)
+	await _wait(0.5)
+	player.invuln = 0.0
+	level.tiles[pit_cell].warn(0.6)
+	fell = await _wait_until(func() -> bool: return player.is_carried(), 3.0)
+	_report("loop: a side nook can give way too", fell)
+	await _wait_until(func() -> bool: return not player.is_carried(), 8.0)
+	player.clear_effects()
+	level.reset_tiles()
+	# 巻き込まれると転がされつづけ、転がりながらもがける
+	lp.set_process(true)
+	lp.shake_t = 999.0
+	for b in lp.balls:
+		b["grow"] = 0.0
+	player.place(c + Vector3(-4.0, 0, -8.0), 0.0)
+	player.invuln = 0.0
+	var ok: bool = await _wait_until(func() -> bool: return player.ride != null, 6.0)
+	_report("loop: a patrol bubble catches you", ok and player.captured and lp.rider == player)
+	var p0: Vector3 = player.global_position
+	var far := 0.0
+	for i in 20:
+		await _wait(0.1)
+		far = maxf(far, player.global_position.distance_to(p0))
+	_report("loop: it keeps rolling you around", player.ride != null and far > 8.0, "far=%.1f" % far)
+	player.pitch = -0.5
+	await _pt_shot("b10_10_loop_ride")
+	var stayed := true
+	for i in 50:
+		await _wait(0.1)
+		var l: Vector3 = player.global_position - c
+		var m := maxf(absf(l.x), absf(l.z))
+		if m < 5.5 or m > 10.0 or player.ride == null:
+			stayed = false
+	_report("loop: still on the path after a full lap", stayed)
+	var prog0: float = player.cap_progress
+	await _tap_action("jump")
+	_report("loop: you can struggle while rolling", player.cap_progress > prog0)
+	for i in 60:
+		if player.ride == null:
+			break
+		await _tap_action("jump")
+		await _tap_action("move_l")
+	_report("loop: struggling pops it", ok and player.ride == null and not player.captured and lp.rider == null)
+	var shown := 0
+	for b in lp.balls:
+		if (b["node"] as Node3D).visible:
+			shown += 1
+	_report("loop: all three bubbles are back on patrol", shown == 3, "n=%d" % shown)
+	player.clear_effects()
+	player.place(c + Vector3(-4.0, 0, -8.0), 0.0)
+	player.invuln = 0.0
+	var was_riding: bool = await _wait_until(func() -> bool: return player.ride != null, 6.0)
+	player.clear_bubbles()
+	await _wait(0.2)
+	_report("loop: gallery C frees you from the ride", was_riding and player.ride == null and lp.rider == null and not player.captured)
+	player.place(level.start_pos, 0.0)
+	lp.fast_state = 0
+	lp.fast_t = 0.1
+	player.place(c + Vector3(0, 0, -12.0), PI)
+	player.invuln = 99.0
+	await _wait(2.6)
+	_report("loop: the bubbles sometimes speed up", lp.speed > 10.0, "speed=%.1f" % lp.speed)
+	await _pt_shot("b10_11_loop_fast")
+	player.clear_effects()
+
+
+func _test_photo() -> void:
+	player.clear_effects()
+	player.place(level.start_pos, 0.0)
+	player.invuln = 99.0
+	await _wait(0.6)
+	await _tap_key(KEY_H)
+	await _wait(0.3)
+	var signs: Array = get_tree().get_nodes_in_group("sign3d")
+	_report("H: hides HUD and 3D signs", photo.ui_level == 1 and not hud.play_ui.visible and signs.size() > 5 and not (signs[0] as Node3D).visible)
+	await _tap_key(KEY_H)
+	await _wait(0.3)
+	_report("H again: screen effects hidden too", photo.ui_level == 2 and not (hud.overlay_rects[0] as Control).visible)
+	await _tap_key(KEY_H)
+	await _wait(0.3)
+	_report("H third: everything back", photo.ui_level == 0 and hud.play_ui.visible and (signs[0] as Node3D).visible and (hud.overlay_rects[0] as Control).visible)
+	await _tap_key(KEY_F1)
+	await _wait(0.3)
+	_report("F1: photo help panel", hud.photo_panel.visible)
+	await _pt_shot("b10_15_photo_help")
+	toggle_language()
+	await _wait(0.4)
+	await _pt_shot("b10_16_photo_help_en")
+	toggle_language()
+	await _tap_key(KEY_F1)
+
+	# 時間を止める
+	var shot: Node3D = level.shoot("heavy", player.global_position + Vector3(0, 1.5, -6.0), Vector3(2.0, 0, 0), 0.5, 20.0)
+	await _wait(0.2)
+	await _tap_key(KEY_P)
+	var sp0: Vector3 = shot.position
+	var pp0: Vector3 = player.global_position
+	Input.action_press("move_f")
+	await _wait(0.8)
+	Input.action_release("move_f")
+	_report("P: bubbles and the player stop", photo.frozen and get_tree().paused and shot.position.distance_to(sp0) < 0.001 and player.global_position.distance_to(pp0) < 0.001)
+	player.yaw += 0.8
+	var cp0: Vector3 = player.camera.global_position
+	await _wait(0.5)
+	_report("P: the camera can still move around while frozen", player.camera.global_position.distance_to(cp0) > 0.5)
+	await _pt_shot("b10_17_frozen")
+	await _tap_key(KEY_N)
+	await _wait(0.4)
+	var step: float = shot.position.distance_to(sp0)
+	_report("N: frame step moves time a little, then stops again", step > 0.02 and step < 0.5 and get_tree().paused, "moved=%.3f" % step)
+	await _tap_key(KEY_ESCAPE)
+	await _wait(0.3)
+	var in_pause := state == PAUSE
+	await _pt_shot("b10_23_pause")
+	await _tap_key(KEY_ESCAPE)
+	await _wait(0.3)
+	_report("pause menu and back: time stays frozen", in_pause and state == PLAY and photo.frozen and get_tree().paused)
+	await _tap_key(KEY_1)
+	await _wait(0.3)
+	_report("gallery key 1 while frozen: wraps you, visible at once", player.captured and player.cap_bubble.visible and player.cap_bubble.scale.x > 1.2)
+	await _tap_key(KEY_0)
+	await _tap_key(KEY_4)
+	await _wait(0.3)
+	_report("gallery keys: 0 clears, 4 floats (ring shows while frozen)", not player.captured and player.has_status("float") and player.float_ring.visible)
+	await _pt_shot("b10_18_frozen_float")
+	await _tap_key(KEY_C)
+	await _wait(0.3)
+	_report("C while frozen: the ring disappears at once", not player.has_status("float") and not player.float_ring.visible)
+	await _tap_key(KEY_0)
+	await _tap_key(KEY_P)
+	await _wait(0.2)
+	_report("P again: time runs", not photo.frozen and not get_tree().paused)
+	if is_instance_valid(shot):
+		shot.queue_free()
+
+	# フリーカメラ
+	player.place(level.start_pos, 0.0)
+	await _wait(0.5)
+	await _tap_key(KEY_F)
+	var c0: Vector3 = photo.cam.global_position
+	pp0 = player.global_position
+	Input.action_press("move_b")
+	await _wait(0.6)
+	Input.action_release("move_b")
+	await _tap_action("jump")
+	await _wait(0.3)
+	_report("F: WASD flies the camera, the player stays", photo.cam.current and photo.cam.global_position.distance_to(c0) > 2.0 and player.global_position.distance_to(pp0) < 0.05,
+		"cam=%.1f player=%.2f" % [photo.cam.global_position.distance_to(c0), player.global_position.distance_to(pp0)])
+	await _tap_key(KEY_F)
+	await _wait(0.2)
+	_report("F again: back to the player camera", player.camera.current and photo.cam_mode == photo.CAM_PLAYER)
+
+	# カメラ固定
+	player.place(level.start_pos, 0.0)
+	await _wait(0.6)
+	await _tap_key(KEY_G)
+	await _wait(0.2)
+	c0 = photo.cam.global_position
+	var r0: Vector3 = photo.cam.global_rotation
+	pp0 = player.global_position
+	player.invuln = 99.0
+	Input.action_press("move_r")
+	await _wait(0.7)
+	Input.action_release("move_r")
+	_report("G: camera stays put while the player walks", photo.cam_mode == photo.CAM_FIXED and photo.cam.global_position.distance_to(c0) < 0.001
+		and photo.cam.global_rotation.distance_to(r0) < 0.001 and player.global_position.distance_to(pp0) > 2.0)
+	await _tap_key(KEY_G)
+	await _wait(0.8)
+	_report("G again: position fixed, turns to follow", photo.cam_mode == photo.CAM_FOLLOW and photo.cam.global_position.distance_to(c0) < 0.001 and photo.cam.global_rotation.distance_to(r0) > 0.1)
+	await _pt_shot("b10_19_follow_cam")
+	player.first_person = true
+	await _wait(0.3)
+	_report("fixed camera in first person: your body is still visible", player.tilt.visible)
+	player.first_person = false
+	await _tap_key(KEY_G)
+	await _wait(0.2)
+	_report("G third: normal camera", photo.cam_mode == photo.CAM_PLAYER and player.camera.current)
+
+	# 敵と仕掛けだけ止める
+	player.place(level.start_pos, 0.0)
+	player.invuln = 99.0
+	await _wait(0.4)
+	shot = level.shoot("heavy", player.global_position + Vector3(0, 1.5, -6.0), Vector3(2.0, 0, 0), 0.5, 20.0)
+	await _wait(0.2)
+	await _tap_key(KEY_I)
+	sp0 = shot.position
+	pp0 = player.global_position
+	Input.action_press("move_b")
+	await _wait(0.6)
+	Input.action_release("move_b")
+	_report("I: enemies and traps stop, you can still walk (floor stays solid)", photo.stage_stopped and shot.position.distance_to(sp0) < 0.001
+		and player.global_position.distance_to(pp0) > 1.0 and player.global_position.y > -0.2, "walked=%.1f y=%.2f" % [player.global_position.distance_to(pp0), player.global_position.y])
+	await _tap_key(KEY_I)
+	await _wait(0.3)
+	_report("I again: they move", not photo.stage_stopped and shot.position.distance_to(sp0) > 0.3)
+	shot.queue_free()
+
+	await _tap_key(KEY_B)
+	var slow: float = Engine.time_scale
+	await _tap_key(KEY_Y)
+	await _tap_key(KEY_O)
+	await _wait(0.2)
+	_report("B / Y / O: slow motion, light, hide yourself", absf(slow - 0.5) < 0.001 and env.ambient_light_energy > 0.9 and not player.tilt.visible)
+	await _tap_key(KEY_U)
+	await _wait(0.2)
+	await _pt_shot("b10_20_hidden_light_grid")
+	var grid_on: bool = hud.photo_grid.visible
+	photo.last_saved = ""
+	await _tap_key(KEY_F2)
+	await _wait(1.0)
+	_report("U grid, F2 saves a picture", grid_on and photo.last_saved != "" and FileAccess.file_exists(photo.last_saved), photo.last_saved.get_file())
+	var img := Image.load_from_file(photo.last_saved) if photo.last_saved != "" else null
+	_report("the saved picture is a real image", img != null and img.get_width() > 600)
+	if photo.last_saved != "":
+		DirAccess.remove_absolute(photo.last_saved)
+	await _tap_key(KEY_P)
+	photo.set_cam_mode(photo.CAM_FREE)
+	gallery_jump(level.start_pos, 0.0)
+	await _wait(1.0)
+	_report("warping resets camera, time and slow motion", photo.cam_mode == photo.CAM_PLAYER and not photo.frozen and Engine.time_scale == 1.0 and not get_tree().paused)
+	photo.reset_all()
+	await _wait(0.2)
+	_report("reset all: light, body, grid back", env.ambient_light_energy < 0.6 and not player.photo_hidden and not photo.grid_on)
+
+
+func _test_slime_hold() -> void:
+	gallery_travel("mid4", level.start_pos)
+	await _wait(2.0)
+	var b = boss
+	_pt_calm(b)
+	b.active = true
+	player.clear_effects()
+	player.place(b.home + Vector3(0, 0, 9.0), 0.0)
+	await _wait(0.3)
+	player.invuln = 0.0
+	player.shield = 0
+	b.try_swallow()
+	var bp0: Vector3 = b.position
+	var far := 0.0
+	var inside := true
+	for i in 35:
+		await _wait(0.1)
+		far = maxf(far, b.position.distance_to(bp0))
+		if i > 12 and player.swallowed and player.global_position.distance_to(b.belly_pos()) > 1.2:
+			inside = false
+	_report("auto release on: the slime wanders while holding you", player.swallowed and far > 2.5 and inside, "far=%.1f" % far)
+	var out: bool = await _wait_until(func() -> bool: return not player.swallowed, 3.0)
+	_report("auto release on: it spits you out by itself", out and player.captured)
+	player.clear_effects()
+	opts["slime_hold"] = 1
+	_pt_calm(b)
+	await _wait(0.5)
+	player.place(b.home + Vector3(0, 0, 9.0), 0.0)
+	await _wait(0.3)
+	player.invuln = 0.0
+	b.try_swallow()
+	bp0 = b.position
+	far = 0.0
+	var blocked := false
+	for i in 90:
+		await _wait(0.1)
+		player.hp = player.max_hp
+		far = maxf(far, b.position.distance_to(bp0))
+		if level.blocked_at(b.position, 1.0) or level.cell_of(b.position).y > 10:
+			blocked = true
+	_report("auto release off: still inside after 9 s", player.swallowed and b.mode == "hold")
+	_report("auto release off: the slime keeps wandering around the hall", far > 4.0 and not blocked, "far=%.1f" % far)
+	player.cam_dist = 7.0
+	player.pitch = -0.3
+	await _wait(0.5)
+	await _pt_shot("b10_21_slime_hold")
+	for i in 60:
+		if not player.swallowed:
+			break
+		player.hp = player.max_hp
+		await _tap_action("jump")
+		await _tap_action("move_l")
+	_report("auto release off: struggling gets you out, still wrapped in a bubble", not player.swallowed and player.captured and player.cap_progress < 2.0, "prog=%.1f" % player.cap_progress)
+	await _wait(0.8)
+	await _pt_shot("b10_22_slime_broke_out")
+	for i in 60:
+		if not player.captured:
+			break
+		player.hp = player.max_hp
+		await _tap_action("jump")
+		await _tap_action("move_l")
+	_report("auto release off: a second full gauge frees you", not player.captured and not player.swallowed)
+	opts["slime_hold"] = 0
+	player.cam_dist = 5.0
+	player.clear_effects()
+	gallery_travel("")
+	await _wait(1.6)
+
+
+# 第9弾の確認 (--playtest=prev): 巨大泡スライムの口の削除 / 天井の大泡 / 泡沼ばらまき
 func _playtest_batch9() -> void:
 	print("[playtest] batch9 start  seed=%d" % run_seed)
 	await _wait(0.8)
