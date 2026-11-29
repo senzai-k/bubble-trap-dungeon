@@ -12,14 +12,18 @@ extends RefCounted
 # 日本語のときは英語の翻訳を外しておく (Godot は見つからない文を英語の翻訳で代用してしまうため)。
 
 const SETTINGS_PATH := "user://settings.cfg"
+const Wording = preload("res://scripts/wording.gd")
+const Book = preload("res://scripts/line_book.gd")
 
 static var lang := "ja"
-static var _tr: Translation = null
+static var oxygen := false     # ゲージの呼び方が「酸素」(wording.gd の文に差し替える)
+static var _current: Translation = null    # いま登録している翻訳 (候補の選び直しに使う)
 
 
 # 起動時に呼ぶ。load_saved = false (自動テストなど) のときは日本語にする
 static func setup(load_saved: bool) -> void:
 	var want := "ja"
+	oxygen = false
 	if load_saved:
 		var cf := ConfigFile.new()
 		if cf.load(SETTINGS_PATH) == OK:
@@ -29,20 +33,74 @@ static func setup(load_saved: bool) -> void:
 
 static func set_lang(l: String) -> void:
 	lang = "en" if l == "en" else "ja"
-	# 前に登録した英語の翻訳をすべて外す (タイトルへ戻ってスクリプトが読み直されても重ならないように)
-	var old: Translation = TranslationServer.get_translation_object("en")
-	while old != null:
-		TranslationServer.remove_translation(old)
-		old = TranslationServer.get_translation_object("en")
+	_apply()
+
+
+static func set_oxygen(on: bool) -> void:
+	if on == oxygen:
+		return
+	oxygen = on
+	_apply()
+
+
+# いまの言語と呼び方に合わせて、翻訳を登録し直す
+static func _apply() -> void:
+	# 前に登録した翻訳をすべて外す (タイトルへ戻ってスクリプトが読み直されても重ならないように)
+	for code in ["en", "ja"]:
+		var old: Translation = TranslationServer.get_translation_object(code)
+		while old != null:
+			TranslationServer.remove_translation(old)
+			old = TranslationServer.get_translation_object(code)
+	var table := {}
 	if lang == "en":
-		if _tr == null:
-			_tr = Translation.new()
-			_tr.locale = "en"
-			# 「…」は日本語の字形 (真ん中の点) になるので、英語では "..." にする
-			for k in EN:
-				_tr.add_message(k, String(EN[k]).replace("…", "..."))
-		TranslationServer.add_translation(_tr)
+		# 「…」は日本語の字形 (真ん中の点) になるので、英語では "..." にする
+		for k in EN:
+			table[k] = String(EN[k]).replace("…", "...")
+	if oxygen:
+		var col := 1 if lang == "en" else 0
+		for k in Wording.OXY:
+			table[k] = String(Wording.OXY[k][col]).replace("…", "..." if lang == "en" else "…")
+	# 自分で書き換えた文 (オプションの「セリフの変更」) は、いちばん上に重ねる
+	var mine: Dictionary = Book.over[lang]
+	for k in mine:
+		table[k] = String(mine[k][0])
+	_current = null
+	if not table.is_empty():
+		var tr_new := Translation.new()
+		tr_new.locale = lang
+		for k in table:
+			tr_new.add_message(k, table[k])
+		TranslationServer.add_translation(tr_new)
+		_current = tr_new
+		reroll()
 	TranslationServer.set_locale(lang)
+	# 言語が同じまま呼び方だけ変わったときも、画面の文字を作り直させる
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree != null and tree.root != null:
+		tree.root.propagate_notification(Node.NOTIFICATION_TRANSLATION_CHANGED)
+
+
+# セリフを書き換えたあとに、画面の文を作り直す
+static func refresh() -> void:
+	_apply()
+
+
+# 候補が2つ以上ある文を、どれかに選び直す (メッセージを出すたびに呼ぶ)
+static func reroll() -> void:
+	if _current == null:
+		return
+	var mine: Dictionary = Book.over[lang]
+	for k in mine:
+		var c: Array = mine[k]
+		if c.size() > 1:
+			_current.add_message(k, String(c[randi() % c.size()]))
+
+
+# 書き換える前の、いまの言語と呼び方での文
+static func base_text(k: String) -> String:
+	if oxygen and Wording.OXY.has(k):
+		return String(Wording.OXY[k][1 if lang == "en" else 0])
+	return String(EN.get(k, k)) if lang == "en" else k
 
 
 static func toggle(save: bool) -> void:
@@ -303,7 +361,7 @@ const EN := {
 	"黄色の泡\n弾力 (弾き飛ばされる)": "Yellow bubble\nBounce (knocks you flying)",
 	"虹色の泡\n何かが起こる": "Rainbow bubble\nSomething happens",
 	"見本の泡 その1\n触れるとその泡の効果を受ける (針で割っても少しすると元に戻る)": "Sample Bubbles 1\nTouch one to get its effect (popped ones come back after a while)",
-	"見本の泡 その2\n宝箱とミミック": "Sample Bubbles 2\nTreasure chests and mimics",
+	"見本の泡 その2\n宝箱とミミック・清めの泉": "Sample bubbles 2\nChests, a mimic and a Cleansing Spring",
 	"床の罠": "Floor traps",
 	"頭上と宙の罠": "Overhead and midair traps",
 	"床の地形と風": "Terrain and wind",
@@ -523,7 +581,7 @@ const EN := {
 	"オン": "On",
 	"オン: 同じ泡をもう一度受けると、残り時間が足されて延びる": "On: getting hit by the same bubble again adds to the time left",
 	"スライムの自動解放": "Slime lets you go",
-	"巨大泡スライムに丸呑みされたとき。オフ: もがかないと出られず、\n抜けてもシャボン玉の中 (ゲージを2回ためる)": "When the Giant Slime swallows you. Off: struggle to get out,\nthen you're still in a bubble (fill the bar twice)",
+	"巨大泡スライム・中泡スライムに丸呑みされたとき。オフ: もがかないと\n出られず、抜けてもシャボン玉の中 (ゲージを2回ためる)": "When a big slime swallows you. Off: struggle to get out,\nthen you're still in a bubble (fill the bar twice)",
 	"よく出る敵": "Favored enemy",
 	"選んだ敵が出やすくなる (次に作られる層から)": "The chosen enemy shows up more (from the next floor made)",
 	"よく出る敵の割合": "How much (enemy)",
@@ -598,4 +656,139 @@ const EN := {
 	"泡大砲・泡砲台": "Cannons & turrets",
 	"そのほかの罠": "Other traps",
 	"中ボス・ラスボス": "Midbosses & witch",
+
+	# ---- 第11弾: 中泡スライム / 罠泡 / 清めの泉 / 酸素と水の泡 ----
+	"中泡スライム": "Medium Bubble Slime",
+	"ずぶっ… 中泡スライムの中に取り込まれた! (中にいる間も気力は減る)": "Gloop… a Medium Bubble Slime swallowed you! (Your spirit still drains inside)",
+	"ぷるんっ… 割れた泡の中から、中泡スライムが飛び出した!": "Boing… a Medium Bubble Slime popped out of the burst bubble!",
+	"中泡スライム入りの罠泡\nときどき中に目が浮かぶ。針で割ると飛び出す": "Decoy bubble with a Medium Slime inside\nEyes sometimes show in it. Pop it and out it jumps",
+	"清めの泉は、もうかれている…": "The Cleansing Spring has run dry…",
+	"清めの泉 : 体に泡がついているときに使える (1回だけ)": "Cleansing Spring : use it when bubbles are stuck to you (once only)",
+	"E : 清めの泉の水で、体の泡を洗い流す (1回だけ)": "E : wash the bubbles off in the Cleansing Spring (once only)",
+	"さぁっ… 澄んだ泉の水が、体の泡を洗い流した! (泉の水はかれてしまった)": "Swish… the clear spring water washed the bubbles off! (The spring has run dry)",
+	"清めの泉\nE で体の泡を洗い流す (ふだんは1回だけ。ここでは湧き直す)": "Cleansing Spring\nE washes your bubbles off (normally once; here it refills)",
+	"見た目と言葉": "Looks & words",
+	"中泡スライム入りの罠泡": "Decoy slime bubbles",
+	"割れる泡の壁や大シャボンに、ひそむことがある (次に作られる層から)": "Hides in some poppable walls & big bubbles (next floor)",
+	"ゲージの呼び方": "Name of the gauge",
+	"気力 (標準)": "Spirit (standard)",
+	"酸素": "Oxygen",
+	"「酸素」を選ぶと、ゲージやメッセージが酸素の言い方になる\n(ゲームの難しさは変わらない)": "With “Oxygen”, the gauge and messages talk about oxygen\n(the difficulty doesn't change)",
+	"水の泡の見た目 (酸素のとき)": "Water bubble look (with Oxygen)",
+
+	# ---- 第12弾: モーションの設定 / セリフの変更 / アイテムを戻す ----
+	"モーションの設定": "Motion settings",
+	"セリフの変更": "Edit text",
+	"頭まで": "Up to the head",
+	"腰まで": "Waist high",
+	"閉じ込められた泡に水が入り、口もとから泡がのぼる\n(見た目だけ。水の高さを選べる)": "Water fills your bubble and little bubbles rise from your mouth\n(looks only; choose how high the water is)",
+	"モーションの設定…": "Motion settings...",
+	"待機・歩き・もがきの動きを、関節ごとに変える": "Change the idle, walk and struggle motions, joint by joint",
+	"キャラクターの動き": "Character motion",
+	"ゲームの文": "Game text",
+	"セリフの変更…": "Edit text...",
+	"ゲームの文を書き換える / 主人公のひとりごとを足す": "Rewrite the game's text / give your character lines to say",
+	"シャボン玉に閉じ込められた": "Trapped in a bubble",
+	"もがいている": "Struggling",
+	"抜け出した": "Broke free",
+	"手足に泡がくっついた": "A bubble stuck to a hand or foot",
+	"状態異常がついた": "Got a status effect",
+	"スライムに丸呑みされた": "Swallowed by a slime",
+	"スライムから吐き出された": "Spat out by a slime",
+	"清めの泉を使った": "Used a Cleansing Spring",
+	"灯火で目を覚ました": "Woke up at a lantern",
+	"ファイルが大きすぎます": "The file is too big",
+	"セリフのファイルではないか、形がくずれています": "This isn't a text file from this game, or it's damaged",
+	"主人公のひとりごと": "Your character's lines",
+	"そのほかの文": "Other text",
+	"変えた文": "Changed text",
+	"文をさがす (すべての分類から)": "Search all text",
+	"候補を足す": "Add a variation",
+	"この文を元に戻す": "Restore this text",
+	"ファイルに書き出す": "Export to a file",
+	"ファイルから読み込む": "Import from a file",
+	"ぜんぶ元に戻す": "Restore everything",
+	"いまの言語: 日本語。ここで変えた文は、日本語で遊ぶときに使われます (英語は、英語に切り替えてから変えます)": "Language: English. Changes made here are used when playing in English (switch to Japanese to edit the Japanese text)",
+	"左の一覧から文を選んでください": "Pick a line from the list on the left",
+	"場面: %s": "When: %s",
+	"この場面で主人公が言う言葉を書くと、ふきだしで出ます。空欄なら何も言いません。\n候補をいくつか足すと、毎回どれかになります。": "What you write here appears in a speech bubble at this moment. Leave it empty to stay silent.\nAdd several variations and one is picked each time.",
+	"もとの文": "Original text",
+	"下の欄を書き換えます。候補をいくつか足すと、出るたびにどれかになります。": "Rewrite it in the box below. Add several variations and one is picked each time it appears.",
+	"この文の %s は数字などが入る場所です。同じものを、同じ順番で残してください。": "The %s in this text is where numbers or names go. Keep the same ones, in the same order.",
+	"消す": "Remove",
+	"入力欄を開く": "Type in popup",
+	"候補は %d 個までです": "Up to %d variations",
+	"元に戻した": "Restored",
+	"保存した": "Saved",
+	"もとのまま": "Unchanged",
+	"長すぎる候補は使えません (%d 文字まで)": "A variation that's too long isn't used (%d characters max)",
+	"%s の数や順番がもとの文と合わない候補は、使いません (直すと保存されます)": "A variation whose %s don't match the original isn't used (fix it and it will be saved)",
+	"もう一度押すと、ぜんぶ消えます": "Press again to erase everything",
+	"ぜんぶ元に戻した (ひとりごとも消した)": "Everything restored (your character's lines were erased too)",
+	"セリフを入力してください (改行は \\n と書きます)": "Type the line (write \\n for a line break)",
+	"まだ何も変えていないので、書き出す内容がありません": "Nothing has been changed yet, so there's nothing to export",
+	"ダウンロードしました (bubble_lines.json)": "Downloaded (bubble_lines.json)",
+	"書き出した .json ファイルを、このゲーム画面にドラッグ&ドロップすると読み込みます": "Drag & drop an exported .json file onto the game screen to import it",
+	"書き出せませんでした": "Couldn't export",
+	"書き出しました": "Exported",
+	"%d 件読み込みました": "Imported %d entries",
+	"(%d 件は使えないので読み飛ばしました)": "(skipped %d that can't be used)",
+	"(使ったアイテムは元に戻っている)": "(the items you used are back)",
+	"待機": "Idle",
+	"歩き": "Walk",
+	"もがき": "Struggle",
+	"右腕": "Right arm",
+	"左腕": "Left arm",
+	"右ひじ": "Right elbow",
+	"左ひじ": "Left elbow",
+	"右ひざ": "Right knee",
+	"左ひざ": "Left knee",
+	"背骨": "Spine",
+	"頭": "Head",
+	"おとなしい": "Gentle",
+	"大きく動く": "Lively",
+	"ぐったり": "Limp",
+	"正面": "Front",
+	"横": "Side",
+	"後ろ": "Back",
+	"基本の向き": "Basic pose",
+	"前後": "Forward / back",
+	"前後 (+で反る)": "Fwd / back (+ back)",
+	"ひねり": "Twist",
+	"開き": "Spread",
+	"揺れの幅": "Swing amount",
+	"揺れ方": "Rhythm",
+	"速さ": "Speed",
+	"タイミングのずれ": "Timing offset",
+	"連打したときに加わる向き": "Added while mashing",
+	"ゆっくりした揺れ (連打しなくても動く)": "Slow sway (even without mashing)",
+	"全身の回り方": "Body tumble",
+	"前後の揺れ": "Rock forward / back",
+	"回る速さ (1秒あたり)": "Spin speed (per second)",
+	"左右の揺れ": "Rock side to side",
+	"ななめ": "Angled",
+	"ドラッグで回転 / ホイールでズーム": "Drag to turn / wheel to zoom",
+	"全身を回して見る": "Show the tumble",
+	"キャラクター変更": "Change character",
+	"左右を一緒に変える (ずれは別々)": "Change both sides (timing stays separate)",
+	"揺れを片側だけにする (ひじ・ひざが逆に折れないように)": "Swing one way only (no backward bend)",
+	"この関節を標準に戻す": "Reset this joint",
+	"この動きを標準に戻す": "Reset this motion",
+	"ぜんぶ標準に戻す": "Reset everything",
+	"この動きにまとめて適用:": "Apply to this motion:",
+	"待機: 立ち止まっているときの動き。\n基本の向き = いつもの姿勢。揺れの幅 = そこから動く大きさ。": "Idle: how you move while standing still.\nBasic pose = your usual posture. Swing amount = how far you move from it.",
+	"歩き: 歩いている間の動き。速く歩くほど大きく揺れます。\n速さは足どりに対する倍率です (1 = 一歩で 1 回)。\n左右のずれを半分 (180°) 変えると、交互に動きます。": "Walk: how you move while walking. The faster you go, the bigger the swing.\nSpeed is relative to your stride (1 = once per step).\nOffset the two sides by half (180°) to make them alternate.",
+	"プレビューの歩く速さ": "Preview walk speed",
+	"プレビューの連打の勢い": "Preview mashing",
+	"(変更あり)": "(changed)",
+	"モデル: %s  (動きはモデルごとに保存されます)": "Model: %s  (motions are saved per model)",
+	"このモデルは、10か所の関節をぜんぶ動かせます。": "All 10 joints can be moved on this model.",
+	"標準の体には、ひじ・ひざ・背骨・頭の関節がありません (腕と足だけ動きます)。": "The standard body has no elbow, knee, spine or head joints (only arms and legs move).",
+	"このモデルで見つからなかった関節 (動かしても変わりません): %s": "Joints not found on this model (changing them does nothing): %s",
+	"中ボス": "Midbosses",
+	"閉じ込めと脱出": "Trapped & escaping",
+	"泡の効果": "Bubble effects",
+	"罠と敵": "Traps & enemies",
+	"アイテムと仕掛け": "Items & objects",
+	"層とゲームの進行": "Floors & progress",
 }

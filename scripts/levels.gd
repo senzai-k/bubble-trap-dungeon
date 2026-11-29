@@ -21,6 +21,8 @@ extends RefCounted
 #   n 泡砲台 (床から生えたノズル。turret_modes: track 狙い撃ち / spin 回転散布 / lob 打ち上げ)
 #   & シャボン花 (乗ると開いて包む / 周期的に泡をばら撒く)   @ 泡の繭 (近づくとドームに閉じ込める)
 #   s 泡スライム  m シャボン魔導士  K 泡吹き蟹  J 泡クラゲ  Z 泡コウモリ  r 泡の竜巻  L シャボンの妖精
+#   d 中泡スライム (跳ねて近づき、触れると丸呑み)
+#   R 清めの泉 (E で体についた泡を洗い流す。1回だけ。ランダムの層の数は "fountains")
 #   X シャボンガニ (特大)  Y 泡クラゲの女王  G 泡ゴーレム  N 泡ドラゴン  H 巨大泡スライム  (中ボス)
 #   I 天井の大泡 (針で割ると落ちる。真下の巨大泡スライムを下じきにできる)
 #   B 泡の魔女 (ボス)
@@ -76,7 +78,7 @@ const FLOORS := [
 		"patrol_kinds": ["capture"],
 		"turret_modes": ["track"],
 		"gen": {
-			"w": 4, "h": 2, "keys": 1, "checkpoints": 1, "potions": 1, "loops": 0.2,
+			"w": 4, "h": 2, "keys": 1, "checkpoints": 1, "potions": 1, "fountains": 1, "loops": 0.2,
 			"set_pieces": ["slope", "fork"],
 			"traps": {"^": 3, "v": 1, "P": 3, "x": 3, "t": 2, "C": 3, "n": 1, "&": 2, ".": 3},
 			"enemies": {"s": 4, "K": 3, "Z": 2, ".": 1},
@@ -108,10 +110,10 @@ const FLOORS := [
 		"patrol_kinds": ["capture", "return"],
 		"turret_modes": ["track", "track", "spin", "lob"],
 		"gen": {
-			"w": 5, "h": 3, "keys": 1, "checkpoints": 2, "potions": 2, "loops": 0.2,
+			"w": 5, "h": 3, "keys": 1, "checkpoints": 2, "potions": 2, "fountains": 2, "loops": 0.2,
 			"set_pieces": ["athletic", "chase", "wind", "bubblemaze", "trail", "fork", "loop"],
 			"traps": {"^": 3, "v": 2, "P": 3, "x": 2, "t": 2, "C": 3, "O": 2, "n": 2, "&": 3, "@": 2, ".": 3},
-			"enemies": {"s": 3, "m": 2, "K": 3, "J": 2, "Z": 2, "r": 1, "L": 2, ".": 1},
+			"enemies": {"s": 3, "m": 2, "K": 3, "J": 2, "Z": 2, "r": 1, "L": 2, "d": 1, ".": 1},
 			"treasure": {"T": 3, "M": 3, "h": 1, "e": 1, ".": 3},
 			"cannon": 0.9, "hoop": 0.6, "fixed_traps": 0.65,
 			"extra_enemies": 1.0, "extra_cannons": 1.5, "fan": 0.3,
@@ -331,10 +333,10 @@ const FLOORS := [
 		"patrol_kinds": ["capture", "return", "return"],
 		"turret_modes": ["track", "spin", "lob", "lob"],
 		"gen": {
-			"w": 6, "h": 3, "keys": 2, "checkpoints": 3, "potions": 2, "loops": 0.2,
+			"w": 6, "h": 3, "keys": 2, "checkpoints": 3, "potions": 2, "fountains": 2, "loops": 0.2,
 			"set_pieces": ["bridge", "slope", "chase", "athletic", "wind", "bubblemaze", "trail", "fork", "loop"],
 			"traps": {"^": 3, "v": 2, "P": 3, "x": 3, "t": 3, "C": 3, "O": 2, "n": 3, "&": 3, "@": 3, ".": 2},
-			"enemies": {"s": 3, "m": 3, "K": 3, "J": 3, "Z": 3, "r": 2, "L": 3, ".": 1},
+			"enemies": {"s": 3, "m": 3, "K": 3, "J": 3, "Z": 3, "r": 2, "L": 3, "d": 2, ".": 1},
 			"treasure": {"T": 3, "M": 4, "h": 1, "e": 1, ".": 2},
 			"cannon": 0.95, "hoop": 0.7, "fixed_traps": 0.8,
 			"extra_enemies": 1.4, "extra_cannons": 1.8, "fan": 0.35,

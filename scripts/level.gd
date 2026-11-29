@@ -47,6 +47,11 @@ const GiantSlimeScript = preload("res://scripts/giant_slime.gd")
 const BigBubbleScript = preload("res://scripts/big_bubble.gd")
 const HollowScript = preload("res://scripts/hollow.gd")
 const LoopScript = preload("res://scripts/bubble_loop.gd")
+const MidSlimeScript = preload("res://scripts/mid_slime.gd")
+const FountainScript = preload("res://scripts/fountain.gd")
+
+# 中泡スライム入りの罠泡の数 (オプション 0 なし / 1 ふつう / 2 多い): [少ないとき, 多いとき]
+const MIMIC_COUNT := [[0, 0], [1, 2], [4, 5]]
 
 const CELL := 4.0
 const WALL_H := 5.0
@@ -84,6 +89,7 @@ var bath_nodes: Array = []      # 泡風呂の泡 (ゆらゆら揺らす)
 var bath_t := 0.0
 var wind_safe: Array = []       # 風よけの泡の位置 (送風機の風を受けない)
 var enemy_room: Array = []      # ギャラリーの敵の部屋 [org, size] (ボタンで呼んだ敵が出てくる所)
+var drunk_potions: Array = []   # この層で飲んだ薬の場所 (敗北して戻されたら、また置く)
 var floor_mat: ShaderMaterial
 var floor_mat_alt: ShaderMaterial
 var floor_mat_dark: ShaderMaterial
@@ -408,6 +414,7 @@ func build(d: Dictionary, index: int, seed_value: int) -> void:
 				rows[z][x] = "."
 	for sp in gen_data.get("set_pieces", []):
 		_spawn_set_piece(sp)
+	_place_mimics()
 	_build_lights()
 	validate()
 
@@ -957,6 +964,10 @@ func _spawn(s: String, c: Vector2i) -> void:
 			_track("J", _add(JellyScript, pos))
 		"L":
 			_track("fy", _add(FairyScript, pos))
+		"d":
+			_track("d", _add(MidSlimeScript, pos))
+		"R":
+			_track("spring", _add(FountainScript, pos))   # "R" は転がる坂が使っている
 		"B":
 			boss = _add(BossScript, pos)
 			_track("B", boss)
@@ -1162,7 +1173,66 @@ func spawn_enemy(code: String, pos: Vector3) -> Node3D:
 			return _add(TornadoScript, pos)
 		"L":
 			return _add(FairyScript, pos)
+		"d":
+			return _add(MidSlimeScript, pos)
 	return null
+
+
+# ---- 中泡スライム入りの罠泡 ----
+
+# 割れる泡の壁と巡回する大シャボンのいくつかに、中泡スライムをひそませる (ギャラリーは「泡の林」の柱に1つだけ)
+func _place_mimics() -> void:
+	var walls: Array = spawned.get("Q", []).filter(func(n: Node) -> bool: return is_instance_valid(n) and not n.hard)
+	var rolls: Array = spawned.get("O", []).filter(func(n: Node) -> bool: return is_instance_valid(n))
+	if def.get("gallery", false):
+		if not walls.is_empty():
+			var pick: Node3D = walls[0]
+			for w2 in walls:
+				if (w2 as Node3D).position.z < pick.position.z:
+					pick = w2
+			pick.hide_slime(true)
+			_track("mimic", pick)
+			_make_sign(pick.position + Vector3(0, 4.35, 0), "中泡スライム入りの罠泡\nときどき中に目が浮かぶ。針で割ると飛び出す", 0.55)
+		return
+	var amount: int = clampi(game.opt("mimic") if game != null else 1, 0, MIMIC_COUNT.size() - 1)
+	var rg: Array = MIMIC_COUNT[amount]
+	if int(rg[1]) <= 0:
+		return
+	var mr := RandomNumberGenerator.new()
+	mr.seed = rng.seed + 7771
+	var left := mr.randi_range(int(rg[0]), int(rg[1]))
+	# 柱と大シャボンから、かわりばんこに選ぶ (柱のほうがずっと多いので、かたよらないように)
+	var turn := mr.randi() % 2
+	while left > 0 and not (walls.is_empty() and rolls.is_empty()):
+		var src: Array = walls if turn == 0 else rolls
+		turn = 1 - turn
+		if src.is_empty():
+			continue
+		var n: Node3D = src.pop_at(mr.randi() % src.size())
+		n.hide_slime()
+		_track("mimic", n)
+		left -= 1
+
+
+# 罠泡が割れた: 泡のあった所の床に、中泡スライムが出てくる
+func release_mimic(at: Vector3) -> Node3D:
+	var pos := at
+	if blocked_at(pos, MidSlimeScript.MOVE_R):
+		# 壁ぎわや穴の上なら、近くの床のまん中の方へずらす
+		var base := safe_point_near(at)
+		var mid := center(cell_of(base), base.y)
+		for i in range(1, 6):
+			pos = base.lerp(mid, i / 5.0)
+			if not blocked_at(pos, MidSlimeScript.MOVE_R):
+				break
+	pos.y = floor_h(pos)
+	var s := _add(MidSlimeScript, pos)
+	s.add_to_group("summoned")
+	s.start_rise()
+	FX.pop(self, pos + Vector3(0, 1.1, 0), MidSlimeScript.COLOR, 1.3)
+	game.sfx.play_at("boing", pos, 2.0)
+	game.message("ぷるんっ… 割れた泡の中から、中泡スライムが飛び出した!", 3.0)
+	return s
 
 
 const GALLERY_ENEMY_MAX := 40
@@ -1227,6 +1297,19 @@ func gallery_clear() -> void:
 		s.queue_free()
 	game.sfx.play("bigpop", -3.0)
 	game.message(tr("ぱちん! 呼んだ敵 %d 体を泡にして消した。") % n if n > 0 else "いまは誰もいない。", 2.5)
+
+
+# 敗北して戻されたとき: この層で飲んだ薬を置き直し、使った清めの泉を湧き直させる。何か戻ったら true
+func restore_supplies() -> bool:
+	var back := not drunk_potions.is_empty()
+	for at in drunk_potions:
+		spawn_pickup("potion", at)
+	drunk_potions.clear()
+	for f in get_tree().get_nodes_in_group("fountain"):
+		if not f.is_queued_for_deletion() and f.used:
+			f.refill()
+			back = true
+	return back
 
 
 func reset_tiles() -> void:

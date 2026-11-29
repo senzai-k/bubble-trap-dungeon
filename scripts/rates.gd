@@ -13,9 +13,10 @@ const KINDS := ["capture", "bind", "heavy", "confuse", "float", "blind", "shrink
 const KIND_NAMES := {"capture": "閉じ込め", "bind": "手錠・足かせ", "heavy": "鈍足", "confuse": "混乱", "float": "浮遊",
 	"blind": "泡視界", "shrink": "縮小", "hiccup": "しゃっくり", "dark": "暗闇", "allure": "泡魅了", "sticky": "粘着",
 	"hypno": "催眠", "return": "帰還", "bounce": "弾力", "rainbow": "虹色"}
-const ENEMIES := ["s", "m", "K", "J", "Z", "r", "L"]
+# ※ 「よく出る敵」はこの並びの番号で保存するので、新しい敵はいちばん後ろに足す
+const ENEMIES := ["s", "m", "K", "J", "Z", "r", "L", "d"]
 const ENEMY_NAMES := {"s": "泡スライム", "m": "シャボン魔導士", "K": "泡吹き蟹", "J": "泡クラゲ", "Z": "泡コウモリ",
-	"r": "泡の竜巻", "L": "シャボンの妖精"}
+	"r": "泡の竜巻", "L": "シャボンの妖精", "d": "中泡スライム"}
 # 泡を使うもの (高度な設定の項目)。"enemy" は敵の出やすさの項目
 const TARGETS := ["slime", "mage", "crab", "jelly", "bat", "tornado", "fairy", "cannon", "trap", "boss"]
 const TARGET_NAMES := {"enemy": "敵の出やすさ", "slime": "泡スライム", "mage": "シャボン魔導士", "crab": "泡吹き蟹",

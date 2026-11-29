@@ -30,6 +30,7 @@ const LOBBY_BACK := Vector2i(4, 5)   # ロビーへ戻る光の行き先 (スタ
 const ENEMY_BUTTONS := [
 	["s", "泡スライム"], ["m", "シャボン魔導士"], ["K", "泡吹き蟹"], ["k", "子ガニ"],
 	["J", "泡クラゲ"], ["Z", "泡コウモリ"], ["r", "泡の竜巻"], ["L", "シャボンの妖精"],
+	["d", "中泡スライム"],
 ]
 # ボスの間の光: [行き先, 名前]
 const BOSS_LIGHTS := [
@@ -71,12 +72,12 @@ const LOBBY := [
 		".......",
 		"i.....i",
 	]},
-	{"title": "見本の泡 その2\n宝箱とミミック", "rows": [
+	{"title": "見本の泡 その2\n宝箱とミミック・清めの泉", "rows": [
 		"i.i.i.i",
 		".......",
 		"i.....i",
 		".......",
-		"i..h...",
+		"i..h.R.",
 		".......",
 		"T.....M",
 	]},
@@ -154,6 +155,7 @@ const CHAR_TEXT := {
 	"M": "ミミック\nふたの隙間から泡が漏れている",
 	"h": "気力の薬",
 	"c": "泡除けの灯火 (復活地点)",
+	"R": "清めの泉\nE で体の泡を洗い流す (ふだんは1回だけ。ここでは湧き直す)",
 }
 
 
@@ -310,7 +312,7 @@ static func build() -> Dictionary:
 	for i in ENEMY_BUTTONS.size():
 		var b: Array = ENEMY_BUTTONS[i]
 		pieces.append({"type": "gbutton", "cell": ARENA_ORG + Vector2i(1 + i * 2, 6), "code": b[0], "label": b[1]})
-	pieces.append({"type": "gbutton", "cell": ARENA_ORG + Vector2i(18, 6), "code": "clear", "label": "おかたづけ\n(呼んだ敵をみんな消す)"})
+	pieces.append({"type": "gbutton", "cell": ARENA_ORG + Vector2i(19, 6), "code": "clear", "label": "おかたづけ\n(呼んだ敵をみんな消す)"})
 	pieces.append({"type": "gwarp", "cell": ARENA_ORG + Vector2i(21, 6), "to": LOBBY_BACK, "label": "ロビーへ戻る"})
 	for x in [4, 16]:
 		signs.append({"type": "sign", "pos": _w(ARENA_ORG + Vector2i(x, 0), 3.9) + Vector3(0, 0, -1.4),

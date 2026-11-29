@@ -12,8 +12,11 @@ Godot 4.7 (GDScript, Forward+) の 3D アクションゲーム。シャボン玉
 - スクリプトは LF 改行・UTF-8 (BOM なし)。
 - 1 種類の罠・敵ごとに 1 スクリプト (`scripts/*.gd`)。マップ記号の一覧は `scripts/levels.gd` の先頭にある。
 - 罠・敵の配置は `scripts/level.gd` の `_spawn` (記号 → スクリプト)。ランダム生成の部屋テンプレートは `scripts/dungeon_gen.gd` の `TEMPLATES`。
-- オプション (ホーム画面 / ポーズの「オプション」) の値は `main.gd` の `opts` (`OPT_DEFAULTS`。settings.cfg の [options] に保存)、画面は `hud.gd` の `_build_options` (2 ページ。出現率の高度な設定は `_build_rates` と `main.gd` の `rates` / [rates])。各スクリプトからは `game.opt("名前")` で読む。
+- オプション (ホーム画面 / ポーズの「オプション」) の値は `main.gd` の `opts` (`OPT_DEFAULTS`。settings.cfg の [options] に保存)、画面は `hud.gd` の `_build_options` (3 ページ。出現率の高度な設定は `_build_rates` と `main.gd` の `rates` / [rates])。各スクリプトからは `game.opt("名前")` で読む。
 - ギャラリー (ホーム画面の「ギャラリー」) の展示は `scripts/gallery.gd`。新しい罠・敵はギャラリーにも置くと確認しやすい。
+- 「気力」の入った文を足したら、酸素版も `scripts/wording.gd` に足す (オプションの「ゲージの呼び方」。翻訳のしくみで差し替わるので、使う側は「気力」の文のまま書く。抜けは `lang_check.gd` が OXYGEN で知らせる)。酸素版でも苦しい・溺れる表現はしない。
+- 画面の文の差し替えは `lang.gd` の `_apply` に重ねる形: 英訳 → 酸素の言い方 (`wording.gd`) → プレイヤーが書き換えた文 (`line_book.gd`、オプションの「セリフの変更」)。書き換えた文に候補が複数あるときは `hud.show_message` が出すたびに選び直す。ゲームにメッセージを足したら `scripts/line_catalog.gd` の合う分類にも足す。主人公のひとりごとは `game.say("場面")` (場面は `line_book.gd` の `EVENTS`)。
+- 待機・歩き・もがきの動きは `scripts/motion.gd` の表 (`player.motion`)。変えられる画面は `motion_editor.gd`。それ以外の状態 (浮遊・ジャンプなど) は `player._animate` に直接書く。
 - 敵や罠が泡の種類を選ぶときは、層の一覧をそのまま使わず `game.bubble_kinds("対象", 一覧)` を通す (出現率の設定。対象は `scripts/rates.gd` の `TARGETS`)。返るのは割合どおりに並んだ一覧なので、`randi() % size()` でも順番に使ってもよい。ふだん決まった泡を使う撃ち方は `game.custom_kinds("対象")` なら一覧から選ぶ。新しい敵を足したら `ENEMIES` / `TARGETS` と、ランダム生成の敵の表にも入れる。
 
 ## 作品の方針 (本家の方針。改変版では自由に変えてよい)
@@ -31,6 +34,11 @@ Godot 4.7 (GDScript, Forward+) の 3D アクションゲーム。シャボン玉
   長さは `stick_dur()` を通す (オプションの「泡がくっついている時間」。昏睡 `sleep` は除く)。層の異変の allure / hypno は毎フレーム `status` に入れ直している。
   手錠・足かせは 4 つ全部ついた状態で、次の泡を受けると全身が包まれる (`add_bind`)。ギャラリーの C キーは `clear_bubbles()`。
 - 針で割れる「シャボン玉」を足すときは `target` に加えて `bubble_target` グループにも入れる (縮小中の小さな針 `needle.gd` の `tiny` は、シャボン玉を割れず、ほかの的は 2 回で 1 回ぶん)。
+- 中泡スライム (`mid_slime.gd`、記号 `d`) も同じ丸呑みを使う。呑む側は `belly_pos()` / `spit(broke)` / `exit_point()` / `on_player_left()` を持つ。
+- 中泡スライム入りの罠泡は `bubble_wall.gd` / `patrol.gd` の `hide_slime()` (目印は `mimic_eyes.gd`)。どれに入れるかは `level.gd` の `_place_mimics`、出てくる所は `release_mimic`。
+- 敗北して戻る / 層をやり直すときは、使ったアイテムを戻す (`main.keep_items` / `restore_items`、薬と泉は `level.restore_supplies`)。使うと減る持ち物や置き物を足したら、ここにも足す。
+- 清めの泉は `fountain.gd` (記号 `R`。ランダムの層の数は `levels.gd` の "fountains")。E を押したときだけ使う (泡をつけたまま楽しみたい人のため、触れただけでは使わない)。
+- 水の泡の見た目は `water_look.gd` + `shaders/water.gdshader` (酸素のときだけ。水の高さは頭まで / 腰まで。苦しがる・溺れる表現はしない)。
 - 丸呑み (巨大泡スライム `giant_slime.gd`) は `player.swallow()` → `spit_out()`。中にいる間は `captured` と `swallowed` が両方 true (ほかの泡は効かない)。抜けるのは `escape()` でもよく、そのとき `exit_point()` に出る。
 - 撮影モードは `photo.gd` (main の子。ALWAYS)。時間停止は `get_tree().paused`。カメラを借りている間は `player.locked()` / `player.view_fp()` を使う (`Input.is_action_just_pressed` や `first_person` を直接見ない → `player._just()`)。`H` で隠す 3D の案内板はグループ `sign3d`。層の移動などでは `photo.reset_camera()`。
 - 巡回の回廊で転がされている間は `player.ride` が回廊 (`bubble_loop.gd`) を指し、`captured` も true (転がりながら、もがける)。やめるときは `escape()` / `clear_effects()` が `release()` を呼ぶ。通路の当たりは距離ではなく「通路のマスの中で、道のり上の近さ」で見る (壁ぎわでもすり抜けない)。
@@ -39,7 +47,7 @@ Godot 4.7 (GDScript, Forward+) の 3D アクションゲーム。シャボン玉
 
 ## 確認のしかた
 - 文法チェック: `godot --headless --path . --check-only --script res://scripts/<file>.gd` (生成テストだけでは文法エラーが出ないことがある)
-- 英訳の抜け: `godot --headless --path . --script res://scripts/lang_check.gd` (MISSING / UNUSED / FORMAT が 0 になるまで直す)。英語の画面確認は `godot --path . -- --playtest=lang --shotdir=DIR`
+- 英訳の抜け: `godot --headless --path . --script res://scripts/lang_check.gd` (MISSING / UNUSED / FORMAT / OXYGEN / CATALOG が 0 になるまで直す)。英語の画面確認は `godot --path . -- --playtest=lang --shotdir=DIR`
 - ランダム生成の検証: `godot --headless --path . -- --gentest=300`
 - 自動プレイテスト (ウィンドウが必要): `godot --path . -- --playtest` (全体, 約10分) / `--playtest=new` (最新の追加分)
 - ブラウザ版: `godot --headless --path . --export-release "Web" build/web/index.html` で書き出し、

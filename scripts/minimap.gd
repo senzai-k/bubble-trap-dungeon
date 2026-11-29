@@ -54,6 +54,12 @@ func _draw() -> void:
 	var ec: Vector2i = lv.exit_cell
 	if ec.x >= 0 and lv.explored.has(ec):
 		draw_rect(Rect2(origin + Vector2(ec.x, ec.y) * S, Vector2(g, g)), Color(0.3, 1.0, 1.0, 1.0))
+	# 清めの泉 (かれると灰色)
+	for f in get_tree().get_nodes_in_group("fountain"):
+		if f.is_queued_for_deletion() or not lv.explored.has(lv.cell_of(f.global_position)):
+			continue
+		var fp := origin + Vector2(f.global_position.x, f.global_position.z) / 4.0 * S
+		draw_circle(fp, maxf(2.5, S * 0.45), Color(0.55, 0.55, 0.65, 0.9) if f.used else Color(0.3, 1.0, 0.75, 1.0))
 	var mp := origin + Vector2(pp.x, pp.z) / 4.0 * S
 	var yaw: float = p.yaw
 	var fwd := Vector2(-sin(yaw), -cos(yaw))

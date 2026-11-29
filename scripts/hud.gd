@@ -5,6 +5,11 @@ const FX = preload("res://scripts/fx.gd")
 const MinimapScript = preload("res://scripts/minimap.gd")
 const PlayerScript = preload("res://scripts/player.gd")
 const Lang = preload("res://scripts/lang.gd")
+const MotionEditor = preload("res://scripts/motion_editor.gd")
+const LinesEditor = preload("res://scripts/lines_editor.gd")
+
+# これらの画面の間は、遊びの表示 (ゲージ・地図など) を隠す
+const NO_PLAY_UI := ["title", "clear", "options", "rates", "motion", "lines"]
 const Rates = preload("res://scripts/rates.gd")
 # 画面の文は日本語で書く。英語モードでは Label が scripts/lang.gd の表で自動的に英語にする
 #  (%d などで組み立てる文だけは、組み立てる前に tr() で訳す)
@@ -114,6 +119,11 @@ var menu_buttons: Array = []
 var title_focus: Control
 var pause_focus: Control
 var options_focus: Control
+var motion_editor: Control
+var lines_editor: Control
+var speech_panel: PanelContainer      # 主人公のひとりごと (ふきだし)
+var speech_label: Label
+var speech_t := 0.0
 var opt_controls: Dictionary = {}   # オプションの名前 -> SpinBox / OptionButton
 var drain_hint: Label               # 気力の減りの説明 (「満タンから約○秒」を数字に合わせて作り直す)
 var gallery_hint: Label
@@ -160,6 +170,7 @@ func _ready() -> void:
 	root.theme = theme
 	_build_overlays()
 	_build_play_ui()
+	_build_speech()
 	_build_screens()
 	_build_photo_ui()
 	fade = _rect(root, Color(0, 0, 0, 0))
@@ -450,6 +461,18 @@ func _build_screens() -> void:
 
 	_build_options()
 	_build_rates()
+	var ms := _screen("motion", Color(0.03, 0.02, 0.1, 0.93))
+	_center_label(ms, "モーションの設定", 44, Color(1.0, 0.9, 1.0), 0.01, 0.0)
+	motion_editor = MotionEditor.new()
+	motion_editor.game = game
+	motion_editor.hud = self
+	ms.add_child(motion_editor)
+	var ls := _screen("lines", Color(0.03, 0.02, 0.1, 0.93))
+	_center_label(ls, "セリフの変更", 44, Color(1.0, 0.9, 1.0), 0.01, 0.0)
+	lines_editor = LinesEditor.new()
+	lines_editor.game = game
+	lines_editor.hud = self
+	ls.add_child(lines_editor)
 
 	var o := _screen("over", Color(0.12, 0.02, 0.12, 0.6))
 	over_label = _center_label(o, "泡に囚われてしまった…", 84, Color(1.0, 0.7, 0.9), 0.24, 0.0)
@@ -472,12 +495,12 @@ func _build_options() -> void:
 	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
 	_anchor(tabs, 0.5, 0.16, -600, 0, 1200, 48)
 	o.add_child(tabs)
-	for i in 2:
-		var tb := _button(tabs, ["遊びやすさ", "敵と泡の出現"][i], 24, show_option_page.bind(i))
+	for i in 3:
+		var tb := _button(tabs, ["遊びやすさ", "敵と泡の出現", "見た目と言葉"][i], 24, show_option_page.bind(i))
 		tb.custom_minimum_size = Vector2(300, 46)
 		tb.toggle_mode = true
 		opt_tabs.append(tb)
-	for i in 2:
+	for i in 3:
 		var grid := GridContainer.new()
 		grid.columns = 3
 		grid.add_theme_constant_override("h_separation", 22)
@@ -500,12 +523,13 @@ func _build_options() -> void:
 	dspin.value_changed.connect(func(_v: float) -> void: update_drain_hint())
 	opt_controls["drain_pct"] = dspin
 	update_drain_hint()
-	_opt_choice(g0, "slime_hold", "スライムの自動解放", ["オン", "オフ"], "巨大泡スライムに丸呑みされたとき。オフ: もがかないと出られず、\n抜けてもシャボン玉の中 (ゲージを2回ためる)")
+	_opt_choice(g0, "slime_hold", "スライムの自動解放", ["オン", "オフ"], "巨大泡スライム・中泡スライムに丸呑みされたとき。オフ: もがかないと\n出られず、抜けてもシャボン玉の中 (ゲージを2回ためる)")
 
 	# ---- 敵と泡の出現 ----
 	var g1: GridContainer = opt_pages[1]
 	_opt_choice(g1, "enemies", "敵の数", ["少ない", "ふつう", "多い", "とても多い"], "次に作られる層から反映 (ランダムの層)")
 	_opt_choice(g1, "traps", "罠の数", ["少ない", "ふつう", "多い"], "次に作られる層から反映 (ランダムの層)")
+	_opt_choice(g1, "mimic", "中泡スライム入りの罠泡", ["なし", "ふつう", "多い"], "割れる泡の壁や大シャボンに、ひそむことがある (次に作られる層から)")
 	var enemy_items: Array = ["標準"]
 	for c in Rates.ENEMIES:
 		enemy_items.append(Rates.ENEMY_NAMES[c])
@@ -521,10 +545,21 @@ func _build_options() -> void:
 	_lbl(g1, "敵ごとの出やすさと、敵・罠ごとの泡の割合を数で決める", 18, Color(0.8, 0.88, 1.0))
 	_lbl(g1, "", 18)
 
+	# ---- 見た目と言葉 ----
+	var g2: GridContainer = opt_pages[2]
+	_opt_choice(g2, "meter", "ゲージの呼び方", ["気力 (標準)", "酸素"], "「酸素」を選ぶと、ゲージやメッセージが酸素の言い方になる\n(ゲームの難しさは変わらない)")
+	_opt_choice(g2, "water_look", "水の泡の見た目 (酸素のとき)", ["頭まで", "腰まで", "オフ"], "閉じ込められた泡に水が入り、口もとから泡がのぼる\n(見た目だけ。水の高さを選べる)")
+	for item in [["キャラクターの動き", "モーションの設定…", func() -> void: game.open_motion(true), "待機・歩き・もがきの動きを、関節ごとに変える"],
+			["ゲームの文", "セリフの変更…", func() -> void: game.open_lines(true), "ゲームの文を書き換える / 主人公のひとりごとを足す"]]:
+		var sub_btn := _button(g2, item[1], 22, item[2])
+		sub_btn.custom_minimum_size = Vector2(240, 44)
+		g2.remove_child(sub_btn)      # 見出し → ボタン → 説明 の順に並べる
+		_opt_row(g2, item[0], sub_btn, item[3])
+
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 18)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_anchor(row, 0.5, 0.72, -600, 0, 1200, 46)
+	_anchor(row, 0.5, 0.74, -600, 0, 1200, 46)
 	o.add_child(row)
 	_button(row, "キャラクター変更 (K)", 22, func() -> void: game.cycle_skin())
 	var ln := _button(row, "L : English", 22, func() -> void: game.toggle_language())
@@ -724,8 +759,7 @@ func _update_photo_ui(delta: float) -> void:
 	if photo_panel.visible:
 		photo_label.text = ph.help_text()
 	photo_grid.visible = playing and ph.grid_on
-	play_ui.visible = screen_name != "title" and screen_name != "clear" and screen_name != "options" and screen_name != "rates" \
-		and (screen_name != "" or ph.ui_level == 0)
+	play_ui.visible = not NO_PLAY_UI.has(screen_name) and (screen_name != "" or ph.ui_level == 0)
 	for r in overlay_rects:
 		(r as Control).visible = ph.ui_level < 2 or screen_name != ""
 
@@ -798,7 +832,7 @@ func show_screen(sname: String) -> void:
 	screen_name = sname
 	for k in screens:
 		screens[k].visible = k == sname
-	play_ui.visible = sname != "title" and sname != "clear" and sname != "options" and sname != "rates"
+	play_ui.visible = not NO_PLAY_UI.has(sname)
 	if sname == "pause" and game != null:
 		update_seed_label()
 	if sname == "options":
@@ -808,11 +842,23 @@ func show_screen(sname: String) -> void:
 	if sname == "rates":
 		rates_focus = rate_tabs[rate_group]
 		_refresh_rates()
+	if sname == "motion":
+		motion_editor.open()
+	if sname == "lines":
+		lines_editor.open()
 	_update_photo_ui(0.0)
-	var f: Control = {"title": title_focus, "pause": pause_focus, "options": options_focus if opt_pages.is_empty() or (opt_pages[0] as Control).visible else opt_tabs[1],
-		"rates": rates_focus}.get(sname, null)
+	var f: Control = {"title": title_focus, "pause": pause_focus, "options": _options_focus(),
+		"rates": rates_focus, "motion": motion_editor.back_button, "lines": lines_editor.back_button}.get(sname, null)
 	if f != null:
 		f.grab_focus.call_deferred()
+
+
+# オプションを開いたとき (もどったとき) に選ぶ部品: 1ページ目は入力欄、ほかのページはそのページのタブ
+func _options_focus() -> Control:
+	for i in range(1, opt_pages.size()):
+		if (opt_pages[i] as Control).visible:
+			return opt_tabs[i]
+	return options_focus
 
 
 func update_seed_label() -> void:
@@ -820,8 +866,78 @@ func update_seed_label() -> void:
 
 
 func show_message(text: String, dur: float = 3.0) -> void:
+	if text != "":
+		Lang.reroll()          # 候補がいくつかある文は、出すたびに選び直す
+		msg_label.text = ""    # 同じ文が続いても、作り直させる
 	msg_label.text = text
 	msg_t = dur
+
+
+# ---- 主人公のひとりごと ----
+
+func _build_speech() -> void:
+	speech_panel = PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(1.0, 0.98, 1.0, 0.92)
+	sb.border_color = Color(0.75, 0.6, 1.0, 0.95)
+	sb.set_border_width_all(3)
+	sb.set_corner_radius_all(20)
+	sb.content_margin_left = 20.0
+	sb.content_margin_right = 20.0
+	sb.content_margin_top = 8.0
+	sb.content_margin_bottom = 10.0
+	speech_panel.add_theme_stylebox_override("panel", sb)
+	speech_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	speech_label = Label.new()
+	speech_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED    # 書いたとおりに出す
+	speech_label.add_theme_font_size_override("font_size", 24)
+	speech_label.add_theme_color_override("font_color", Color(0.22, 0.12, 0.35))
+	speech_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	speech_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	speech_panel.add_child(speech_label)
+	speech_panel.visible = false
+	play_ui.add_child(speech_panel)
+
+
+func show_speech(text: String, dur: float = 3.2) -> void:
+	speech_label.text = text
+	# 長い文は折り返す
+	var wide: float = speech_label.get_theme_font("font").get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x
+	speech_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if wide > 520.0 else TextServer.AUTOWRAP_OFF
+	speech_label.custom_minimum_size = Vector2(520.0, 0.0) if wide > 520.0 else Vector2.ZERO
+	speech_t = dur
+	speech_panel.visible = true
+	speech_panel.reset_size()
+	_move_speech()
+
+
+func clear_speech() -> void:
+	speech_t = 0.0
+	if speech_panel != null:
+		speech_panel.visible = false
+
+
+func speech_busy() -> bool:
+	return speech_t > 0.0
+
+
+# 頭の上に出す。一人称や、頭が画面の外のときは、下のほうのまん中に
+func _move_speech() -> void:
+	var p = game.player
+	var view: Vector2 = root.get_viewport_rect().size
+	speech_panel.size = speech_panel.get_combined_minimum_size()
+	var sz: Vector2 = speech_panel.size
+	var at := Vector2(view.x * 0.5, view.y * 0.62)
+	var head: Vector3 = p.global_position + Vector3(0, 2.15 * p.size_scale + p.float_y, 0)
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	if cam != null and not p.view_fp() and not cam.is_position_behind(head):
+		var s := cam.unproject_position(head)
+		if s.x > 0.0 and s.x < view.x and s.y > 0.0 and s.y < view.y:
+			at = s
+	var pos := at - Vector2(sz.x * 0.5, sz.y)
+	pos.x = clampf(pos.x, 16.0, view.x - sz.x - 16.0)
+	pos.y = clampf(pos.y, 170.0, view.y - sz.y - 220.0)
+	speech_panel.position = pos
 
 
 func set_over(lives_left: int) -> void:
@@ -875,10 +991,19 @@ func _process(delta: float) -> void:
 		return
 	_update_photo_ui(delta)
 	var p = game.player
+	if speech_t > 0.0:
+		if not get_tree().paused:
+			speech_t -= delta
+		speech_panel.modulate.a = _fade_alpha(speech_t, 0.4)
+		if speech_t <= 0.0:
+			speech_panel.visible = false
+		else:
+			_move_speech()
 	gallery_hint.visible = game.gallery_mode and game.state == game.PLAY
 	var ratio: float = clampf(p.hp / p.max_hp, 0.0, 1.0)
 	hp_fill.offset_right = hp_fill.offset_left + 320.0 * ratio
-	hp_fill.color = Color(1.0, 0.45, 0.7) if ratio > 0.3 else Color(1.0, 0.25, 0.3).lerp(Color.WHITE, 0.3 + 0.3 * sin(blink * 10.0))
+	var full_col := Color(0.35, 0.78, 1.0) if game.opt("meter") == 1 else Color(1.0, 0.45, 0.7)
+	hp_fill.color = full_col if ratio > 0.3 else Color(1.0, 0.25, 0.3).lerp(Color.WHITE, 0.3 + 0.3 * sin(blink * 10.0))
 	hp_label.text = str(int(ceil(p.hp)))
 	key_label.text = tr("虹のしずく × %d") % p.keys
 	charm_label.text = tr("泡除けの護符 × %d  [Q]") % p.charms

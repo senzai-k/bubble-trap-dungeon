@@ -115,6 +115,7 @@ func _process(delta: float) -> void:
 					game.set_prompt("気力は満タンだ (薬はあとで取りに来られる)")
 				else:
 					p.heal(35.0)
+					game.level.drunk_potions.append(position)
 					game.sfx.play("heal")
 					game.message("気力の薬を飲んだ。気力が回復した!")
 					queue_free()

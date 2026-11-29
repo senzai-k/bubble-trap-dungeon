@@ -5,10 +5,14 @@ extends SceneTree
 #  ・MISSING  : 英訳がない文 (画面に出ない文なら無視してよい)
 #  ・UNUSED   : どこにも使われていない英訳 (文を変えたときの消し忘れ)
 #  ・FORMAT   : %d などの数や並びが日本語と英語で合っていない
+#  ・OXYGEN   : 酸素の言い方 (wording.gd) の抜け・消し忘れ・数の並びの違い
+#  ・CATALOG  : 「セリフの変更」の分類 (line_catalog.gd) に、もう無い文が残っている / 同じ文が2回ある
 # main.gd の「開発用テスト」より後ろ (自動テスト) と、モデルのボーン名は調べない。
 
 const Lang = preload("res://scripts/lang.gd")
-const SKIP_FILES := ["lang.gd", "lang_check.gd", "skin_test.gd"]
+const Wording = preload("res://scripts/wording.gd")
+const Catalog = preload("res://scripts/line_catalog.gd")
+const SKIP_FILES := ["lang.gd", "lang_check.gd", "skin_test.gd", "wording.gd", "line_catalog.gd"]
 
 var jp := RegEx.new()
 var bone := RegEx.new()
@@ -38,6 +42,13 @@ func _init() -> void:
 			if not Lang.EN.has(s):
 				missing += 1
 				print("MISSING  %s:%d  %s" % [f, lit[1], s.replace("\n", "\\n")])
+	# 分類の見出しは画面に出るので、英訳が要る
+	for c in Catalog.CATEGORIES:
+		var title: String = c[1]
+		found[title] = true
+		if not Lang.EN.has(title):
+			missing += 1
+			print("MISSING  line_catalog.gd  %s" % title)
 	var unused := 0
 	var bad := 0
 	for k in Lang.EN:
@@ -47,8 +58,31 @@ func _init() -> void:
 		if _fmts(k) != _fmts(Lang.EN[k]):
 			bad += 1
 			print("FORMAT   %s  →  %s" % [String(k).replace("\n", "\\n"), String(Lang.EN[k]).replace("\n", "\\n")])
-	print("lang_check: %d entries, missing %d, unused %d, format mismatch %d" % [Lang.EN.size(), missing, unused, bad])
-	quit(1 if missing + bad > 0 else 0)
+	var oxy := 0
+	for k in Lang.EN:
+		if String(k).contains("気力") and not Wording.OXY.has(k) and not Wording.KEEP.has(k):
+			oxy += 1
+			print("OXYGEN   no oxygen wording: %s" % String(k).replace("
+", "\n"))
+	for k in Wording.OXY:
+		if not Lang.EN.has(k):
+			oxy += 1
+			print("OXYGEN   not used any more: %s" % String(k).replace("
+", "\n"))
+		elif _fmts(k) != _fmts(Wording.OXY[k][0]) or _fmts(k) != _fmts(Wording.OXY[k][1]):
+			oxy += 1
+			print("OXYGEN   format mismatch: %s" % String(k).replace("
+", "\n"))
+	var cat := 0
+	var listed := {}
+	for c in Catalog.CATEGORIES:
+		for k in c[2]:
+			if not Lang.EN.has(k) or listed.has(k):
+				cat += 1
+				print("CATALOG  %s" % String(k).replace("\n", "\\n"))
+			listed[k] = true
+	print("lang_check: %d entries, missing %d, unused %d, format mismatch %d, oxygen wording %d, catalog %d" % [Lang.EN.size(), missing, unused, bad, oxy, cat])
+	quit(1 if missing + bad + oxy + cat > 0 else 0)
 
 
 func _fmts(s: String) -> Array:

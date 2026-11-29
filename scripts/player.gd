@@ -4,7 +4,9 @@ extends CharacterBody3D
 const FX = preload("res://scripts/fx.gd")
 const NeedleScript = preload("res://scripts/needle.gd")
 const SkinLoader = preload("res://scripts/skin_loader.gd")
+const Motion = preload("res://scripts/motion.gd")
 const Lang = preload("res://scripts/lang.gd")
+const WaterLook = preload("res://scripts/water_look.gd")
 
 const SPEED := 6.5
 const JUMP_V := 8.6
@@ -48,7 +50,7 @@ const FLOAT_HIGH := 0.45       # 同じく、いちばん高いとき
 const FLOAT_PERIOD := 3.0      # 浮き沈み 1 回の秒数
 const STICK_FOREVER := 999       # オプションの「泡がくっついている時間」がこれ以上なら消えない
 const FOREVER_T := 1.0e9
-const OPT_STD := {"stick_time": 0, "film": 1, "drain_pct": 100, "stack": 0, "slime_hold": 0}
+const OPT_STD := {"stick_time": 0, "film": 1, "drain_pct": 100, "stack": 0, "slime_hold": 0, "meter": 0, "water_look": 0}
 const SWALLOW_POWER := 14.0      # 自動で吐き出さない設定のとき、中から抜け出すのに必要な連打の量 (膜のかたさで変わる)
 const RING_Y := 0.9              # 浮遊の浮き輪の高さ (標準の体の腰。モデルでは足の付け根に合わせる)
 const BATH_CLING := 2.4          # 泡風呂の中を歩くと、この秒数ごとに泡がひとつくっつく
@@ -56,28 +58,7 @@ const STRUGGLE_ACTIONS := ["jump", "attack", "move_l", "move_r", "move_f", "move
 const CAM_MIN := 1.4             # マウスホイールで寄れる一番近い距離
 const CAM_MAX := 12.0            # 一番遠い距離
 
-# ---- シャボン玉の中でもがくポーズ ----
-#  角度はラジアン (1.0 ≒ 57度)。モデルの向きで  x: 前(+)/後(-) に振る   y: ひねる   z: 横に開く (右手足は +、左手足は - で外側)
-#  base  : いつもの姿勢
-#  push  : 連打した瞬間に加わる量 (連打するほど大きく動く)
-#  wave  : 連打中の じたばた の振れ幅 (freq の速さで sin 波)
-#  idle  : 連打していなくても、ゆっくり揺れる幅 (idle_freq の速さ)
-#  phase : 揺れのずれ (左右で逆にすると交互に動く)
-#  elbow / knee / spine / head は、読み込んだキャラクターモデル (skins) のひじ・ひざ・背骨・頭に効く (標準の体には無い関節)
-const STRUGGLE := {
-	"arm_r":   {"base": Vector3(-0.5, 0.0, 1.7),  "push": Vector3(-0.6, 0, 0), "wave": Vector3(0, 0, 0.35), "freq": 16.0, "phase": 0.0},
-	"arm_l":   {"base": Vector3(-0.5, 0.0, -1.7), "push": Vector3(-0.6, 0, 0), "wave": Vector3(0, 0, -0.35), "freq": 16.0, "phase": 0.0},
-	"leg_r":   {"base": Vector3(0.5, 0.0, 0.15),  "wave": Vector3(0.6, 0, 0), "freq": 13.0, "phase": 0.0, "idle": Vector3(0.12, 0, 0), "idle_freq": 1.3},
-	"leg_l":   {"base": Vector3(-0.3, 0.0, -0.15), "wave": Vector3(-0.6, 0, 0), "freq": 13.0, "phase": 0.0, "idle": Vector3(-0.12, 0, 0), "idle_freq": 1.3},
-	"elbow_r": {"base": Vector3(0.9, 0, 0), "wave": Vector3(0.4, 0, 0), "freq": 16.0, "phase": 1.2},
-	"elbow_l": {"base": Vector3(0.9, 0, 0), "wave": Vector3(0.4, 0, 0), "freq": 16.0, "phase": 1.2},
-	"knee_r":  {"base": Vector3(-0.8, 0, 0), "wave": Vector3(-0.5, 0, 0), "freq": 13.0, "phase": 0.8},
-	"knee_l":  {"base": Vector3(-0.4, 0, 0), "wave": Vector3(-0.5, 0, 0), "freq": 13.0, "phase": 2.4},
-	"spine":   {"base": Vector3(-0.15, 0, 0), "push": Vector3(-0.15, 0, 0), "idle": Vector3(0, 0.12, 0.05), "idle_freq": 0.9},
-	"head":    {"base": Vector3(0.1, 0, 0), "wave": Vector3(0, 0.25, 0), "freq": 9.0, "idle": Vector3(0.08, 0, 0), "idle_freq": 1.1},
-}
-# シャボン玉の中で体全体がゆっくり回る量 (x / z の揺れ幅、y は 1 秒あたりの回転)
-const STRUGGLE_BODY := Vector3(0.3, 0.5, 0.25)
+# 待機・歩き・もがきの動きは motion.gd の表 (オプションの「モーションの設定」で変えられる。いまの値は motion)
 
 var game
 var hp := 100.0
@@ -169,6 +150,9 @@ var joints: Dictionary = {}     # "elbow_r" "elbow_l" "knee_r" "knee_l" "spine" 
 var cam_dist := 5.0
 var cap_bubble: MeshInstance3D
 var cap_mat: ShaderMaterial
+var cap_tint := CAP_TINT        # いまの閉じ込めの泡の色 (水の泡の見た目のときは、描くときに水色にする)
+var cap_tint_amount := 0.12
+var water: Node3D               # 水の泡の見た目 (water_look.gd)
 var bind_bubbles: Array = []
 var leg_ball: MeshInstance3D
 var sticky_bits: Array = []
@@ -183,6 +167,7 @@ var skin_root: Node3D
 var skin_sk: Skeleton3D
 var skin_rig: Array = []
 var skin_path := ""
+var motion: Dictionary = Motion.defaults()   # いまのキャラクターの動き (motion.gd)
 
 
 func _ready() -> void:
@@ -347,6 +332,11 @@ func _build_model() -> void:
 	cap_bubble.visible = false
 	add_child(cap_bubble)
 
+	water = WaterLook.new()
+	water.player = self
+	water.game = game
+	add_child(water)
+
 	shield_bubble = FX.bubble(1.05, Color(1.0, 0.85, 0.4), 0.4, 0.03)
 	FX.set_hard(shield_bubble.material_override)
 	shield_bubble.material_override.set_shader_parameter("alpha_mul", 0.45)
@@ -424,6 +414,8 @@ func _photo_cam() -> bool:
 
 func _input(event: InputEvent) -> void:
 	if game != null and game.get("photo") != null and game.photo.takes_mouse():
+		return
+	if game != null and game.get("options_open"):
 		return
 	# マウスホイール: 三人称のとき、プレイヤーを中心にカメラを寄せる / 引く
 	if event is InputEventMouseButton and event.pressed and not first_person:
@@ -542,6 +534,30 @@ func _opt_drain() -> float:
 	return clampi(_opt("drain_pct"), 0, DRAIN_PCT_MAX) / 100.0
 
 
+# 水の泡の見た目 (呼び方が「酸素」で、見た目がオフでないとき)
+func water_bubble() -> bool:
+	return _opt("meter") == 1 and _opt("water_look") != 2
+
+
+# 閉じ込めの泡の色と、中の水
+func _update_water(delta: float) -> void:
+	if captured and not swallowed:
+		var tint := cap_tint
+		var amount := cap_tint_amount
+		# 帰還や泡魅了など、色で見分ける泡はそのままの色にする
+		if water_bubble() and cap_tint == CAP_TINT:
+			tint = Color(0.35, 0.75, 1.0)
+			amount = 0.42
+		cap_mat.set_shader_parameter("tint", tint)
+		cap_mat.set_shader_parameter("tint_amount", amount)
+	var on: bool = water_bubble() and captured and not swallowed and cap_bubble.visible
+	if on:
+		var want: float = WaterLook.LEVEL_WAIST if _opt("water_look") == 1 else WaterLook.LEVEL_HEAD
+		if water.level != want:
+			water.set_level(want)
+	water.update(delta, on, cap_bubble.position.y, cap_bubble.scale.x, cap_pulse)
+
+
 func _opt_film() -> float:
 	return [0.6, 1.0, 1.5, 2.2][clampi(_opt("film"), 0, 3)]
 
@@ -599,6 +615,57 @@ func refresh_pose(delta: float) -> void:
 
 # ---- 好きなキャラクターのモデル ----
 
+# いまのキャラクターで、その関節が動くか
+func joint_driven(j: String) -> bool:
+	if skin_path == "":
+		return j in SkinLoader.LIMBS     # 標準の体は腕と足だけ
+	for r in skin_rig:
+		if r["limb"] == j:
+			return true
+	return false
+
+
+# 関節の名前から、動かすノード
+func _joint_node(j: String) -> Node3D:
+	match j:
+		"arm_r":
+			return arm_r
+		"arm_l":
+			return arm_l
+		"leg_r":
+			return leg_r
+		"leg_l":
+			return leg_l
+	return joints.get(j)
+
+
+# ---- モーション設定のプレビュー用の人形 (motion_editor.gd) ----
+
+func setup_as_doll() -> void:
+	set_process(false)
+	set_physics_process(false)
+	set_process_input(false)
+	camera.current = false
+	lantern.light_energy = 0.35
+
+
+# 動きの表どおりのポーズにする (ゲーム中のような、なめらかなつなぎはしない)
+func preview_pose(kind: String, time: float, amp: float, spin: bool) -> void:
+	var pose := Motion.pose(motion, kind, time, amp)
+	for jn in pose:
+		_joint_node(jn).rotation = pose[jn]
+	var bw: Vector3 = motion["body"]
+	if kind == "struggle" and spin:
+		tilt.rotation = Vector3(sin(time * 0.9) * bw.x, time * bw.y, cos(time * 0.7) * bw.z)
+	else:
+		tilt.rotation = Vector3.ZERO
+	tilt.position.y = 0.95
+	cap_bubble.visible = kind == "struggle"
+	cap_bubble.scale = Vector3.ONE * 1.3
+	cap_bubble.position.y = 0.95
+	_pose_skin()
+
+
 # path = "" で標準の体に戻す。失敗したらエラーの文を返す
 func apply_skin(path: String) -> String:
 	if skin_root != null:
@@ -607,6 +674,7 @@ func apply_skin(path: String) -> String:
 	skin_sk = null
 	skin_rig.clear()
 	skin_path = ""
+	motion = Motion.set_for(Motion.STANDARD_KEY)
 	ring_h = RING_Y
 	float_ring.position.y = ring_h
 	for m in body_meshes:
@@ -620,6 +688,7 @@ func apply_skin(path: String) -> String:
 	skin_root.name = "Skin"
 	model.add_child(skin_root)
 	skin_path = path
+	motion = Motion.set_for(Motion.key_of(path))
 	for m in body_meshes:
 		(m as Node3D).visible = false
 	for mi in skin_root.find_children("*", "GeometryInstance3D", true, false):
@@ -664,7 +733,7 @@ func apply_skin(path: String) -> String:
 				break
 		if absf(phi) > 1.75 or not (limb in ["arm_r", "arm_l", "leg_r", "leg_l"]):
 			phi = 0.0
-		skin_rig.append({"bone": i, "pivot": pivots[limb], "qpg": qpg, "qrest": qrest, "phi": phi, "f": f})
+		skin_rig.append({"bone": i, "limb": limb, "pivot": pivots[limb], "qpg": qpg, "qrest": qrest, "phi": phi, "f": f})
 	_pose_skin()
 	return ""
 
@@ -1022,10 +1091,10 @@ func _carry_done() -> void:
 	game.message("シャボン玉が止まった! 連打で割って脱出しよう!")
 
 
-# ---- 丸呑み (巨大泡スライム) ----
+# ---- 丸呑み (巨大泡スライム・中泡スライム) ----
 
 # スライムの中に取り込まれる。泡の盾があれば、はじき返して false
-func swallow(by: Node3D, dur: float) -> bool:
+func swallow(by: Node3D, dur: float, escape_power: float = SWALLOW_POWER) -> bool:
 	if frozen or captured or invuln > 0.0:
 		return false
 	if _use_shield():
@@ -1037,7 +1106,7 @@ func swallow(by: Node3D, dur: float) -> bool:
 	swallow_total = dur
 	cap_time = 0.0
 	cap_progress = 0.0
-	cap_strength = SWALLOW_POWER * _opt_film()
+	cap_strength = escape_power * _opt_film()
 	cap_base = cap_strength
 	cap_pulse = 0.0
 	cap_bubble.visible = false
@@ -1051,6 +1120,7 @@ func swallow(by: Node3D, dur: float) -> bool:
 	return_t = 0.0
 	game.stat_captures += 1
 	game.sfx.play("capture")
+	_say("swallow")
 	return true
 
 
@@ -1112,6 +1182,7 @@ func spit_out(drift: Vector3, kind: String, power: float, broke_out: bool = fals
 		else:
 			msg = tr("ずぼっ! もがいてスライムの体から抜け出した! …けれどシャボン玉に包まれたまま。【%s】の泡も残っている…") % tr(STATUS_NAMES.get(kind, kind))
 	capture(power, msg, {"force": true})
+	_say("spit")
 	velocity = drift
 	cap_drift = drift.normalized() * 0.9
 	cap_drift_t = 1.8
@@ -1141,6 +1212,7 @@ func struggle(amount: float) -> void:
 		return
 	cap_progress += amount
 	cap_pulse = 1.0
+	_say("struggle")
 	if squeak_cd <= 0.0:
 		squeak_cd = 0.07
 		game.sfx.play("squeak", -5.0, 0.9 + 0.5 * cap_progress / maxf(cap_strength, 1.0))
@@ -1265,8 +1337,10 @@ func capture(power: float, msg: String = "", opts: Dictionary = {}) -> void:
 	var tint: Color = opts.get("tint", CAP_TINT)
 	if tint == CAP_TINT and has_status("allure"):
 		tint = FX.kind_color("allure")
+	cap_tint = tint
+	cap_tint_amount = 0.12 if tint == CAP_TINT else 0.45
 	cap_mat.set_shader_parameter("tint", tint)
-	cap_mat.set_shader_parameter("tint_amount", 0.12 if tint == CAP_TINT else 0.45)
+	cap_mat.set_shader_parameter("tint_amount", cap_tint_amount)
 	_clear_cling()
 	cap_bubble.visible = true
 	cap_bubble.scale = Vector3.ONE * 0.3
@@ -1284,6 +1358,13 @@ func capture(power: float, msg: String = "", opts: Dictionary = {}) -> void:
 	if has_status("hypno"):
 		msg += "  " + tr("(催眠でもがく力が抜けていく…)")
 	game.message(msg)
+	_say("capture")
+
+
+# 主人公のひとりごと (セリフの変更で足した人だけ出る)
+func _say(event: String) -> void:
+	if game != null and game.has_method("say"):
+		game.say(event)
 
 
 # ころころ… シャボン玉ごと転がされて path の終わりまで運ばれる (ほかの泡に閉じ込められていても、包み直して運ぶ)
@@ -1328,6 +1409,7 @@ func escape() -> void:
 	FX.pop(game.level, global_position + Vector3(0, 0.95, 0), CAP_TINT, 1.3)
 	game.sfx.play("bigpop")
 	game.stat_escapes += 1
+	_say("escape")
 
 
 func knock(v: Vector3, t: float = 0.45) -> void:
@@ -1386,6 +1468,8 @@ func add_bind(n: int = 1, msg: String = "") -> void:
 	elif extended:
 		text += "  " + tr("(前からの泡の時間も延びた)")
 	game.message(text)
+	if not got.is_empty():
+		_say("bind")
 
 
 func apply_status(kind: String, dur: float = -1.0) -> void:
@@ -1407,9 +1491,20 @@ func apply_status(kind: String, dur: float = -1.0) -> void:
 		game.message(tr("同じ泡が重なって【%s】の時間が延びた! (のこり %d 秒)") % [tr(STATUS_NAMES.get(kind, kind)), ceili(float(status[kind]))], 2.5)
 	else:
 		game.message(STATUS_MSG.get(kind, "泡の呪いを受けた!"))
+	_say("status")
 
 
-# ギャラリーの C キー: 体についた泡 (閉じ込め・手錠足かせ・状態異常) をぜんぶはじく
+# 清めの泉で洗い流せる泡がついているか (層の異変の効果は数えない)
+func has_removable_bubbles() -> bool:
+	if bind_count() > 0 or land_stick > 0.0:
+		return true
+	for k in status:
+		if k != gimmick():
+			return true
+	return false
+
+
+# ギャラリーの C キー / 清めの泉: 体についた泡 (閉じ込め・手錠足かせ・状態異常) をぜんぶはじく
 func clear_bubbles() -> bool:
 	var had := captured or bind_count() > 0 or land_stick > 0.0
 	for k in status.keys():
@@ -1527,6 +1622,7 @@ func _animate(delta: float) -> void:
 	tilt.position.y = 0.95 * size_scale + float_y
 	shield_bubble.position.y = 0.95 + float_y
 	cap_bubble.position.y = 0.95 * size_scale
+	_update_water(delta)
 	model.visible = captured or invuln <= 0.0 or int(invuln * 14.0) % 2 == 0
 
 	if captured:
@@ -1542,18 +1638,14 @@ func _animate(delta: float) -> void:
 			cap_bubble.rotate(ax.normalized(), delta * spd / 1.3)
 		else:
 			# シャボン玉の中でゆっくり回りながらもがく
-			var bw := STRUGGLE_BODY
+			var bw: Vector3 = motion["body"]
 			tilt.rotation = Vector3(sin(cap_time * 0.9) * bw.x, tilt.rotation.y + delta * bw.y, cos(cap_time * 0.7) * bw.z)
-		var parts := {"arm_r": arm_r, "arm_l": arm_l, "leg_r": leg_r, "leg_l": leg_l}
-		for k in STRUGGLE:
-			var node: Node3D = parts[k] if parts.has(k) else joints.get(k)
-			if node != null:
-				node.rotation = _struggle_rot(STRUGGLE[k], s)
+		var struggle_pose := Motion.pose(motion, "struggle", cap_time, s)
+		for jn in struggle_pose:
+			_joint_node(jn).rotation = struggle_pose[jn]
 		return
-	for jn in joints:
-		var jv: Node3D = joints[jn]
-		jv.rotation = jv.rotation.lerp(Vector3.ZERO, minf(1.0, delta * 10.0))
 
+	var pose := {}      # 表から作る動き (待機・歩き)。ほかの状態では空のまま
 	tilt.rotation = Vector3(0, face_yaw, 0)
 	var hv := Vector2(velocity.x, velocity.z).length()
 	var ar := Vector3.ZERO
@@ -1596,15 +1688,18 @@ func _animate(delta: float) -> void:
 		ll.x = -0.3
 	elif hv > 0.5:
 		walk_phase += delta * hv * 1.9
-		var sw := sin(walk_phase) * minf(hv / SPEED, 1.2) * 0.8
-		lr.x = sw
-		ll.x = -sw
-		ar.x = -sw * 0.8
-		al.x = sw * 0.8
+		pose = Motion.pose(motion, "walk", walk_phase, minf(hv / SPEED, 1.2))
 	else:
-		var br := sin(Time.get_ticks_msec() * 0.002) * 0.04
-		ar.z = 0.08 + br
-		al.z = -0.08 - br
+		pose = Motion.pose(motion, "idle", Time.get_ticks_msec() * 0.001, 1.0)
+	if not pose.is_empty():
+		ar = pose["arm_r"]
+		al = pose["arm_l"]
+		lr = pose["leg_r"]
+		ll = pose["leg_l"]
+	# ひじ・ひざ・背骨・頭 (読み込んだモデルだけ動く)
+	for jn in joints:
+		var jv: Node3D = joints[jn]
+		jv.rotation = jv.rotation.lerp(pose.get(jn, Vector3.ZERO), minf(1.0, delta * (10.0 if pose.is_empty() else 18.0)))
 	if throw_t > 0.0:
 		ar = Vector3(2.4 * (throw_t / 0.2) + 0.4, 0, 0.1)
 	var k := minf(1.0, delta * 18.0)
@@ -1728,16 +1823,6 @@ func _clear_cling() -> void:
 	for e in cling:
 		(e["node"] as Node).queue_free()
 	cling.clear()
-
-
-# STRUGGLE の表から、その瞬間の関節の角度を求める (s = 連打の勢い 0〜1)
-func _struggle_rot(e: Dictionary, s: float) -> Vector3:
-	var r: Vector3 = e.get("base", Vector3.ZERO)
-	r += (e.get("push", Vector3.ZERO) as Vector3) * s
-	var ph: float = e.get("phase", 0.0)
-	r += (e.get("wave", Vector3.ZERO) as Vector3) * sin(cap_time * float(e.get("freq", 12.0)) + ph) * s
-	r += (e.get("idle", Vector3.ZERO) as Vector3) * sin(cap_time * float(e.get("idle_freq", 1.0)) + ph)
-	return r
 
 
 func update_camera(delta: float) -> void:

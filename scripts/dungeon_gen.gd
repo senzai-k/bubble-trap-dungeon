@@ -835,6 +835,15 @@ static func _try(cfg: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 		var info: Dictionary = room_info[rng.randi() % room_info.size()]
 		if not info["rooms"].has(start_r):
 			place.call(info, "h", false)
+	# 清めの泉: 仕掛け部屋とスタートの部屋を避けて、別々の部屋に置く (大きさがあるので仕掛けのそばには置かない)
+	var fountain_left: int = cfg.get("fountains", 0)
+	for info in _shuffled(room_info, rng):
+		if fountain_left <= 0:
+			break
+		if info["rooms"].has(start_r) or info["set"] != "":
+			continue
+		if place.call(info, "R", false):
+			fountain_left -= 1
 
 	# ---- 追加の敵と、壁の泡大砲・送風機 ----
 	var extra_e: float = cfg.get("extra_enemies", 0.0)

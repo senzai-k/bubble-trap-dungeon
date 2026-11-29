@@ -46,7 +46,7 @@ The layout of the dungeon changes every time you play.
   Left click      Throw a needle (pops bubbles and attacks enemies; aim snaps slightly toward nearby targets)
   SPACE           Jump
   SHIFT           Dash (a short burst)
-  E               Open treasure chests / press a Gallery button again
+  E               Open treasure chests / use a Cleansing Spring / press a Gallery button again
   Q               Use a Bubbleward Charm (instantly escape when trapped)
   V               Switch between first-person and third-person view
   Mouse wheel     Zoom the camera in / out (third-person view)
@@ -79,10 +79,25 @@ The layout of the dungeon changes every time you play.
     - When your Spirit runs out, one of the "Flames" in your heart (Flames ●●● at the top left) goes out,
       and you restart from the last "Warding Lantern" you lit.
     - When all your Flames go out, you start over from the entrance of a brand-new dungeon.
+    - When you restart from a lantern, or use "Restart this floor" (R), the items you used come back.
+        Charms, Bubble Shield, Spread Needles ... refilled up to what you had when you entered the floor or lit a
+                               lantern, whichever is more (nothing you picked up since is taken away).
+        Spirit Potions, Cleansing Springs ... the ones used on that floor are back where they were.
+      (When all your Flames go out and you start over, you get the starting items.)
     - Walk up to a "Warding Lantern" (a small flame on a stone pedestal) to light it; it also restores your Spirit.
       Always light them when you find them.
     - Collect 3 "Flame Shards" to gain one more Flame (up to 5).
     - The only ways to restore Spirit are "Spirit Potions" and lighting a lantern.
+    - With "Name of the gauge" in Options you can call it "Oxygen" instead of "Spirit" (only the words change).
+
+  ◇ Cleansing Spring
+    - A white basin full of water. Press E next to it to wash off every bubble stuck to you
+      (cuffs & shackles, Slow and the other status effects). It works only once, then it runs dry.
+    - Walking up to it doesn't use it. If you'd rather keep your bubbles, just walk past.
+    - It can't be used when nothing is stuck to you (the water stays).
+    - It can't be used while you're trapped in a bubble. Floor anomalies and your Spirit are not changed.
+    - There is one on Floor 1 and two each on Floors 2 and 3. They show as teal dots on the map (grey once dry).
+      Restarting the floor (R), or restarting from a lantern after being defeated, refills them.
 
   ◇ Needles
     - You can throw up to 4 in a row. Once they're used up, they come back one at a time about every 0.8 seconds.
@@ -105,7 +120,7 @@ The layout of the dungeon changes every time you play.
 ■ Options
   Open them with [Options] on the title screen or the pause screen. They apply to both the main game and the Gallery,
   and are remembered next time. Press ESC or [Back] to return.
-  Switch pages with [Play settings] and [Enemy & bubble rates] at the top.
+  Switch pages with [Play settings], [Enemy & bubble rates] and [Looks & words] at the top.
 
   ◇ Play settings
     Bubble stick time (sec)
@@ -129,7 +144,7 @@ The layout of the dungeon changes every time you play.
         Full bar to empty: 10 -> about 200 s / 40 -> about 50 s / 100 -> about 20 s / 500 -> about 4 s
         (also shown next to the input box). It applies inside the Giant Bubble Slime too.
     Slime lets you go
-        What happens when the Giant Bubble Slime swallows you.
+        What happens when the Giant Bubble Slime or a Medium Bubble Slime swallows you.
         On (the default): after a few seconds it spits you out, wrapped in a bubble.
         Off: it won't spit you out. As with an ordinary bubble, you have to mash to fill the gauge to get out.
              You're still wrapped in a bubble once you're out, so you fill the gauge twice.
@@ -140,6 +155,10 @@ The layout of the dungeon changes every time you play.
         Few / Normal / Many / Lots. Applies from the next floor that gets generated (random floors only).
     Number of traps
         Few / Normal / Many. The number of bubble traps, wall bubble cannons and so on. Applies from the next floor generated.
+    Decoy slime bubbles
+        None / Normal (the default; 1-2 per floor) / Many (4-5 per floor).
+        A Medium Bubble Slime hides in a few of the poppable bubble walls and patrolling big bubbles.
+        Applies from the next floor generated. Floors without those bubbles (such as Floor 1) have none.
     Favored enemy / How much (enemy)
         Pick one enemy to make it show up more: A bit more / A lot more / Only that.
         Enemies that don't normally appear on a floor can appear too. Applies from the next floor generated.
@@ -161,9 +180,84 @@ The layout of the dungeon changes every time you play.
           attacks of the witch and midbosses don't change either.
         - Some enemies and traps already placed change from the next floor (or when you restart this one).
 
+  ◇ Looks & words
+    Name of the gauge
+        Spirit (the default) / Oxygen. With "Oxygen", the gauge at the top left (it turns light blue), the messages
+        and the potion's name (Oxygen Bottle) talk about oxygen. Only the words change; the difficulty is the same.
+        Running out is never painful: you gently doze off and restart from a lantern.
+    Water bubble look (with Oxygen)
+        Up to the head (the default) / Waist high / Off. With "Oxygen", water fills a bubble you're trapped in,
+        its surface sloshes, and little bubbles rise from your mouth. It's only a look.
+        Orange Return bubbles and Allure bubbles keep their own colors so you can tell them apart.
+    Motion settings / Edit text
+        Each opens its own screen (see "Motion settings" and "Edit text"). ESC returns to Options.
+
   ◇ Other
     Change character / Language
         Same as the K and L keys.
+
+
+■ Motion settings
+  Options -> "Looks & words" -> "Motion settings...". Change your idle, walk and struggle motions, joint by joint.
+  A preview of your current character is on the left. Drag to turn it, use the wheel to zoom (or the buttons:
+  Front / Angled / Side / Back). Changes show up at once in the preview and in the game, and are saved
+  automatically. Motions are remembered per character (model file name). "Change character" switches models.
+
+  How to
+    1. Pick Idle / Walk / Struggle at the top
+    2. Pick a joint: right/left arm, elbow, leg, knee, spine or head
+       (Struggle also has "Body tumble": how your whole body turns inside the bubble)
+    3. Move the sliders
+  The values
+    Basic pose        Your usual posture: forward/back, twist and spread angles. For arms and legs, positive
+                      forward/back is forward; positive spread is outward on the right side, negative on the left.
+                      For the spine and head, positive leans back and negative leans forward.
+    Swing amount      How far you move from the basic pose
+    Speed             How fast you swing (for Walk it's relative to your stride; 1 = once per step)
+    Timing offset     Offset the two sides by half (180 degrees) to alternate, or keep them equal to move together
+    Added while mashing (Struggle)    Extra movement that grows as you mash
+    Slow sway (Struggle)              Gentle movement even when you don't mash
+  Handy features
+    Change both sides          Changing one side changes the other. Alternating motions stay alternating.
+                               Timing stays separate for each side
+    Swing one way only         Moves only from the basic pose toward the swing (stops elbows/knees bending backward)
+    Apply to this motion       Default / Gentle / Lively / Limp
+    Reset                      This joint / this motion / everything
+  If something doesn't move
+    - The standard body has no elbow, knee, spine or head joints (only arms and legs move).
+    - On loaded models, joints are found by bone names. Joints that weren't found are listed at the bottom and
+      their buttons are dimmed (changing them does nothing).
+    - Floating, jumping, the foot bubble, sleeping and needle throws can't be changed.
+    - MMD motion files (.vmd) are not supported.
+
+
+■ Edit text
+  Options -> "Looks & words" -> "Edit text...". Rewrite the game's text, or give your character lines to say.
+  Pick a category on the left and a line in the middle, then rewrite it in the box on the right. It saves
+  automatically after a moment. The search box looks through every category.
+
+  Your character's lines
+    Silent by default. Write something for a moment and it appears in a speech bubble above your head
+    (near the bottom of the screen in first person, or when your head is off screen).
+    Moments: trapped / struggling / broke free / a bubble stuck to a limb / got a status effect /
+             swallowed by a slime / spat out / used a Cleansing Spring / woke up at a lantern
+  Rewriting game text
+    Categories: Bubble Witch / Midbosses / Trapped & escaping / Bubble effects / Traps & enemies /
+                Items & objects / Floors & progress / Other text (screen text) / Changed text (marked with a dot)
+    - "Add a variation" lets one line have up to 8 versions. One is picked each time it appears.
+    - %s and %d are where numbers or names go. Keep the same ones, in the same order
+      (a version that doesn't match isn't used, and the screen says why).
+    - "Restore this text" restores one line; "Restore everything" (press twice) restores all.
+    - Japanese and English are separate. You edit the language you're playing in.
+    - Your own text is used even when the gauge is called "Oxygen".
+  Export / import
+    Save your changes as a .json file to back them up or share them. Importing adds to what you have
+    (for the same line, the imported version wins). You can also drag & drop a .json file onto the title
+    or pause screen.
+  Browser version
+    - If you can't type in a box (for example Japanese input), use "Type in popup" next to it.
+    - The browser version uses a bundled font, so rare kanji and emoji may show as empty boxes.
+    - Export downloads a file; import is by drag & drop.
 
 
 ■ Photo mode
@@ -202,7 +296,7 @@ The layout of the dungeon changes every time you play.
   To return to the title, press ESC -> T.
 
   Each exhibit has a sign floating in the air above it.
-    Top row          Sample bubbles (15 colors; touch one to get its effect) / Treasure chests and mimics /
+    Top row          Sample bubbles (15 colors; touch one to get its effect) / Chests, a mimic and a Cleansing Spring /
                      Floor traps / Overhead and midair traps / Terrain and wind /
                      Photo Corner (the empty room at the far east)
     2nd & 3rd rows   Rolling slope / Obstacle course / Bouncy bubbles / Chase Chamber / Forked path /
@@ -222,6 +316,10 @@ The layout of the dungeon changes every time you play.
     Lights for the 5 midbosses and the Bubble Witch are lined up here. Touch one to travel to the same arena as in the real game.
     You can't be defeated in the arena either. Enter the purple "Back to Gallery" light next to the start,
     or the magic circle that appears when you defeat the boss, to come back to the Boss Hall.
+
+  The Gallery's Cleansing Spring refills a little while after you use it.
+  One pillar at the north end of the Bubble Grove is a decoy slime bubble (a new slime moves in once the
+  one that came out is gone).
 
   You can retry the Chase Chamber and the Forked Path as many times as you like by leaving the room.
 
@@ -339,9 +437,15 @@ The layout of the dungeon changes every time you play.
   Ceiling Bubble        Half-buried in the ceiling and only faintly visible. Pass right underneath and it drops all at once.
                         Small drips that fall now and then give it away. Look up and pop it with a needle.
   Patrolling Big Bubble A big bubble that drifts back and forth along a corridor. Touch it and it swallows you. Can be popped.
+                        Rarely, one has a Medium Slime inside (see "Decoy Slime Bubble").
   Soap Film Hoop        A hoop that blocks the corridor. Pop the film with a needle, then go through (it reforms in a few seconds).
   Bubble Wall           A big bubble blocking the way. Needles pop it, but it swells back after a while.
                         Gold-striped ones can't be popped.
+  Decoy Slime Bubble    Rarely, a Medium Bubble Slime hides in a poppable bubble wall or a patrolling big bubble.
+                        Nothing happens unless you pop it (touching it is the same as an ordinary bubble). Pop it with
+                        a needle and the slime jumps out (it can't swallow you for about a second while it gets up).
+                        The tell: now and then, a pair of eyes faintly shows inside the bubble.
+                        * Needle aim snaps toward nearby targets, so you may pop one while aiming at something else.
   Bubble Flower         A budding flower on the floor. Step on it and the petals burst open, wrapping you in a bubble.
                         Even if you don't step on it, it opens every few seconds and scatters bubbles around
                         (the bud trembles and glows just before it opens).
@@ -394,6 +498,12 @@ The layout of the dungeon changes every time you play.
 
 ■ Enemies
   Bubble Slime          Sticks bubbles to you on contact. Passes on the effect of its body color.
+  Medium Bubble Slime   A greenish blob bigger than a Bubble Slime. It crouches, then bounces toward you in small hops.
+                        Touch its body and it swallows you. Your Spirit still drains inside, and after a few seconds
+                        it spits you out wrapped in a bubble (unlike the Giant Slime, with no status effect and a
+                        thinner film). It has no other attacks. Mash inside to get out a little sooner. A charm gets you
+                        out at once, and the Bubble Shield stops the swallow. With "Slime lets you go" off, you have to
+                        struggle out. 8 needle hits defeat it. You can outrun it. Appears on Floors 2 and 3.
   Soap Mage             Fires big chasing bubbles and colored bubbles. Teleports when hit by a needle.
   Bubble Crab           Sidesteps to keep its distance and sprays colorful bubbles in a fan from its mouth.
                         Get close and it smears bubbles on you with its claws.

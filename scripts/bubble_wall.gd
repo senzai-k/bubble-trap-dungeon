@@ -4,8 +4,10 @@ extends StaticBody3D
 #  hard = false: 針で割れるが、regrow 秒たつとまた膨らむ。
 #  life > 0 なら、その秒数が過ぎるとはじけて消える (泡の魔女の置く泡)。
 #  touch = true: 触れると、その泡の色の効果を受ける (泡の魔女の柱 / 泡の林の柱 / ギャラリーの見本)。
+#  hide_slime(): 中に中泡スライムがひそむ「罠泡」にする。針で割ると飛び出す (割らなければ、ふつうの泡と同じ)。
 
 const FX = preload("res://scripts/fx.gd")
+const MimicEyes = preload("res://scripts/mimic_eyes.gd")
 
 var game
 var radius := 1.8
@@ -23,6 +25,10 @@ var touch_cd := 0.0
 var squish := 0.0
 var mesh: MeshInstance3D
 var col: CollisionShape3D
+var mimic := false            # 中に中泡スライムがいる
+var mimic_rearm := false      # ギャラリー: 出てきたスライムがいなくなったら、また入る
+var mimic_slime: Node3D = null
+var eyes: Node3D = null
 
 
 func _ready() -> void:
@@ -44,6 +50,26 @@ func _ready() -> void:
 	_grow()
 	if not hard:
 		add_to_group("target")
+
+
+# 罠泡にする
+func hide_slime(rearm: bool = false) -> void:
+	mimic = true
+	mimic_rearm = rearm
+	if eyes == null:
+		eyes = MimicEyes.new()
+		eyes.game = game
+		eyes.radius = radius
+		eyes.position.y = radius
+		add_child(eyes)
+	eyes.visible = alive
+	eyes.process_mode = Node.PROCESS_MODE_INHERIT
+
+
+func _drop_eyes() -> void:
+	if eyes != null:
+		eyes.visible = false
+		eyes.process_mode = Node.PROCESS_MODE_DISABLED
 
 
 func aim_point() -> Vector3:
@@ -68,6 +94,9 @@ func _process(delta: float) -> void:
 		squish = move_toward(squish, 0.0, delta * 3.0)
 		if touch:
 			_touch(delta)
+		# ギャラリー: 出てきたスライムがいなくなったら、また中に入る
+		if mimic_rearm and not mimic and not is_instance_valid(mimic_slime):
+			hide_slime(true)
 	if life > 0.0:
 		life -= delta
 		if life <= 0.0:
@@ -123,6 +152,10 @@ func on_needle(_dir: Vector3) -> void:
 	mesh.visible = false
 	remove_from_group("target")
 	_burst()
+	if mimic:
+		mimic = false
+		_drop_eyes()
+		mimic_slime = game.level.release_mimic(global_position)
 
 
 func _burst() -> void:
