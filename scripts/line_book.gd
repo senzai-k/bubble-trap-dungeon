@@ -13,10 +13,10 @@ const MAX_CANDS := 8
 const MAX_LEN := 300
 const MAX_FILE := 2000000
 
-const EVENTS := ["capture", "struggle", "escape", "bind", "status", "swallow", "spit", "spring", "retry"]
+const EVENTS := ["capture", "struggle", "escape", "bind", "status", "swallow", "spit", "squeeze", "spring", "retry"]
 const EVENT_NAMES := {"capture": "シャボン玉に閉じ込められた", "struggle": "もがいている", "escape": "抜け出した",
 	"bind": "手足に泡がくっついた", "status": "状態異常がついた", "swallow": "スライムに丸呑みされた",
-	"spit": "スライムから吐き出された", "spring": "清めの泉を使った", "retry": "灯火で目を覚ました"}
+	"spit": "スライムから吐き出された", "squeeze": "膜に挟まれた", "spring": "清めの泉を使った", "retry": "灯火で目を覚ました"}
 
 static var over: Dictionary = {"ja": {}, "en": {}}
 static var own: Dictionary = {"ja": {}, "en": {}}

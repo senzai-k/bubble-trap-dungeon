@@ -169,7 +169,7 @@ func _build_controls() -> void:
 	_place(kinds, 548, 112, 700, 44)
 	for k in Motion.KINDS:
 		var b: Button = hud._button(kinds, Motion.KIND_NAMES[k], 24, show_kind.bind(k))
-		b.custom_minimum_size = Vector2(180, 42)
+		b.custom_minimum_size = Vector2(166, 42)
 		b.toggle_mode = true
 		kind_buttons[k] = b
 	var skin_btn: Button = hud._button(self, "キャラクター変更", 20, _change_skin)
@@ -362,9 +362,9 @@ func refresh() -> void:
 		b.modulate = Color(1, 1, 1) if j == "body" or game.player.joint_driven(j) else Color(0.7, 0.7, 0.8, 0.75)
 	var is_body := joint == "body"
 	col_a.visible = not is_body
-	col_b.visible = not is_body and kind == "struggle"
+	col_b.visible = not is_body and kind in Motion.PUSH_KINDS
 	col_body.visible = is_body
-	hint_label.visible = not is_body and kind != "struggle"
+	hint_label.visible = not is_body and not (kind in Motion.PUSH_KINDS)
 	hint_label.text = tr("待機: 立ち止まっているときの動き。\n基本の向き = いつもの姿勢。揺れの幅 = そこから動く大きさ。") if kind == "idle" \
 		else tr("歩き: 歩いている間の動き。速く歩くほど大きく揺れます。\n速さは足どりに対する倍率です (1 = 一歩で 1 回)。\n左右のずれを半分 (180°) 変えると、交互に動きます。")
 	mirror_box.visible = not is_body
@@ -376,7 +376,7 @@ func refresh() -> void:
 	for row in (body_sliders if is_body else sliders):
 		var spec: Array = row["spec"]
 		var s: HSlider = row["slider"]
-		if not is_body and (kind != "struggle" and spec[1] in ["push", "idle", "idle_freq"]):
+		if not is_body and (not (kind in Motion.PUSH_KINDS) and spec[1] in ["push", "idle", "idle_freq"]):
 			continue
 		if spec[1] == "freq":
 			# 歩きの速さは、足どりに対する倍率
@@ -536,7 +536,7 @@ func _process(delta: float) -> void:
 	walk_t += delta * PlayerScript.SPEED * walk_amp * 1.9
 	doll.motion = motion()
 	var when := walk_t if kind == "walk" else t
-	var amp := walk_amp if kind == "walk" else (struggle_amp if kind == "struggle" else 1.0)
+	var amp := walk_amp if kind == "walk" else (struggle_amp if kind in Motion.PUSH_KINDS else 1.0)
 	doll.preview_pose(kind, when, amp, spin)
 	var center := Vector3(0, 0.92, 0)
 	cam.position = center + Vector3(sin(cam_yaw) * cam_dist, 0.25, -cos(cam_yaw) * cam_dist)

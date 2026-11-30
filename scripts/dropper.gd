@@ -4,6 +4,7 @@ extends Node3D
 # one_shot = true のときはボスの「泡の雨」として使う (予告マーカーつき)
 
 const FX = preload("res://scripts/fx.gd")
+const Squeeze = preload("res://scripts/squeeze.gd")
 
 const RAIN_Y := 3.72
 const RADIUS := 1.2
@@ -97,7 +98,10 @@ func _process(delta: float) -> void:
 			bub.position.y -= vy * delta
 			if bub.position.y <= 1.15:
 				if d < 1.7 and pp.y < 2.3 and not p.captured and p.invuln <= 0.0 and not p.frozen:
-					p.capture(power, "天井から降ってきた大きなシャボン玉に包まれた!")
+					if game.opt("drop_style") == 1:
+						_press_down(p)
+					else:
+						p.capture(power, "天井から降ってきた大きなシャボン玉に包まれた!")
 				else:
 					FX.pop(game.level, global_position + Vector3(0, 1.1, 0), Color(0.8, 0.92, 1.0), RADIUS)
 					game.sfx.play_at("pop", global_position, -2.0)
@@ -112,6 +116,18 @@ func _process(delta: float) -> void:
 				_camouflage(true)
 				create_tween().tween_property(bub, "scale", Vector3.ONE * RADIUS, 0.6)
 				_set_target(true)
+
+
+# オプション「天井の泡の包み方: 押し倒してむにゅっと」: あお向けに押し倒されて、上から泡に押しつぶされる
+func _press_down(p) -> void:
+	var at: Vector3 = p.global_position
+	at.y = maxf(game.level.floor_h(at), 0.0)
+	var sq := Squeeze.make(game, "above", at, {
+		"yaw": p.face_yaw, "power": power, "colors": [Color(0.8, 0.92, 1.0)],
+		"wrap_msg": "むにゅうぅぅ… 上からのしかかった大きなシャボン玉に、まるごと包み込まれた!",
+		"free_msg": "ぷるんっ! 上の泡を押しのけて、起き上がった!"})
+	if p.start_squeeze(sq):
+		game.message("むにゅっ! 大きなシャボン玉に押し倒された! 連打で押し返せ!", 2.5)
 
 
 # すぐに天井へ戻す (狭い通路で追いかけっこが始まるとき)

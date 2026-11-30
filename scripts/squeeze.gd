@@ -1,0 +1,343 @@
+extends Node3D
+# 「膜に挟まれる」状態。シャボン玉の膜が体の両側 (まわり / 上) から迫り、閉じきると泡の中に包まれる。
+#  連打 (か QTE) で膜を押し返すと、包まれずに抜け出せる。抜け出せなかったときは泡の中 (膜の効果もうつる)。
+#  使い方: Squeeze.make(game, style, anchor, 設定) → player.start_squeeze(…)。
+#    style  "sides" 両側から / "converge" いろいろな向きから集まる / "above" 上から押し倒される /
+#           "walls" 迫る壁に挟まれる (膜は壁の側が描く。抜け出せず、決まった時間で終わる)
+#    mode   "mash" 連打 / "qte" 出たキーを順に押す / "pinned" 抵抗できない (wait 秒)
+#  体は変形させず、膜のほうがへこむ (shaders/squeeze.gdshader)。
+#  終わると on_end(結果) を呼ぶ: "free" 抜け出した / "wrapped" 包まれた / "released" ほかの理由で終わった (護符・C・やり直し)。
+#  wrap が false なら、包まれたときの閉じ込めは呼んだ側が行う。
+
+const FX = preload("res://scripts/fx.gd")
+const SHADER = preload("res://shaders/squeeze.gdshader")
+
+const START := 0.35                      # 膜の閉じぐあいのはじめ (0 で抜け出し、1 で包まれる)
+const FILL_T := [6.0, 11.0, 22.0, 14.0]  # 何もしないと閉じきるまでの秒数 (オプション「挟まれている長さ」)
+const HOLD_CAP := 0.9                    # 「自分で抜けるまで」のときは、ここより閉じない
+const PRESS_STEP := 0.055                # 連打 1 回で押し返す量
+const QTE_N := 4                         # QTE で押すキーの数
+const QTE_MISS := 2                      # この回数まちがえる (間に合わない) と包まれる
+const QTE_T := [1.7, 2.4, 3.4, 999.0]    # 1 つのキーの制限時間
+const QTE_KEYS := ["move_f", "move_l", "move_b", "move_r", "jump"]
+const QTE_NAMES := {"move_f": "W", "move_l": "A", "move_b": "S", "move_r": "D", "jump": "SPACE"}
+
+var game
+var style := "sides"
+var mode := "mash"
+var anchor := Vector3.ZERO     # 挟まれている間の足もとの位置
+var axis := Vector3.RIGHT      # "sides" の膜の向き
+var yaw := 0.0                 # 体の向き
+var colors: Array = [Color(0.8, 0.92, 1.0)]
+var kinds: Array = []          # 包まれたときにうつる泡の効果
+var power := 18.0              # 包まれたときの膜の強さ
+var wrap := true
+var wrap_msg := "むぎゅうぅ… 膜がぴったり閉じて、シャボン玉の中に包まれてしまった!"
+var free_msg := "ぷるんっ! 膜を押し返して、すき間から抜け出した!"
+var wait := 8.0                # "pinned" の秒数
+var ease := 1.0                # 大きいほど、ゆっくり閉じる (続けて失敗したとき用)
+var on_end := Callable()
+
+var press := START
+var left_t := 0.0              # "pinned" の残り秒数
+var qte_key := ""
+var qte_left := 0.0
+var qte_total := 1.0
+var qte_done := 0
+var qte_miss := 0
+var done := false
+var t := 0.0
+var squeak_t := 0.0
+var membranes: Array = []      # {node, mat, dir, radius, scale, near, far, y, wob}
+
+
+static func make(g, st: String, at: Vector3, props: Dictionary = {}) -> Node3D:
+	var s: Node3D = load("res://scripts/squeeze.gd").new()
+	s.game = g
+	s.style = st
+	s.anchor = at
+	for k in props:
+		s.set(k, props[k])
+	return s
+
+
+# 膜 1 枚ぶんのマテリアル (部屋の仕掛けの泡も、これを使うと体に沿ってへこむ)
+static func membrane_mat(tint: Color, side: Vector3, tint_amount: float = 0.35) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = SHADER
+	m.set_shader_parameter("tint", tint)
+	m.set_shader_parameter("tint_amount", tint_amount)
+	m.set_shader_parameter("side", side)
+	m.set_shader_parameter("phase", randf() * 10.0)
+	return m
+
+
+static func membrane_mesh() -> SphereMesh:
+	var m := SphereMesh.new()
+	m.radius = 1.0
+	m.height = 2.0
+	m.radial_segments = 40
+	m.rings = 24
+	return m
+
+
+# 体の形 (膜をへこませる芯) を、マテリアルに伝える
+static func set_body(m: ShaderMaterial, a: Vector3, b: Vector3, r: float) -> void:
+	m.set_shader_parameter("cap_a", a)
+	m.set_shader_parameter("cap_b", b)
+	m.set_shader_parameter("cap_r", r)
+
+
+# いまのプレイヤーの体の形 [足側, 頭側, 太さ]
+static func body_capsule(p) -> Array:
+	var s: float = p.size_scale
+	if p.squeeze != null and is_instance_valid(p.squeeze) and p.squeeze.style == "above":
+		var back: Vector3 = Basis(Vector3.UP, p.face_yaw).z
+		var mid: Vector3 = p.global_position + Vector3(0, 0.3, 0)
+		return [mid - back * 0.65 * s, mid + back * 0.72 * s, 0.32 * s]
+	var foot: Vector3 = p.global_position + Vector3(0, 0.3 + p.float_y, 0)
+	return [foot, foot + Vector3(0, 1.28 * s, 0), 0.34 * s]
+
+
+func _ready() -> void:
+	if game != null:
+		var i: int = clampi(game.opt("squeeze_time"), 0, FILL_T.size() - 1)
+		set_meta("len", i)
+	global_position = anchor
+	left_t = wait
+	_build()
+	_update_membranes(0.0)
+	if mode == "qte":
+		_next_key()
+
+
+func length_opt() -> int:
+	return int(get_meta("len", 0))
+
+
+# 「自分で抜けるまで」: 膜は閉じきらない
+func endless() -> bool:
+	return length_opt() == 3
+
+
+func _add_membrane(dir: Vector3, radius_scale: Vector3, near: float, far: float, y: float, tint: Color) -> void:
+	var node := MeshInstance3D.new()
+	node.mesh = membrane_mesh()
+	var mat := membrane_mat(tint, dir.normalized())
+	node.material_override = mat
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.extra_cull_margin = 2.0
+	add_child(node)
+	# 膜の向き (x) を dir に合わせる
+	var x := dir.normalized()
+	var up := Vector3.UP if absf(x.y) < 0.9 else Vector3.FORWARD
+	var z := x.cross(up).normalized()
+	var yv := z.cross(x).normalized()
+	node.basis = Basis(x, yv, z)
+	membranes.append({"node": node, "mat": mat, "dir": x, "scale": radius_scale, "near": near, "far": far, "y": y, "wob": randf() * 6.0})
+
+
+func _color(i: int) -> Color:
+	return colors[i % colors.size()] if not colors.is_empty() else Color(0.8, 0.92, 1.0)
+
+
+func _build() -> void:
+	match style:
+		"sides":
+			var a := Vector3(axis.x, 0, axis.z).normalized()
+			_add_membrane(a, Vector3(0.85, 1.4, 1.25), 0.72, 1.45, 0.98, _color(0))
+			_add_membrane(-a, Vector3(0.85, 1.4, 1.25), 0.72, 1.45, 0.98, _color(1))
+		"converge":
+			var n := 6
+			for i in n:
+				var ang := TAU * i / float(n) + yaw
+				var d := Vector3(cos(ang), 0.0, sin(ang))
+				var h := 0.65 if i % 2 == 0 else 1.35
+				_add_membrane(d, Vector3(0.62, 0.68, 0.68), 0.66, 1.75, h, _color(i))
+			_add_membrane(Vector3.UP, Vector3(0.6, 0.8, 0.8), 0.62, 1.7, 1.5, _color(2))
+		"above":
+			_add_membrane(Vector3.UP, Vector3(1.05, 1.5, 1.5), 1.2, 2.5, 0.3, _color(0))
+
+
+func _update_membranes(delta: float) -> void:
+	var p = game.player
+	var cap: Array = body_capsule(p)
+	var shake: float = p.cap_pulse if p.squeeze == self else 0.0
+	for m in membranes:
+		var d: Vector3 = m["dir"]
+		var off: float = lerpf(float(m["far"]), float(m["near"]), clampf(press, 0.0, 1.0))
+		off += sin(t * 3.1 + float(m["wob"])) * 0.035 + shake * 0.16
+		var node: MeshInstance3D = m["node"]
+		var at: Vector3 = anchor + Vector3(0, float(m["y"]), 0) + d * off
+		node.global_position = at
+		var sc: Vector3 = m["scale"]
+		var squash := 1.0 + sin(t * 5.3 + float(m["wob"])) * 0.025
+		node.scale = Vector3(sc.x, sc.y * squash, sc.z * (2.0 - squash))
+		var mat: ShaderMaterial = m["mat"]
+		set_body(mat, cap[0], cap[1], cap[2])
+		mat.set_shader_parameter("pulse", shake)
+
+
+# ---- プレイヤーから呼ぶ ----
+
+# 挟まれている間の毎フレーム (player._captured_move から)
+func player_tick(delta: float) -> void:
+	if done:
+		return
+	var p = game.player
+	p.global_position = p.global_position.lerp(anchor, 1.0 - exp(-delta * 10.0))
+	p.velocity = Vector3.ZERO
+	p.cap_pulse = move_toward(p.cap_pulse, 0.0, delta * 4.0)
+	if mode == "pinned":
+		press = move_toward(press, 1.0, delta * 3.0)
+		left_t -= delta
+		if left_t <= 0.0:
+			finish("wrapped")
+		return
+	if p._just("charm"):
+		if p.charms > 0:
+			p.charms -= 1
+			game.message("泡除けの護符が輝き、シャボン玉がはじけ飛んだ!")
+			p.escape()
+		else:
+			game.message("護符を持っていない!")
+		return
+	if mode == "qte":
+		_tick_qte(delta)
+	else:
+		_tick_mash(delta)
+
+
+func _tick_mash(delta: float) -> void:
+	var p = game.player
+	var pressed := 0
+	for a in p.STRUGGLE_ACTIONS:
+		if p._just(a):
+			pressed += 1
+	if pressed > 0:
+		push_back(float(mini(pressed, 2)))
+		if done:
+			return
+	var rise: float = (1.0 - START) / (FILL_T[length_opt()] * ease)
+	press = minf(HOLD_CAP if endless() else 1.0, press + rise * delta)
+	if press >= 1.0:
+		finish("wrapped")
+
+
+# 膜を押し返す (連打 1 回ぶん = 1.0)
+func push_back(amount: float) -> void:
+	if done or mode != "mash":
+		return
+	var p = game.player
+	var step: float = PRESS_STEP / p.film_mult()
+	if p.has_status("hypno"):
+		step *= 0.6
+	press -= step * amount
+	p.cap_pulse = 1.0
+	p._say("struggle")
+	if squeak_t <= 0.0:
+		squeak_t = 0.07
+		game.sfx.play("squeak", -6.0, 0.8 + 0.5 * (1.0 - clampf(press, 0.0, 1.0)))
+	if press <= 0.0:
+		finish("free")
+
+
+func _next_key() -> void:
+	var prev := qte_key
+	while qte_key == prev:
+		qte_key = QTE_KEYS[randi() % QTE_KEYS.size()]
+	qte_total = QTE_T[length_opt()] * ease
+	qte_left = qte_total
+
+
+func _tick_qte(delta: float) -> void:
+	var p = game.player
+	var got := ""
+	for a in QTE_KEYS:
+		if p._just(a):
+			got = a
+			if a == qte_key:
+				break
+	if got != "":
+		qte_input(got)
+		return
+	if not endless():
+		qte_left -= delta
+		if qte_left <= 0.0:
+			_qte_fail()
+	press = _qte_press()
+
+
+func _qte_press() -> float:
+	var base := START + (1.0 - START) * float(qte_miss) / float(QTE_MISS) - 0.3 * float(qte_done) / float(QTE_N)
+	var slip := (1.0 - clampf(qte_left / maxf(qte_total, 0.01), 0.0, 1.0)) * 0.2
+	return clampf(base + slip, 0.05, HOLD_CAP if endless() else 0.99)
+
+
+# QTE のキーが押された (テストからも呼ぶ)
+func qte_input(action: String) -> void:
+	if done or mode != "qte":
+		return
+	var p = game.player
+	if action == qte_key:
+		qte_done += 1
+		p.cap_pulse = 1.0
+		p._say("struggle")
+		game.sfx.play("squeak", -5.0, 0.9 + 0.12 * qte_done)
+		if qte_done >= QTE_N:
+			finish("free")
+			return
+		_next_key()
+	else:
+		_qte_fail()
+		return
+	press = _qte_press()
+
+
+func _qte_fail() -> void:
+	qte_miss += 1
+	game.sfx.play("blub", -4.0, 0.7)
+	if qte_miss >= QTE_MISS and not endless():
+		press = 1.0
+		finish("wrapped")
+		return
+	qte_miss = mini(qte_miss, QTE_MISS - 1) if endless() else qte_miss
+	_next_key()
+	press = _qte_press()
+
+
+# 終わらせる。result: "free" / "wrapped" / "released"
+func finish(result: String) -> void:
+	if done:
+		return
+	done = true
+	var p = game.player
+	if p.squeeze == self:
+		p.end_squeeze(result)
+	_burst(result)
+	if on_end.is_valid():
+		on_end.call(result)
+	queue_free()
+
+
+func _burst(result: String) -> void:
+	if game.level == null:
+		return
+	for m in membranes:
+		var node: MeshInstance3D = m["node"]
+		if result != "wrapped":
+			var col: Color = (m["mat"] as ShaderMaterial).get_shader_parameter("tint")
+			FX.pop(game.level, node.global_position, col, 0.7)
+	if result == "free":
+		game.sfx.play("bigpop", -2.0)
+
+
+func _process(delta: float) -> void:
+	if done:
+		return
+	t += delta
+	squeak_t = maxf(0.0, squeak_t - delta)
+	var p = game.player
+	if p.squeeze != self:
+		return
+	_update_membranes(delta)

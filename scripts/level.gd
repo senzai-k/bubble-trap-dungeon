@@ -8,6 +8,10 @@ const BUBBLE_SHADER = preload("res://shaders/bubble.gdshader")
 const GenScript = preload("res://scripts/dungeon_gen.gd")
 const ShotScript = preload("res://scripts/bubble_shot.gd")
 const SealGateScript = preload("res://scripts/seal_gate.gd")
+const SqueezeWayScript = preload("res://scripts/squeeze_way.gd")
+const CrusherScript = preload("res://scripts/crusher.gd")
+const ConvergeScript = preload("res://scripts/converge_trap.gd")
+const SlimeRingScript = preload("res://scripts/slime_ring.gd")
 const GeyserScript = preload("res://scripts/geyser.gd")
 const PlateScript = preload("res://scripts/plate.gd")
 const CannonScript = preload("res://scripts/cannon.gd")
@@ -427,6 +431,7 @@ func build(d: Dictionary, index: int, seed_value: int) -> void:
 	for sp in gen_data.get("set_pieces", []):
 		_spawn_set_piece(sp)
 	_place_mimics()
+	_track("ring", _add(SlimeRingScript, Vector3.ZERO))
 	_build_lights()
 	validate()
 
@@ -921,6 +926,8 @@ func _spawn(s: String, c: Vector2i) -> void:
 			_track("&", _add(FlowerScript, pos))
 		"@":
 			_track("@", _add(CocoonScript, pos))
+		"{":
+			_track("{", _add(ConvergeScript, pos))
 		"u":
 			var ax := Vector3.RIGHT if _raw_kind(c + Vector2i(1, 0)) == 2 and _raw_kind(c + Vector2i(-1, 0)) == 2 else Vector3.BACK
 			_track("u", _add(PlatformScript, pos, {"mode": 2, "axis": ax}))
@@ -1027,6 +1034,11 @@ func _spawn_set_piece(sp: Dictionary) -> void:
 					fan.off_time = 3.6
 			for c in sp.get("safe", []):
 				_make_wind_safe(c)
+		"squeeze", "crusher":
+			# 泡壁の細道 / 迫る泡壁の部屋
+			var sw := _add(SqueezeWayScript if sp["type"] == "squeeze" else CrusherScript, Vector3.ZERO,
+				{"room_org": sp["org"], "a_cell": sp["a"], "b_cell": sp["b"]})
+			_track("sq" if sp["type"] == "squeeze" else "cr", sw)
 		"seal":
 			# 封印の間: 出口の魔法陣を虹の膜で封じる
 			var gate := _add(SealGateScript, center((sp["org"] as Vector2i) + Vector2i(3, 3)), {"portal": _track_first("E")})

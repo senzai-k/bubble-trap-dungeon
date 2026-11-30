@@ -79,7 +79,8 @@ var gallery_back := Vector3.ZERO
 #   water_look : 酸素のときの水の泡の見た目 0 頭まで / 1 腰まで / 2 オフ
 const OPT_DEFAULTS := {"stick_time": 0, "boss": 1, "enemies": 1, "traps": 1, "film": 1, "drain_pct": 100,
 	"stack": 0, "slime_hold": 0, "fav_enemy": 0, "fav_enemy_rate": 1, "fav_kind": 0, "fav_kind_rate": 1,
-	"mimic": 1, "meter": 0, "water_look": 0}
+	"mimic": 1, "meter": 0, "water_look": 0,
+	"squeeze_time": 0, "squeeze_input": 0, "drop_style": 0, "slime_ring": 0, "wall_wait": 8}
 var opts: Dictionary = OPT_DEFAULTS.duplicate()
 var rates: Dictionary = {}    # 出現率の高度な設定 (rates.gd。settings.cfg の [rates])
 var rates_rev := 0            # 出現率を変えた回数 (覚えている一覧を作り直す合図)
@@ -171,28 +172,30 @@ func _ready() -> void:
 		if mode_arg == "quick":
 			_playtest_quick()
 		elif mode_arg == "new":
-			_playtest_batch13()
+			_playtest_batch14()
 		elif mode_arg == "prev":
-			_playtest_batch12()
+			_playtest_batch13()
 		elif mode_arg == "prev2":
-			_playtest_batch11()
+			_playtest_batch12()
 		elif mode_arg == "prev3":
-			_playtest_batch10()
+			_playtest_batch11()
 		elif mode_arg == "prev4":
-			_playtest_batch9()
+			_playtest_batch10()
 		elif mode_arg == "prev5":
-			_playtest_batch8()
+			_playtest_batch9()
 		elif mode_arg == "prev6":
-			_playtest_batch7()
+			_playtest_batch8()
 		elif mode_arg == "prev7":
-			_playtest_batch6()
+			_playtest_batch7()
 		elif mode_arg == "prev8":
-			_playtest_batch5()
+			_playtest_batch6()
 		elif mode_arg == "prev9":
-			_playtest_batch4()
+			_playtest_batch5()
 		elif mode_arg == "prev10":
-			_playtest_batch3()
+			_playtest_batch4()
 		elif mode_arg == "prev11":
+			_playtest_batch3()
+		elif mode_arg == "prev12":
 			_playtest_new()
 		elif mode_arg == "lang":
 			_playtest_lang()
@@ -2097,6 +2100,507 @@ func _tap_key(code: Key) -> void:
 	r.pressed = false
 	Input.parse_input_event(r)
 	await get_tree().process_frame
+
+
+# 第14弾の確認 (--playtest=new): 膜に挟まれる (連打 / QTE) / 天井の泡の押し倒し / 寄せ集まる泡 / スライム包囲 / 泡壁の細道 / 迫る泡壁の部屋
+func _playtest_batch14() -> void:
+	print("[playtest] batch14 start  seed=%d" % run_seed)
+	await _wait(0.8)
+	await _test_squeeze_basics()
+	await _test_drop_press()
+	await _test_converge()
+	await _test_slime_ring()
+	await _test_squeeze_way()
+	await _test_crusher()
+	await _test_squeeze_screens()
+	print("[playtest] done")
+	get_tree().quit()
+
+
+const _SQ = preload("res://scripts/squeeze.gd")
+
+
+# ギャラリーの敵の部屋の空いた所に立たせる
+func _pt_stage() -> Vector3:
+	level.gallery_clear()
+	var org: Vector2i = level.enemy_room[0]
+	var at: Vector3 = level.center(org + Vector2i(8, 1))
+	player.place(at, -PI * 0.5)
+	player.invuln = 0.0
+	player.hp = player.max_hp
+	player.charms = 2
+	player.shield = 0
+	await _wait(0.3)
+	player.invuln = 0.0
+	return at
+
+
+func _pt_sq(at: Vector3, props: Dictionary = {}, style: String = "sides") -> Node3D:
+	var base := {"axis": Vector3.BACK, "yaw": 0.0}
+	base.merge(props, true)
+	var s: Node3D = _SQ.make(self, style, at, base)
+	player.invuln = 0.0
+	return s if player.start_squeeze(s) else null
+
+
+# 連打する (0.12 秒ごとに 1 回)。挟まれなくなるか、limit 秒で終わり
+func _pt_mash(limit: float) -> float:
+	var t := 0.0
+	while t < limit and player.squeeze != null:
+		await _tap_action("jump")
+		await _wait(0.08)
+		t += 0.12
+	return t
+
+
+func _test_squeeze_basics() -> void:
+	start_gallery()
+	await _wait(1.0)
+	opts["squeeze_time"] = 0
+	var at: Vector3 = await _pt_stage()
+	var s := _pt_sq(at)
+	await _wait(0.4)
+	_report("squeeze: caught between two membranes", s != null and player.captured and player.squeeze == s and s.membranes.size() == 2 and not player.cap_bubble.visible)
+	var hp0: float = player.hp
+	player.invuln = 0.0
+	var took: bool = player.hit_by_bubble("confuse", 10.0)
+	player.add_bind(1)
+	_report("squeeze: other bubbles can't touch you meanwhile", not took and not player.has_status("confuse") and player.bind_count() == 0)
+	await _shot_if("b14_squeeze")
+	s.press = 0.9
+	player.cam_dist = 3.2
+	await _wait(0.12)
+	await _shot_if("b14_squeeze_close")
+	player.cam_dist = 5.0
+	s.press = 0.39
+	var p1: float = s.press
+	await _wait(1.5)
+	_report("squeeze: the membranes close if you do nothing", s.press > p1 + 0.1 and player.hp >= hp0 - 0.1, "%.2f -> %.2f hp=%.0f" % [p1, s.press, player.hp])
+	var mt: float = await _pt_mash(12.0)
+	_report("squeeze: mashing pushes them back and frees you", player.squeeze == null and not player.captured and mt < 8.0, "%.1fs" % mt)
+	# 何もしないと包まれて、膜の泡の効果もうつる
+	at = await _pt_stage()
+	set_ban("dark", true)
+	_pt_sq(at, {"kinds": ["heavy", "dark", "capture"]})
+	var wrapped: bool = await _wait_until(func() -> bool: return player.squeeze == null, 9.0)
+	await _wait(0.2)
+	_report("squeeze: left alone, you end up inside a bubble", wrapped and player.captured and player.cap_bubble.visible)
+	_report("squeeze: the membrane effects carry over (banned ones don't)", player.has_status("heavy") and not player.has_status("dark"), str(player.status.keys()))
+	set_ban("dark", false)
+	# 自分で抜けるまで: 閉じきらない
+	at = await _pt_stage()
+	opts["squeeze_time"] = 3
+	s = _pt_sq(at)
+	s.press = 0.88
+	await _wait(3.0)
+	_report("squeeze: \"until you break free\" never closes all the way", player.squeeze == s and s.press <= 0.901, "%.3f" % s.press)
+	_clear_squeeze_by_clear_key()
+	await _wait(0.3)
+	_report("squeeze: the gallery C key lets you out", player.squeeze == null and not player.captured)
+	opts["squeeze_time"] = 0
+	at = await _pt_stage()
+	_pt_sq(at)
+	await _wait(0.3)
+	await _tap_action("charm")
+	await _wait(0.3)
+	_report("squeeze: the charm works too", player.squeeze == null and not player.captured and player.charms == 1)
+	at = await _pt_stage()
+	player.shield = 1
+	var refused := _pt_sq(at)
+	_report("squeeze: the bubble shield blocks it once", refused == null and player.shield == 0 and not player.captured)
+	# QTE: 正しいキーを 4 つ
+	at = await _pt_stage()
+	s = _pt_sq(at, {"mode": "qte"})
+	await _wait(0.3)
+	await _shot_if("b14_qte")
+	var presses := 0
+	while player.squeeze != null and presses < 8:
+		await _tap_action(s.qte_key if is_instance_valid(s) else "jump")
+		await _wait(0.25)
+		presses += 1
+	_report("squeeze: QTE with the right keys frees you", player.squeeze == null and not player.captured and presses == 4, "presses=%d" % presses)
+	at = await _pt_stage()
+	s = _pt_sq(at, {"mode": "qte"})
+	await _wait(0.3)
+	for i in 2:
+		if is_instance_valid(s) and player.squeeze == s:
+			var wrong := "move_f" if s.qte_key != "move_f" else "move_b"
+			await _tap_action(wrong)
+			await _wait(0.25)
+	await _wait(0.3)
+	_report("squeeze: two wrong keys wrap you up", player.squeeze == null and player.captured)
+	at = await _pt_stage()
+	s = _pt_sq(at, {"mode": "qte"})
+	var timed: bool = await _wait_until(func() -> bool: return player.squeeze == null, 6.0)
+	_report("squeeze: running out of time wraps you too", timed and player.captured)
+	at = await _pt_stage()
+	_pt_sq(at)
+	player.clear_effects()
+	await _wait(0.2)
+	_report("squeeze: restarting clears it", player.squeeze == null and not player.captured and get_tree().get_nodes_in_group("shot").size() >= 0)
+
+
+func _clear_squeeze_by_clear_key() -> void:
+	_gallery_clear()
+
+
+func _test_drop_press() -> void:
+	opts["drop_style"] = 0
+	var at: Vector3 = await _pt_stage()
+	level.spawn_rain(at, 0.3, 15.0)
+	var got: bool = await _wait_until(func() -> bool: return player.captured, 3.0)
+	_report("ceiling bubble: wraps you at once by default", got and player.squeeze == null)
+	at = await _pt_stage()
+	opts["drop_style"] = 1
+	level.spawn_rain(at, 0.3, 15.0)
+	got = await _wait_until(func() -> bool: return player.squeeze != null, 3.0)
+	await _wait(0.7)
+	_report("ceiling bubble: the option pushes you down instead", got and player.squeeze != null and player.squeeze.style == "above" and player.lie_blend > 0.9
+		and absf(player.tilt.rotation.x - PI * 0.5) < 0.15 and player.tilt.position.y < 0.45, "lie=%.2f rx=%.2f" % [player.lie_blend, player.tilt.rotation.x])
+	player.cam_dist = 3.6
+	player.pitch = -0.7
+	await _wait(0.4)
+	await _shot_if("b14_pressed_down")
+	await _pt_mash(14.0)
+	await _wait(0.6)
+	_report("ceiling bubble: mash to push it off and stand up", player.squeeze == null and not player.captured and player.lie_blend < 0.05 and absf(player.tilt.rotation.x) < 0.05)
+	player.cam_dist = 5.0
+	player.pitch = -0.3
+	opts["drop_style"] = 0
+
+
+func _test_converge() -> void:
+	var trap: Node3D = _first("{")
+	_report("gathering bubbles: the trap is in the gallery", trap != null)
+	if trap == null:
+		return
+	level.gallery_clear()
+	player.place(trap.global_position + Vector3(0, 0, 3.5), 0.0)
+	await _wait(0.3)
+	player.invuln = 0.0
+	player.global_position = trap.global_position + Vector3(0, 0.05, 0)
+	var started: bool = await _wait_until(func() -> bool: return trap.state == 1, 2.0)
+	await _wait(0.9)
+	_report("gathering bubbles: they close in from all around", started and trap._alive().size() == 6)
+	await _shot_if("b14_gather")
+	var caught: bool = await _wait_until(func() -> bool: return player.squeeze != null, 3.0)
+	_report("gathering bubbles: staying put gets you squeezed", caught and player.squeeze.style == "converge" and player.squeeze.membranes.size() == 7)
+	await _wait(0.5)
+	await _shot_if("b14_gather_squeeze")
+	await _pt_mash(14.0)
+	_report("gathering bubbles: mash to get out", player.squeeze == null and not player.captured)
+	# 針で 3 つ割ると、まとまらない
+	trap.state = 0
+	player.invuln = 0.0
+	trap.trigger()
+	await _wait(0.4)
+	var alive: Array = trap._alive()
+	for i in 3:
+		alive[i].on_needle(Vector3.FORWARD)
+	await _wait(2.0)
+	_report("gathering bubbles: popping 3 stops them", player.squeeze == null and not player.captured and trap.state == 3)
+	# 走り出れば当たらない
+	trap.state = 0
+	player.invuln = 0.0
+	trap.trigger()
+	await _wait(0.3)
+	player.global_position = trap.global_position + Vector3(0, 0.05, 3.0)
+	await _wait(2.2)
+	_report("gathering bubbles: running out of the circle avoids them", player.squeeze == null and not player.captured)
+
+
+func _pt_spawn_slimes(at: Vector3, n: int) -> Array:
+	var out: Array = []
+	for i in n:
+		var ang := TAU * i / float(n) + 0.5
+		var s: Node3D = level.spawn_slime(at + Vector3(cos(ang) * 3.6, 0, sin(ang) * 1.6), ["bind", "heavy", "sticky", "confuse"][i % 4])
+		s.add_to_group("gallery_enemy")
+		s.awake = true
+		out.append(s)
+	return out
+
+
+func _test_slime_ring() -> void:
+	var ring: Node3D = _first("ring")
+	_report("slime ring: every floor watches for it", ring != null)
+	opts["slime_ring"] = 0
+	var at: Vector3 = await _pt_stage()
+	ring.cd = 0.0
+	var slimes := _pt_spawn_slimes(at, 3)
+	player.invuln = 0.0
+	var began: bool = await _wait_until(func() -> bool: return ring.state == 1, 4.0)
+	_report("slime ring: three slimes start surrounding you", began)
+	player.invuln = 0.0
+	await _wait(1.2)
+	await _shot_if("b14_slime_ring")
+	var keep := func() -> bool:
+		if player.squeeze == null and not player.captured:
+			player.global_position = at + Vector3(0, 0.05, 0)
+			player.limb_t.fill(0.0)
+			player.status.clear()
+		return player.squeeze != null
+	var caught: bool = await _wait_until(keep, 4.0)
+	_report("slime ring: when the ring closes you're squeezed", caught and ring.state == 2, "state=%d" % ring.state)
+	await _wait(0.5)
+	await _shot_if("b14_slime_squeeze")
+	await _pt_mash(16.0)
+	await _wait(0.3)
+	_report("slime ring: break out and the slimes bounce away", player.squeeze == null and not player.captured and ring.state == 0 and ring.cd > 5.0
+		and slimes.all(func(s) -> bool: return not is_instance_valid(s) or s.ring_slot == Vector3.INF))
+	# 走れば抜け出せる
+	at = await _pt_stage()
+	ring.cd = 0.0
+	_pt_spawn_slimes(at, 3)
+	began = await _wait_until(func() -> bool: return ring.state == 1, 4.0)
+	player.global_position = at + Vector3(6.0, 0.05, 0)
+	await _wait(0.4)
+	_report("slime ring: running away breaks it", began and ring.state == 0 and player.squeeze == null)
+	# 2 体では囲まない (3 体の設定) / オフ
+	at = await _pt_stage()
+	ring.cd = 0.0
+	_pt_spawn_slimes(at, 2)
+	await _wait(1.0)
+	_report("slime ring: two aren't enough with the default setting", ring.state == 0)
+	opts["slime_ring"] = 3
+	at = await _pt_stage()
+	ring.cd = 0.0
+	_pt_spawn_slimes(at, 4)
+	await _wait(1.0)
+	_report("slime ring: it can be turned off", ring.state == 0)
+	opts["slime_ring"] = 0
+	level.gallery_clear()
+	player.clear_effects()
+
+
+# 通路の道のりで、まん中から u (入口が -、出口が +) の場所
+func _pt_way_pos(w: Node3D, u: float) -> Vector3:
+	return w.center + w.axis * u + Vector3(0, 0.05, 0)
+
+
+func _pt_walk(w: Node3D, mash: bool, limit: float, stop_u: float) -> Dictionary:
+	var info := {"pinches": 0, "max_u": -99.0, "cramped": false, "carried": false, "speed": 0.0}
+	var yaw := atan2(-w.axis.x, -w.axis.z)
+	var had := false
+	var t := 0.0
+	Input.action_press("move_f")
+	while t < limit:
+		player.yaw = yaw
+		var u: float = (player.global_position - w.center).dot(w.axis)
+		info["max_u"] = maxf(info["max_u"], u)
+		if player.cramped == w:
+			info["cramped"] = true
+			info["speed"] = maxf(info["speed"], Vector2(player.velocity.x, player.velocity.z).length())
+		if player.squeeze != null:
+			if not had:
+				info["pinches"] += 1
+				had = true
+				Input.action_release("move_f")
+			if mash:
+				await _tap_action("jump")
+		else:
+			if had:
+				had = false
+			if player.captured:
+				info["carried"] = true
+				Input.action_release("move_f")
+			elif not Input.is_action_pressed("move_f"):
+				Input.action_press("move_f")
+		if info["carried"] or u > stop_u:
+			break
+		await _wait(0.1)
+		t += 0.1
+	Input.action_release("move_f")
+	return info
+
+
+func _test_squeeze_way() -> void:
+	var w: Node3D = _first("sq")
+	_report("bubble passage: it's in the gallery", w != null)
+	if w == null:
+		return
+	opts["squeeze_time"] = 0
+	opts["squeeze_input"] = 0
+	level.gallery_clear()
+	player.place(_pt_way_pos(w, -11.5), atan2(-w.axis.x, -w.axis.z))
+	player.invuln = 0.0
+	await _wait(0.3)
+	player.invuln = 0.0
+	Input.action_press("move_f")
+	await _wait(2.4)
+	Input.action_release("move_f")
+	player.yaw = atan2(-w.axis.x, -w.axis.z)
+	_report("bubble passage: you sidestep slowly through it", player.cramped == w and Vector2(player.velocity.x, player.velocity.z).length() <= player.CRAMP_SPEED + 0.1)
+	var facing := -Basis(Vector3.UP, player.face_yaw).z
+	_report("bubble passage: the body turns sideways", absf(facing.dot(w.axis)) < 0.35, "%.2f" % facing.dot(w.axis))
+	player.cam_dist = 3.4
+	await _wait(0.4)
+	await _shot_if("b14_passage")
+	await _tap_action("jump")
+	await _wait(0.15)
+	_report("bubble passage: no jumping inside", player.velocity.y < 1.0)
+	var r: Dictionary = await _pt_walk(w, true, 60.0, 11.0)
+	_report("bubble passage: 3 squeezes, mash through to the far end", r["pinches"] == 3 and float(r["max_u"]) > 10.5 and not r["carried"], str(r))
+	await _wait(0.5)
+	_report("bubble passage: walking is normal again outside", player.cramped == null)
+	# 失敗すると壁に取り込まれて入口へ
+	player.place(_pt_way_pos(w, -11.5), atan2(-w.axis.x, -w.axis.z))
+	await _wait(2.2)
+	player.invuln = 0.0
+	w.fails = 0
+	r = await _pt_walk(w, false, 40.0, 11.0)
+	_report("bubble passage: failing pulls you into the bubble wall", r["carried"] and w.fails == 1, str(r))
+	await _wait(0.6)
+	await _shot_if("b14_passage_swallowed")
+	var back: bool = await _wait_until(func() -> bool: return not player.is_carried(), 12.0)
+	var u: float = (player.global_position - w.center).dot(w.axis)
+	_report("bubble passage: and carries you back to the entrance", back and u < -10.5 and player.captured, "u=%.1f" % u)
+	player.escape()
+	await _wait(0.3)
+	# 続けて失敗すると、ゆっくりになる
+	player.clear_effects()
+	player.place(_pt_way_pos(w, -11.5), atan2(-w.axis.x, -w.axis.z))
+	await _wait(2.2)
+	player.invuln = 0.0
+	Input.action_press("move_f")
+	var got: bool = await _wait_until(func() -> bool:
+		player.yaw = atan2(-w.axis.x, -w.axis.z)
+		return player.squeeze != null, 12.0)
+	Input.action_release("move_f")
+	_report("bubble passage: after a failure the membranes close more slowly", got and player.squeeze.ease > 1.2)
+	player.clear_effects()
+	# QTE の設定
+	opts["squeeze_input"] = 1
+	player.place(_pt_way_pos(w, -11.5), atan2(-w.axis.x, -w.axis.z))
+	await _wait(2.2)
+	player.invuln = 0.0
+	Input.action_press("move_f")
+	got = await _wait_until(func() -> bool:
+		player.yaw = atan2(-w.axis.x, -w.axis.z)
+		return player.squeeze != null, 12.0)
+	Input.action_release("move_f")
+	_report("bubble passage: the QTE option asks for keys", got and player.squeeze.mode == "qte")
+	opts["squeeze_input"] = 0
+	player.clear_effects()
+	player.cam_dist = 5.0
+
+
+func _test_crusher() -> void:
+	var c: Node3D = _first("cr")
+	_report("closing walls: the room is in the gallery", c != null)
+	if c == null:
+		return
+	var yaw := atan2(-c.axis.x, -c.axis.z)
+	level.gallery_clear()
+	# 帯の上は安全
+	player.place(c.center - c.axis * 4.0 + Vector3(0, 0.05, 0), yaw)
+	player.invuln = 0.0
+	var safe := true
+	for i in 80:
+		if player.captured or player.global_position.distance_to(c.center - c.axis * 4.0) > 0.5:
+			safe = false
+		await _wait(0.1)
+	_report("closing walls: the strips between the walls are safe", safe)
+	await _shot_if("b14_crusher")
+	# 開いた直後に出れば、渡れる
+	var crossed := true
+	var log := []
+	player.place(c.center - c.axis * 11.2 + Vector3(0, 0.05, 0), yaw)
+	player.invuln = 0.0
+	var goals := [-4.0, 4.2, 11.0]
+	for i in 3:
+		var row: Dictionary = c.rows[i]
+		var ok_open: bool = await _wait_until(func() -> bool:
+			var u := fposmod(float(row["clock"]), c.CYCLE)
+			return u < 0.25 or u > c.CYCLE - 0.25, 10.0)
+		var t := 0.0
+		while t < 4.0:
+			player.yaw = yaw
+			var u: float = (player.global_position - c.center).dot(c.axis)
+			if u >= float(goals[i]):
+				break
+			Input.action_press("move_f")
+			# まん中の組は、泡だまりの足場を跳んで渡る
+			if i == 1 and player.is_on_floor() and ((u > -2.75 and u < -2.0) or (u > 0.55 and u < 1.1)):
+				await _tap_action("jump")
+			await get_tree().physics_frame
+			t += get_physics_process_delta_time()
+		Input.action_release("move_f")
+		var u2: float = (player.global_position - c.center).dot(c.axis)
+		log.append("%d: open=%s u=%.1f y=%.1f cap=%s" % [i, ok_open, u2, player.global_position.y, player.captured])
+		if player.captured or u2 < float(goals[i]) - 0.6 or player.global_position.y < -0.5:
+			crossed = false
+			break
+		await _wait(0.2)
+	_report("closing walls: you can get across if you time it", crossed, str(log))
+	# 挟まれる
+	player.clear_effects()
+	opts["wall_wait"] = 3
+	player.place(c.center - c.axis * 11.2 + Vector3(0, 0.05, 0), yaw)
+	await _wait(0.4)
+	player.place(c.center - c.axis * 8.0 + Vector3(0, 0.05, 0), yaw)
+	player.invuln = 0.0
+	var pinned: bool = await _wait_until(func() -> bool: return player.squeeze != null, 9.0)
+	_report("closing walls: standing in the way gets you squeezed", pinned and player.squeeze.style == "walls" and player.squeeze.mode == "pinned")
+	await _wait(0.6)
+	player.cam_dist = 3.2
+	player.pitch = -0.45
+	await _shot_if("b14_crusher_pinned")
+	var left: float = player.squeeze.left_t if player.squeeze != null else 0.0
+	for i in 6:
+		await _tap_action("jump")
+		await _wait(0.1)
+	_report("closing walls: mashing doesn't help", player.squeeze != null and c.rows[0]["pinned"] and float(c.rows[0]["face"]) < 0.8, "left=%.1f" % left)
+	var carried: bool = await _wait_until(func() -> bool: return player.squeeze == null and player.is_carried(), 6.0)
+	_report("closing walls: after the wait you're carried off in a bubble", carried)
+	var arrived: bool = await _wait_until(func() -> bool: return not player.is_carried(), 8.0)
+	var u: float = (player.global_position - c.center).dot(c.axis)
+	_report("closing walls: back to the entrance", arrived and u < -10.5 and not c.rows[0]["pinned"], "u=%.1f" % u)
+	player.clear_effects()
+	opts["wall_wait"] = 8
+	player.cam_dist = 5.0
+	player.pitch = -0.3
+
+
+func _test_squeeze_screens() -> void:
+	# 本編の層にも出る
+	_pt_title()
+	await _wait(0.4)
+	(hud.menu_buttons[2] as Button).pressed.emit()
+	await _wait(0.3)
+	(hud.opt_tabs[3] as Button).pressed.emit()
+	await _wait(0.3)
+	_report("squeeze options: on their own page", (hud.opt_pages[3] as Control).visible and hud.opt_controls.has("squeeze_time") and hud.opt_controls.has("wall_wait"))
+	await _shot_if("b14_options")
+	open_options(false)
+	await _wait(0.2)
+	var cf := ConfigFile.new()
+	cf.set_value("options", "squeeze_time", 2)
+	cf.set_value("options", "wall_wait", 20)
+	read_options(cf)
+	_report("squeeze options: saved and read back", opt("squeeze_time") == 2 and opt("wall_wait") == 20 and opt("drop_style") == 0)
+	read_options(ConfigFile.new())
+	_report("motion: the squeeze pose can be edited like the others", Motion.KINDS.has("squeeze") and Motion.defaults()["squeeze"]["arm_r"]["push"] != Vector3.ZERO
+		and Motion.from_data({"idle": {}})["squeeze"]["arm_r"]["base"] == Motion.defaults()["squeeze"]["arm_r"]["base"])
+	(hud.menu_buttons[2] as Button).pressed.emit()
+	await _wait(0.2)
+	open_motion(true)
+	await _wait(0.3)
+	var ed: Control = hud.motion_editor
+	(ed.kind_buttons["squeeze"] as Button).pressed.emit()
+	await _wait(0.8)
+	_report("motion editor: has a squeeze tab", ed.kind == "squeeze" and ed.col_b.visible)
+	await _shot_if("b14_motion_squeeze")
+	open_motion(false)
+	await _wait(0.2)
+	open_options(false)
+	gallery_mode = false
+	gallery_arena = ""
+	await _goto_floor(1)
+	hud.show_screen("")
+	_report("floor 2 has the bubble passage", _first("sq") != null)
+	await _goto_floor(3)
+	hud.show_screen("")
+	_report("floor 3 has the passage and the closing walls", _first("sq") != null and _first("cr") != null)
 
 
 # 第13弾の確認 (--playtest=new): 踏ん張り (足の泡玉) / 混乱の見た目 / 出禁の泡 / キャラクターの一覧 / 封印の間

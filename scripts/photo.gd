@@ -187,7 +187,7 @@ func set_hidden(on: bool) -> void:
 		p.cap_bubble.visible = false
 		p.shield_bubble.visible = false
 	else:
-		p.cap_bubble.visible = p.captured and not p.swallowed
+		p.cap_bubble.visible = p.captured and not p.swallowed and p.squeeze == null
 	_note("自分の体を隠した (O で戻す)" if on else "自分の体を表示した")
 
 

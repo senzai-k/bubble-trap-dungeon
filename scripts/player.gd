@@ -56,7 +56,9 @@ const FLOAT_HIGH := 0.45       # 同じく、いちばん高いとき
 const FLOAT_PERIOD := 3.0      # 浮き沈み 1 回の秒数
 const STICK_FOREVER := 999       # オプションの「泡がくっついている時間」がこれ以上なら消えない
 const FOREVER_T := 1.0e9
-const OPT_STD := {"stick_time": 0, "film": 1, "drain_pct": 100, "stack": 0, "slime_hold": 0, "meter": 0, "water_look": 0}
+const OPT_STD := {"stick_time": 0, "film": 1, "drain_pct": 100, "stack": 0, "slime_hold": 0, "meter": 0, "water_look": 0,
+	"squeeze_time": 0, "squeeze_input": 0, "drop_style": 0, "slime_ring": 0, "wall_wait": 8}
+const CRAMP_SPEED := 1.8         # 泡壁の細道を横歩きする速さ
 const SWALLOW_POWER := 14.0      # 自動で吐き出さない設定のとき、中から抜け出すのに必要な連打の量 (膜のかたさで変わる)
 const CONFUSE_Y := 1.96            # 混乱の泡が回る高さ
 const CONFUSE_MARK_T := 2.4        # 「?」1 つぶんの周期 (秒)
@@ -126,6 +128,11 @@ var swallower: Node3D = null
 var swallow_t := 0.0            # 吐き出されるまでの残り秒
 var swallow_total := 1.0
 var ride = null                  # 巡回の回廊のシャボン玉に転がされている (bubble_loop.gd。captured も true になる)
+var squeeze = null               # 膜に挟まれている (squeeze.gd。captured も true になる)
+var cramped = null               # 泡壁の細道を横歩き中 (squeeze_way.gd。cramp_axis の向きにだけ進める)
+var cramp_axis := Vector3.FORWARD
+var cramp_center := Vector3.ZERO
+var lie_blend := 0.0             # 押し倒されて寝ている度合い (0〜1)
 var bath_t := 0.0
 var splash_t := 0.0
 var photo_hidden := false        # 撮影: 自分の体を隠す
@@ -615,7 +622,7 @@ func _update_water(delta: float) -> void:
 			amount = 0.42
 		cap_mat.set_shader_parameter("tint", tint)
 		cap_mat.set_shader_parameter("tint_amount", amount)
-	var on: bool = water_bubble() and captured and not swallowed and cap_bubble.visible
+	var on: bool = water_bubble() and captured and not swallowed and squeeze == null and cap_bubble.visible
 	if on:
 		var want: float = WaterLook.LEVEL_WAIST if _opt("water_look") == 1 else WaterLook.LEVEL_HEAD
 		if water.level != want:
@@ -872,6 +879,12 @@ func _free_move(delta: float) -> void:
 	var sticky := has_status("sticky")
 	var speed := SPEED * speed_mult()
 	var accel := 60.0
+	var narrow := cramped != null and is_instance_valid(cramped)
+	if narrow:
+		# 泡壁の細道: 通路の向きにだけ、膜を押し分けてゆっくり進む
+		var along := dir.dot(cramp_axis)
+		dir = cramp_axis * signf(along) if absf(along) > 0.2 else Vector3.ZERO
+		speed = CRAMP_SPEED * maxf(speed_mult(), 0.4)
 	if not on_floor:
 		accel = 5.0 if floating else 20.0
 	elif floor_t == "~":
@@ -886,6 +899,9 @@ func _free_move(delta: float) -> void:
 	var hv := Vector3(velocity.x, 0, velocity.z)
 	# いまの向きの速さを落とす向きに変えようとしているか (止まる・曲がる・引き返す)
 	accel = grip_accel(accel, (dir * speed - hv).dot(hv) < 0.0, speed, on_floor)
+	if narrow:
+		accel = 30.0
+		hv = cramp_axis * hv.dot(cramp_axis)
 	if knock_t > 0.0:
 		knock_t -= delta
 		hv = hv.move_toward(dir * speed, 4.0 * delta)
@@ -896,6 +912,13 @@ func _free_move(delta: float) -> void:
 		hv = hv.move_toward(dir * speed, accel * delta)
 	velocity.x = hv.x + ext_vel.x
 	velocity.z = hv.z + ext_vel.z
+	if narrow:
+		# 両側の膜に支えられて、通路のまん中にいる
+		var off := global_position - cramp_center
+		off.y = 0.0
+		off -= cramp_axis * off.dot(cramp_axis)
+		velocity.x -= off.x * 6.0
+		velocity.z -= off.z * 6.0
 
 	if on_floor:
 		# 粘着: 着地すると足がねばっと床にくっつく
@@ -915,7 +938,7 @@ func _free_move(delta: float) -> void:
 		if pad_v > 0.0:
 			velocity.y = pad_v
 			dash_t = 0.0
-		elif _just("jump") and not sleeping:
+		elif _just("jump") and not sleeping and not narrow:
 			if legs_bound():
 				game.message("両足が大きな泡玉に包まれている… ジャンプできない!")
 			else:
@@ -941,7 +964,7 @@ func _free_move(delta: float) -> void:
 		velocity.y -= g * delta
 	pad_v = 0.0
 
-	if _just("dash") and dash_cd <= 0.0 and dir.length() > 0.1 and knock_t <= 0.0 and not sleeping:
+	if _just("dash") and dash_cd <= 0.0 and dir.length() > 0.1 and knock_t <= 0.0 and not sleeping and not narrow:
 		if legs_bound():
 			game.message("両足の泡玉を引きずっていて、ダッシュできない!")
 		elif game.level.is_ramp(global_position):
@@ -985,7 +1008,10 @@ func _free_move(delta: float) -> void:
 		bath_t = maxf(0.0, bath_t - delta * 0.5)
 
 	if not locked() and not game.photo_blocks_needle() and Input.is_action_pressed("attack") and needle_cd <= 0.0 and not sleeping:
-		if arms_bound():
+		if narrow:
+			if Input.is_action_just_pressed("attack"):
+				game.message("両側の膜にぎゅっと挟まれていて、針を投げられない!", 1.6)
+		elif arms_bound():
 			if Input.is_action_just_pressed("attack"):
 				game.message("両手が泡のグローブに包まれていて、針をつかめない!")
 		elif needles > 0:
@@ -993,6 +1019,12 @@ func _free_move(delta: float) -> void:
 
 	if view_fp():
 		face_yaw = yaw
+	elif narrow:
+		# 横歩き: 体は片側の壁のほうを向く (いま向いている側に近いほう)
+		var side := Vector3(-cramp_axis.z, 0, cramp_axis.x)
+		if side.dot(-Basis(Vector3.UP, face_yaw).z) < 0.0:
+			side = -side
+		face_yaw = lerp_angle(face_yaw, atan2(-side.x, -side.z), minf(1.0, 10.0 * delta))
 	elif dir.length() > 0.1 and throw_t <= 0.0:
 		face_yaw = lerp_angle(face_yaw, atan2(-dir.x, -dir.z), minf(1.0, 12.0 * delta))
 
@@ -1016,6 +1048,13 @@ func _jump_scale() -> float:
 
 func _captured_move(delta: float) -> void:
 	cap_time += delta
+	if squeeze != null:
+		if is_instance_valid(squeeze):
+			squeeze.player_tick(delta)
+			return
+		squeeze = null
+		captured = false
+		return
 	if swallowed:
 		_swallowed_move(delta)
 		return
@@ -1260,6 +1299,79 @@ func spit_out(drift: Vector3, kind: String, power: float, broke_out: bool = fals
 	pull_immune = PULL_IMMUNE
 
 
+# ---- 膜に挟まれる ----
+
+# s (squeeze.gd) に挟まれはじめる。はじいたとき (泡の盾など) は false で、s は捨てる
+func start_squeeze(s: Node3D) -> bool:
+	if frozen or captured or squeeze != null or invuln > 0.0 or _use_shield():
+		s.free()
+		return false
+	captured = true
+	squeeze = s
+	cramped = null
+	cap_time = 0.0
+	cap_progress = 0.0
+	cap_pulse = 0.0
+	cap_bubble.visible = false
+	land_stick = 0.0
+	dash_t = 0.0
+	knock_t = 0.0
+	velocity = Vector3.ZERO
+	carry_path.clear()
+	carry_roll = false
+	return_t = 0.0
+	if s.style != "walls":
+		face_yaw = s.yaw
+	_clear_cling()
+	game.level.add_child(s)
+	game.sfx.play("blub", -2.0, 0.8)
+	_say("squeeze")
+	return true
+
+
+# squeeze.gd から呼ばれる。result: "free" 抜け出した / "wrapped" 包まれた / "released" ほかの理由
+func end_squeeze(result: String) -> void:
+	var s: Node3D = squeeze
+	if s == null:
+		return
+	squeeze = null
+	captured = false
+	cap_progress = 0.0
+	velocity = Vector3.ZERO
+	if result == "free":
+		invuln = 2.0
+		pull_immune = PULL_IMMUNE
+		_start_cling()
+		game.stat_escapes += 1
+		game.message(s.free_msg, 2.5)
+		_say("escape")
+	elif result == "wrapped" and s.wrap:
+		wrap_after_squeeze(s)
+
+
+# 膜が閉じて包まれる。挟んでいた膜の泡の効果もうつる (出禁の泡は抜く)
+func wrap_after_squeeze(s: Node3D) -> void:
+	invuln = 0.0
+	var effects: Array = []
+	for k in s.kinds:
+		if effects.size() < 3 and not effects.has(k) and not (k in ["capture", "return", "bounce", "rainbow"]) and not _banned(k):
+			effects.append(k)
+	var tint: Color = CAP_TINT if effects.is_empty() else FX.kind_color(effects[0])
+	capture(s.power, s.wrap_msg, {"force": true, "tint": tint})
+	for k in effects:
+		if k == "bind":
+			var free: Array = [0, 1, 2, 3]
+			free.shuffle()
+			for i in 2:
+				limb_t[free[i]] = stick_dur(BIND_DUR)
+		elif STATUS_DUR.has(k):
+			status[k] = maxf(float(status.get(k, 0.0)), stick_dur(float(STATUS_DUR[k])))
+
+
+func film_mult() -> float:
+	return _opt_film()
+
+
 # 吐き出される前にスライムの中から出る (護符 / ギャラリーの C / やり直し)
 func _leave_swallower(move_out: bool) -> void:
 	var s := swallower
@@ -1272,6 +1384,9 @@ func _leave_swallower(move_out: bool) -> void:
 
 
 func struggle(amount: float) -> void:
+	if squeeze != null:
+		squeeze.push_back(amount)
+		return
 	if not captured or not carry_path.is_empty():
 		return
 	if swallowed and auto_release():
@@ -1361,7 +1476,7 @@ func drop_banned() -> void:
 
 
 func hit_by_bubble(kind: String, power: float, dir: Vector3 = Vector3.ZERO) -> bool:
-	if frozen or swallowed:
+	if frozen or swallowed or squeeze != null:
 		return false
 	if captured:
 		reinforce(power * 0.2)
@@ -1476,7 +1591,7 @@ func roll_away(path: Array, msg: String, speed: float = 7.5, after: float = 7.0)
 
 
 func reinforce(amount: float) -> void:
-	if not captured or swallowed:
+	if not captured or swallowed or squeeze != null:
 		return
 	var cap := cap_base * 1.7
 	if cap_strength >= cap:
@@ -1489,6 +1604,14 @@ func reinforce(amount: float) -> void:
 
 func escape() -> void:
 	if not captured:
+		return
+	if squeeze != null:
+		squeeze.finish("released")
+		invuln = 2.0
+		pull_immune = PULL_IMMUNE
+		game.sfx.play("bigpop")
+		game.stat_escapes += 1
+		_say("escape")
 		return
 	if swallowed:
 		_leave_swallower(true)
@@ -1641,6 +1764,10 @@ func heal(v: float) -> void:
 
 
 func clear_effects() -> void:
+	if squeeze != null:
+		squeeze.finish("released")
+	cramped = null
+	lie_blend = 0.0
 	if swallowed:
 		_leave_swallower(false)
 	_end_ride()
@@ -1727,7 +1854,9 @@ func _animate(delta: float) -> void:
 			zb.position = Vector3(0.15 + u * 0.25, 1.75 + u * 0.7, 0.05)
 			zb.scale = Vector3.ONE * (0.05 + 0.03 * i) * (0.4 + u)
 	shield_bubble.visible = shield > 0 and not captured and not photo_hidden
-	cap_bubble.visible = captured and not swallowed and not photo_hidden
+	cap_bubble.visible = captured and not swallowed and squeeze == null and not photo_hidden
+	if squeeze == null:
+		lie_blend = move_toward(lie_blend, 0.0, delta * 4.0)
 	_update_float(delta)
 	_update_heavy(delta)
 	_update_ring(delta)
@@ -1739,6 +1868,9 @@ func _animate(delta: float) -> void:
 	_update_water(delta)
 	model.visible = captured or invuln <= 0.0 or int(invuln * 14.0) % 2 == 0
 
+	if squeeze != null and is_instance_valid(squeeze):
+		_animate_squeeze(delta)
+		return
 	if captured:
 		var s := cap_pulse
 		var riding: bool = ride != null and is_instance_valid(ride)
@@ -1785,6 +1917,18 @@ func _animate(delta: float) -> void:
 		else:
 			lr = Vector3(0.16 - 0.28 * lean + wob * 0.07, 0, 0.07)
 			ll = Vector3(-0.04 - 0.28 * lean - wob * 0.07, 0, -0.07)
+	elif cramped != null and is_instance_valid(cramped) and is_on_floor():
+		# 泡壁の細道の横歩き: 両手を前の膜について、足を片方ずつ横へ送る
+		walk_phase += delta * hv * 3.4
+		var step := sin(walk_phase) * minf(hv, 1.0)
+		var out_r := maxf(step, 0.0) * 0.3
+		var out_l := maxf(-step, 0.0) * 0.3
+		pose = {"arm_r": Vector3(0.75, 0, 0.7 + step * 0.1), "arm_l": Vector3(0.75, 0, -0.7 + step * 0.1),
+			"leg_r": Vector3(0, 0, 0.08 + out_r), "leg_l": Vector3(0, 0, -0.08 - out_l),
+			"elbow_r": Vector3(1.0, 0, 0), "elbow_l": Vector3(1.0, 0, 0),
+			"knee_r": Vector3(-out_r * 1.2, 0, 0), "knee_l": Vector3(-out_l * 1.2, 0, 0),
+			"spine": Vector3(0, 0, step * 0.08), "head": Vector3.ZERO}
+		tilt.rotation.z = step * 0.05
 	elif legs and is_on_floor():
 		# 両足の泡玉を引きずる: 足はそろえたまま、体を左右に揺らしてずるずる進む
 		walk_phase += delta * hv * 1.6
@@ -1843,6 +1987,18 @@ func _update_confuse(delta: float) -> void:
 		var side := -1.0 if i == 0 else 1.0
 		q.position = Vector3(side * (0.2 + u * 0.1), 0.2 + u * 0.36, 0)
 		q.scale = Vector3.ONE * (0.7 + 0.3 * minf(u / 0.12, 1.0))
+
+
+# 膜に挟まれている間の姿勢 (モーション設定の「挟まれ」)。上から押されたときは、あお向けに倒れる
+func _animate_squeeze(delta: float) -> void:
+	var lying: bool = squeeze.style == "above"
+	lie_blend = move_toward(lie_blend, 1.0 if lying else 0.0, delta * 3.5)
+	var s := cap_pulse
+	tilt.rotation = Vector3(lie_blend * PI * 0.5, face_yaw, sin(cap_time * 7.0) * 0.06 * s + sin(cap_time * 1.4) * 0.02)
+	tilt.position.y = lerpf(0.95 * size_scale, 0.3 * size_scale, lie_blend)
+	var pose := Motion.pose(motion, "squeeze", cap_time, s)
+	for jn in pose:
+		_joint_node(jn).rotation = pose[jn]
 
 
 # 浮遊の浮き沈み。いちばん下がるたびに、足もとの床に緑の波紋が広がる

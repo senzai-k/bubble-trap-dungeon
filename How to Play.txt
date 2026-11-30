@@ -122,7 +122,7 @@ The layout of the dungeon changes every time you play.
 ■ Options
   Open them with [Options] on the title screen or the pause screen. They apply to both the main game and the Gallery,
   and are remembered next time. Press ESC or [Back] to return.
-  Switch pages with [Play settings], [Enemy & bubble rates] and [Looks & words] at the top.
+  Switch pages with [Play settings], [Enemy & bubble rates], [Looks & words] and [Squeeze] at the top.
 
   ◇ Play settings
     Bubble stick time (sec)
@@ -210,14 +210,43 @@ The layout of the dungeon changes every time you play.
         Same as the K and L keys.
 
 
+■ Squeezed between bubble films
+  Bubble film closes in around you. Your body keeps its shape; the film is what dents and hugs you.
+  - MASH SPACE / click / the move keys to push the film back. Push it all the way and you slip out.
+  - The gauge shows how closed the film is. Do nothing and it closes; when it's full you're wrapped in a bubble
+    (then mash as usual to break out).
+  - If the bubbles squeezing you had color effects, they carry over when you're wrapped.
+  - Your Spirit doesn't drain while squeezed, other bubbles can't hit you, and the charm (Q) works too.
+  - "Bubble film toughness" also affects how hard it is to push back, and Hypnosis makes it harder.
+
+  When it happens
+    Gathering bubbles  Step on a small ring of bubbles on the floor and 6 bubbles rush in from all sides
+                       (Floors 2 and 3). Run out of the ring, or pop 3 of them before they gather.
+    Slime surround     When several Bubble Slimes gather near you, they circle you. Run through before the green
+                       ring closes, or defeat some. If it closes you're squeezed, and if you can't push back you're
+                       wrapped in a bubble carrying the effects of all their colors.
+    Ceiling bubbles    When "Ceiling bubbles" is set to "Knock down and squish".
+    Bubble Wall Passage  See "Special rooms".
+
+  Options ([Squeeze] page)
+    Squeeze length     Normal (default, closes in about 6 s) / Slow (about 11 s) / Very slow (about 22 s) /
+                       Until you break free (the film never closes all the way; mash to get out)
+    Ceiling bubbles    Wrap at once (default) / Knock down and squish: falling bubbles (ambush bubbles, bubble
+                       rain, the witch's rain) knock you on your back and squish you from above
+    Slime surround     3 slimes (default) / 2 slimes / 4 slimes / Off
+    Wall passage controls  Mash (default) / Key prompts (QTE): press 4 shown keys (W A S D SPACE) in order.
+                       2 wrong keys or time-outs and you're taken in. The time limit follows "Squeeze length"
+    Closing walls hold (sec)  How long you're held in the Closing Walls before being sent back (1-60, default 8)
+
+
 ■ Motion settings
-  Options -> "Looks & words" -> "Motion settings...". Change your idle, walk and struggle motions, joint by joint.
+  Options -> "Looks & words" -> "Motion settings...". Change your idle, walk, struggle and squeezed motions, joint by joint.
   A preview of your current character is on the left. Drag to turn it, use the wheel to zoom (or the buttons:
   Front / Angled / Side / Back). Changes show up at once in the preview and in the game, and are saved
   automatically. Motions are remembered per character (model file name). "Change character" switches models.
 
   How to
-    1. Pick Idle / Walk / Struggle at the top
+    1. Pick Idle / Walk / Struggle / Squeezed at the top ("Squeezed" is your pose between the films)
     2. Pick a joint: right/left arm, elbow, leg, knee, spine or head
        (Struggle also has "Body tumble": how your whole body turns inside the bubble)
     3. Move the sliders
@@ -228,8 +257,8 @@ The layout of the dungeon changes every time you play.
     Swing amount      How far you move from the basic pose
     Speed             How fast you swing (for Walk it's relative to your stride; 1 = once per step)
     Timing offset     Offset the two sides by half (180 degrees) to alternate, or keep them equal to move together
-    Added while mashing (Struggle)    Extra movement that grows as you mash
-    Slow sway (Struggle)              Gentle movement even when you don't mash
+    Added while mashing (Struggle, Squeezed)    Extra movement that grows as you mash
+    Slow sway (Struggle, Squeezed)              Gentle movement even when you don't mash
   Handy features
     Change both sides          Changing one side changes the other. Alternating motions stay alternating.
                                Timing stays separate for each side
@@ -311,10 +340,10 @@ The layout of the dungeon changes every time you play.
   Each exhibit has a sign floating in the air above it.
     Top row          Sample bubbles (15 colors; touch one to get its effect) / Chests, a mimic and a Cleansing Spring /
                      Floor traps / Overhead and midair traps / Terrain and wind /
-                     Photo Corner (the empty room at the far east)
+                     Photo Corner (an empty room) / Squeeze samples (gathering and ceiling bubbles; far east)
     2nd & 3rd rows   Rolling slope / Obstacle course / Bouncy bubbles / Chase Chamber / Forked path /
                      Narrow bridge / Windy walkway / Narrow corridor / Bubble Grove /
-                     Patrol Cloister / Foam Bath Room
+                     Patrol Cloister / Foam Bath Room / Bubble Wall Passage / Closing Walls
     Bottom row       Enemy Room / Boss Hall
 
   Just south of the starting point are two purple lights. Touch them to jump straight to the "Enemy Room" or the "Boss Hall".
@@ -527,6 +556,17 @@ The layout of the dungeon changes every time you play.
                         popped by mashing even while it rolls.
   Foam Bath Room        A room filled waist-deep with colorful foam. It's hard to walk in, and while you wade around,
                         bubbles slowly stick to you (cuffs & shackles, or the floor's status effects).
+  Bubble Wall Passage   A straight, narrow passage walled with bubbles on both sides (Floors 2 and 3). You sidestep
+                        slowly through the film (no jumping, dashing or needles). At 3 spots the film closes in from
+                        both sides: mash (or QTE) to push it back. Fail and a wall bubble takes you in and carries
+                        you back to the entrance. Break out and try again; after repeated failures the film closes
+                        a little more slowly.
+  Closing Walls         Walls studded with half-sunk bubbles close in from both sides (Floor 3). There are 3 pairs,
+                        opening and closing at different times. Glowing floor lines mean a pair is about to close.
+                        The strips between pairs are safe, so cross to the next strip while it's open. Under the
+                        middle pair is a bubble pool: jump across the stepping stone. If you're caught, the bubbles
+                        press snugly around you and you can't move for a while (mashing doesn't help), then you're
+                        wrapped in a bubble and carried back to the entrance you came from.
 
 
 ■ Enemies

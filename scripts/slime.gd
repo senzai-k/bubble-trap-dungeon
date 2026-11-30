@@ -16,11 +16,13 @@ var awake := false
 var flash := 0.0
 var body: Node3D
 var jelly_mat: StandardMaterial3D
+var ring_slot := Vector3.INF     # スライム包囲で取り囲むときの持ち場 (slime_ring.gd。INF は包囲していない)
 
 
 func _ready() -> void:
 	add_to_group("target")
 	add_to_group("enemy")
+	add_to_group("slime")
 	body = Node3D.new()
 	add_child(body)
 	# 色つきスライム: 体の色の泡の効果をうつしてくる
@@ -57,7 +59,15 @@ func _process(delta: float) -> void:
 	cooldown = maxf(0.0, cooldown - delta)
 	var move := Vector3.ZERO
 	var chasing := false
-	if not p.captured and not p.frozen and d < 14.0:
+	var ringing := ring_slot != Vector3.INF
+	if ringing:
+		# 取り囲む: 体当たりはせず、持ち場へ回りこんで、プレイヤーのほうを向く
+		var go := ring_slot - position
+		go.y = 0.0
+		move = go.limit_length(1.0) * 5.5
+		if d > 0.1:
+			rotation.y = lerp_angle(rotation.y, atan2(-to.x, -to.z), minf(1.0, delta * 8.0))
+	elif not p.captured and not p.frozen and d < 14.0:
 		if awake or game.level.los(aim_point(), pp + Vector3(0, 1, 0)):
 			awake = true
 			chasing = true
@@ -67,7 +77,7 @@ func _process(delta: float) -> void:
 		var n := to / maxf(d, 0.01)
 		move = n * 3.4 if cooldown <= 0.0 else -n * 1.4
 		rotation.y = lerp_angle(rotation.y, atan2(-n.x, -n.z), minf(1.0, delta * 8.0))
-	else:
+	if not chasing and not ringing:
 		wander_t -= delta
 		if wander_t <= 0.0:
 			wander_t = randf_range(1.5, 3.5)
@@ -76,7 +86,7 @@ func _process(delta: float) -> void:
 		move = wander_dir
 		if move.length() > 0.1:
 			rotation.y = lerp_angle(rotation.y, atan2(-move.x, -move.z), minf(1.0, delta * 4.0))
-	vel = vel.lerp(move, minf(1.0, delta * 4.0))
+	vel = vel.lerp(move, minf(1.0, delta * (7.0 if ringing else 4.0)))
 	position = game.level.slide(position, vel * delta, 0.55)
 
 	# ぴょんぴょん跳ねる

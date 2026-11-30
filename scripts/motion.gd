@@ -2,7 +2,7 @@ extends RefCounted
 # キャラクターの動き (待機・歩き・もがき) の数値の表。オプションの「モーションの設定」で変えられる。
 #  浮遊・ジャンプ・足の泡玉・昏睡・針を投げる動きは、ここではなく player.gd で決まっている。
 #
-#  1 つの動きの「組」(set) は { "idle": {関節: 項目}, "walk": {…}, "struggle": {…}, "body": Vector3 }。
+#  1 つの動きの「組」(set) は { "idle": {関節: 項目}, "walk": {…}, "struggle": {…}, "squeeze": {…}, "body": Vector3 }。
 #  角度はラジアン (1.0 ≒ 57度)。モデルの向きで  x: 前(+)/後(-) に振る   y: ひねる   z: 横に開く (右手足は +、左手足は - で外側)
 #    base  : いつもの姿勢
 #    wave  : 揺れの幅 (sin 波)。もがきでは、連打している間の じたばた
@@ -18,8 +18,9 @@ extends RefCounted
 const PATH := "user://motions.json"
 const STANDARD_KEY := "__standard__"   # 標準の体の保存名
 
-const KINDS := ["idle", "walk", "struggle"]
-const KIND_NAMES := {"idle": "待機", "walk": "歩き", "struggle": "もがき"}
+const KINDS := ["idle", "walk", "struggle", "squeeze"]
+const KIND_NAMES := {"idle": "待機", "walk": "歩き", "struggle": "もがき", "squeeze": "挟まれ"}
+const PUSH_KINDS := ["struggle", "squeeze"]   # 連打で動きが変わるもの
 const JOINTS := ["arm_r", "arm_l", "elbow_r", "elbow_l", "leg_r", "leg_l", "knee_r", "knee_l", "spine", "head"]
 const JOINT_NAMES := {"arm_r": "右腕", "arm_l": "左腕", "elbow_r": "右ひじ", "elbow_l": "左ひじ", "leg_r": "右足",
 	"leg_l": "左足", "knee_r": "右ひざ", "knee_l": "左ひざ", "spine": "背骨", "head": "頭"}
@@ -58,6 +59,20 @@ const STRUGGLE_STD := {
 	"head":    {"base": Vector3(0.1, 0, 0), "wave": Vector3(0, 0.25, 0), "freq": 9.0, "idle": Vector3(0.08, 0, 0), "idle_freq": 1.1},
 }
 
+# 膜に挟まれている間: 両腕で膜を押しのけ、足を踏んばる。連打すると腕が伸びて、膜をぐっと押し返す
+const SQUEEZE_STD := {
+	"arm_r":   {"base": Vector3(0.35, 0, 1.15), "push": Vector3(0, 0, 0.35), "wave": Vector3(0.25, 0, 0.1), "freq": 9.0, "idle": Vector3(0.08, 0, 0.06), "idle_freq": 1.4},
+	"arm_l":   {"base": Vector3(0.35, 0, -1.15), "push": Vector3(0, 0, -0.35), "wave": Vector3(-0.25, 0, -0.1), "freq": 9.0, "idle": Vector3(-0.08, 0, -0.06), "idle_freq": 1.4},
+	"leg_r":   {"base": Vector3(0.12, 0, 0.14), "wave": Vector3(0.22, 0, 0), "freq": 8.0},
+	"leg_l":   {"base": Vector3(-0.08, 0, -0.14), "wave": Vector3(-0.22, 0, 0), "freq": 8.0},
+	"elbow_r": {"base": Vector3(1.15, 0, 0), "push": Vector3(-0.6, 0, 0), "wave": Vector3(0.3, 0, 0), "freq": 9.0, "phase": 1.0},
+	"elbow_l": {"base": Vector3(1.15, 0, 0), "push": Vector3(-0.6, 0, 0), "wave": Vector3(0.3, 0, 0), "freq": 9.0, "phase": 1.0},
+	"knee_r":  {"base": Vector3(-0.35, 0, 0), "wave": Vector3(-0.25, 0, 0), "freq": 8.0, "phase": 0.8},
+	"knee_l":  {"base": Vector3(-0.2, 0, 0), "wave": Vector3(-0.25, 0, 0), "freq": 8.0, "phase": 2.4},
+	"spine":   {"idle": Vector3(0, 0.14, 0.07), "idle_freq": 1.2, "wave": Vector3(0, 0.12, 0), "freq": 7.0},
+	"head":    {"base": Vector3(0.05, 0, 0), "wave": Vector3(0, 0.2, 0), "freq": 6.0, "idle": Vector3(0.08, 0.15, 0), "idle_freq": 0.9},
+}
+
 static var book: Dictionary = {}    # 保存名 -> 組 (標準から変えたモデルだけ)
 
 
@@ -65,14 +80,14 @@ static func _entry(src: Dictionary, kind: String) -> Dictionary:
 	return {
 		"base": src.get("base", Vector3.ZERO), "wave": src.get("wave", Vector3.ZERO),
 		"push": src.get("push", Vector3.ZERO), "idle": src.get("idle", Vector3.ZERO),
-		"freq": float(src.get("freq", 12.0 if kind == "struggle" else 1.0)), "phase": float(src.get("phase", 0.0)),
+		"freq": float(src.get("freq", 12.0 if kind in PUSH_KINDS else 1.0)), "phase": float(src.get("phase", 0.0)),
 		"idle_freq": float(src.get("idle_freq", 1.0)), "half": bool(src.get("half", false)),
 	}
 
 
 # 標準の、1 つの動き (idle / walk / struggle) の表
 static func std_kind(kind: String) -> Dictionary:
-	var table: Dictionary = {"idle": IDLE_STD, "walk": WALK_STD, "struggle": STRUGGLE_STD}[kind]
+	var table: Dictionary = {"idle": IDLE_STD, "walk": WALK_STD, "struggle": STRUGGLE_STD, "squeeze": SQUEEZE_STD}[kind]
 	var out := {}
 	for j in JOINTS:
 		out[j] = _entry(table.get(j, {}), kind)
@@ -80,7 +95,7 @@ static func std_kind(kind: String) -> Dictionary:
 
 
 static func defaults() -> Dictionary:
-	return {"idle": std_kind("idle"), "walk": std_kind("walk"), "struggle": std_kind("struggle"), "body": BODY_STD}
+	return {"idle": std_kind("idle"), "walk": std_kind("walk"), "struggle": std_kind("struggle"), "squeeze": std_kind("squeeze"), "body": BODY_STD}
 
 
 # その瞬間の関節の角度 {関節: Vector3}
@@ -100,7 +115,7 @@ static func angle(e: Dictionary, kind: String, t: float, amp: float) -> Vector3:
 	if e["half"]:
 		w = 0.5 + 0.5 * w
 	var r: Vector3 = (e["base"] as Vector3) + (e["wave"] as Vector3) * w * amp
-	if kind == "struggle":
+	if kind in PUSH_KINDS:
 		r += (e["push"] as Vector3) * amp
 		r += (e["idle"] as Vector3) * sin(t * float(e["idle_freq"]) + ph)
 	return r
@@ -163,8 +178,8 @@ static func preset(kind: String, name: String) -> Dictionary:
 		out["head"]["base"] = (out["head"]["base"] as Vector3) + Vector3(-0.35, 0, 0)
 		for j in ["arm_r", "arm_l"]:
 			var b: Vector3 = out[j]["base"]
-			out[j]["base"] = Vector3(0.15, b.y, b.z * (0.35 if kind == "struggle" else 1.0))
-		if kind == "struggle":
+			out[j]["base"] = Vector3(0.15, b.y, b.z * (0.35 if kind in PUSH_KINDS else 1.0))
+		if kind in PUSH_KINDS:
 			for j in ["elbow_r", "elbow_l"]:
 				out[j]["base"] = Vector3(0.35, 0, 0)
 	return out

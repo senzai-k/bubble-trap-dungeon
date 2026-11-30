@@ -137,6 +137,27 @@ const TEMPLATES := {
 		".......",
 	]},
 
+	# 泡壁の細道: まっすぐな狭い通路の両側がシャボン玉の壁 (squeeze_way.gd)
+	"squeezeway": {"open": [0, 2], "set": "squeeze", "w": 0, "rows": [
+		"#..g..#",
+		"###.###",
+		"###.###",
+		"###.###",
+		"###.###",
+		"###.###",
+		"#.....#",
+	]},
+	# 迫る泡壁の部屋: 両側から泡の壁が迫る。まん中の組の下は泡だまりで、足場を渡る (crusher.gd)
+	"crusher": {"open": [0, 2], "set": "crusher", "w": 0, "rows": [
+		"#..g..#",
+		"##...##",
+		"##...##",
+		"##pop##",
+		"##...##",
+		"##...##",
+		"#.....#",
+	]},
+
 	# ---- 仕掛け部屋 ----
 	# 長い坂 (2部屋ぶん): 上から転がってくるシャボン玉。左右のくぼみが安全地帯。坂ではダッシュできない。
 	"slope": {"open": [0, 2], "set": "slope", "double": true, "w": 0, "rows": [
@@ -746,6 +767,12 @@ static func _try(cfg: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 				set_pieces.append({"type": "loop", "org": org})
 			"seal":
 				set_pieces.append({"type": "seal", "org": org})
+			"squeeze", "crusher":
+				# 通り抜ける向き (テンプレートの 2 つの出入口の側)
+				var ends: Array = []
+				for s0 in tpl["open"]:
+					ends.append(org + xf2(tpl_open_cell(tpl, s0), o, dims.x, dims.y))
+				set_pieces.append({"type": tpl["set"], "org": org, "a": ends[0], "b": ends[1]})
 			"flood":
 				set_pieces.append({"type": "flood", "org": org, "size": rect_size})
 			"trail":

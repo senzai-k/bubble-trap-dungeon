@@ -143,6 +143,7 @@ var overlay_rects: Array = []     # 画面の効果 (泡の膜・暗闇など。
 var opt_pages: Array = []         # オプションの 2 つのページ
 var opt_tabs: Array = []
 var rates_focus: Control
+var qte_label: Label
 var bans_focus: Control
 var ban_buttons: Dictionary = {}   # 泡の種類 -> ボタン
 var ban_button: Button             # オプションの「出る泡・出禁の泡…」
@@ -388,6 +389,9 @@ func _build_play_ui() -> void:
 	struggle_fill = _rect(struggle_box, Color(0.5, 0.95, 1.0))
 	_anchor(struggle_fill, 0, 0, 4, 46, 512, 16)
 	struggle_box.visible = false
+	# 膜に挟まれたときの QTE: 押すキーを大きく出す
+	qte_label = _center_label(play_ui, "", 76, Color(1.0, 0.97, 0.7), 0.56, 0.0)
+	qte_label.visible = false
 
 	boss_box = Control.new()
 	boss_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -512,12 +516,12 @@ func _build_options() -> void:
 	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
 	_anchor(tabs, 0.5, 0.16, -600, 0, 1200, 48)
 	o.add_child(tabs)
-	for i in 3:
-		var tb := _button(tabs, ["遊びやすさ", "敵と泡の出現", "見た目と言葉"][i], 24, show_option_page.bind(i))
-		tb.custom_minimum_size = Vector2(300, 46)
+	for i in 4:
+		var tb := _button(tabs, ["遊びやすさ", "敵と泡の出現", "見た目と言葉", "ぎゅむぎゅむ"][i], 24, show_option_page.bind(i))
+		tb.custom_minimum_size = Vector2(270, 46)
 		tb.toggle_mode = true
 		opt_tabs.append(tb)
-	for i in 3:
+	for i in 4:
 		var grid := GridContainer.new()
 		grid.columns = 3
 		grid.add_theme_constant_override("h_separation", 22)
@@ -574,6 +578,17 @@ func _build_options() -> void:
 		sub_btn.custom_minimum_size = Vector2(240, 44)
 		g2.remove_child(sub_btn)      # 見出し → ボタン → 説明 の順に並べる
 		_opt_row(g2, item[0], sub_btn, item[3])
+
+	# ---- ぎゅむぎゅむ (膜に挟まれる遊び) ----
+	var g3: GridContainer = opt_pages[3]
+	_opt_choice(g3, "squeeze_time", "挟まれている長さ", ["ふつう", "ゆっくり", "とてもゆっくり", "自分で抜けるまで"], "何もしないと膜が閉じて包まれるまでの時間。「自分で抜けるまで」は閉じきらないので、\nじっくり味わえる (連打で抜け出せる)")
+	_opt_choice(g3, "drop_style", "天井の泡の包み方", ["すぐ包む", "押し倒してむにゅっと"], "「押し倒して…」は、天井から降る泡に押し倒され、上から押しつぶされる (連打で抜け出せる)")
+	_opt_choice(g3, "slime_ring", "スライム包囲", ["3体で囲む", "2体で囲む", "4体で囲む", "オフ"], "泡スライムが集まると、まわりを取り囲んで挟んでくる")
+	_opt_choice(g3, "squeeze_input", "泡壁の細道の抜け方", ["連打", "キー入力 (QTE)"], "QTE: 出たキー (W A S D SPACE) を順に 4 つ押す。2 回まちがえるか、時間切れで取り込まれる")
+	var wspin := _spin("wall_wait", 60)
+	wspin.min_value = 1
+	_opt_row(g3, "迫る壁に挟まれる時間 (秒)", wspin, "迫る泡壁の部屋で挟まれたとき、入口へ戻されるまでの秒数 (はじめは 8 秒)")
+	opt_controls["wall_wait"] = wspin
 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 18)
@@ -956,6 +971,28 @@ func show_message(text: String, dur: float = 3.0) -> void:
 	msg_t = dur
 
 
+# 膜に挟まれている間のゲージ: 膜がどれだけ閉じたか (QTE は押すキーと残り時間、迫る壁は残り秒数)
+func _show_squeeze(sq) -> void:
+	var fill := clampf(sq.press, 0.0, 1.0)
+	var color := Color(0.75, 0.92, 1.0).lerp(Color(1.0, 0.55, 0.75), clampf(sq.press, 0.0, 1.0))
+	if sq.mode == "pinned":
+		struggle_label.text = tr("むぎゅうっ… 泡の壁に挟まれて動けない (あと %d 秒)") % ceili(maxf(sq.left_t, 0.0))
+		fill = clampf(sq.left_t / maxf(sq.wait, 0.1), 0.0, 1.0)
+		color = Color(1.0, 0.75, 0.9)
+	elif sq.mode == "qte":
+		struggle_label.text = tr("光ったキーを順に押して抜け出せ!  %d / %d") % [sq.qte_done, sq.QTE_N]
+		fill = 1.0 if sq.endless() else clampf(sq.qte_left / maxf(sq.qte_total, 0.01), 0.0, 1.0)
+		color = Color(1.0, 0.9, 0.5) if sq.qte_miss == 0 else Color(1.0, 0.6, 0.45)
+		qte_label.text = "【 %s 】" % sq.QTE_NAMES.get(sq.qte_key, "")
+	elif sq.endless():
+		struggle_label.text = "ぎゅむむ… 好きなだけ挟まれていられる。連打で膜を押し返して抜け出そう"
+	else:
+		struggle_label.text = "ぎゅむむ… 膜が閉じてくる! 連打で押し返せ!  (ゲージ = 膜の閉じぐあい)"
+	struggle_fill.offset_right = struggle_fill.offset_left + 512.0 * fill
+	struggle_fill.color = color
+	struggle_label.modulate = Color(1, 1, 1).lerp(Color(1.0, 1.0, 0.5), 0.5 + 0.5 * sin(blink * 12.0))
+
+
 # ---- 主人公のひとりごと ----
 
 func _build_speech() -> void:
@@ -1095,7 +1132,10 @@ func _process(delta: float) -> void:
 	needle_label.modulate.a = 1.0 if p.needles < p.NEEDLE_MAX else 0.75
 
 	var lines: Array = []
-	if p.captured:
+	var squeezed: bool = p.squeeze != null and is_instance_valid(p.squeeze)
+	if squeezed:
+		lines.append(["● 膜に挟まれている!", Color(0.75, 0.92, 1.0)])
+	elif p.captured:
 		var draining: bool = game.opt("drain_pct") > 0
 		if p.swallowed:
 			lines.append(["● スライムの中!  気力が減っていく…" if draining else "● スライムの中!", Color(0.6, 1.0, 0.85)])
@@ -1137,7 +1177,10 @@ func _process(delta: float) -> void:
 			sl.visible = false
 
 	struggle_box.visible = p.captured and game.state == game.PLAY
-	if p.captured:
+	qte_label.visible = squeezed and p.squeeze.mode == "qte" and game.state == game.PLAY
+	if squeezed:
+		_show_squeeze(p.squeeze)
+	elif p.captured:
 		var sr: float = clampf(p.cap_progress / maxf(p.cap_strength, 1.0), 0.0, 1.0)
 		if p.swallowed:
 			if p.auto_release():
@@ -1167,7 +1210,7 @@ func _process(delta: float) -> void:
 	var want_blind := 1.0 if p.has_status("blind") else 0.0
 	blind_amount = move_toward(blind_amount, want_blind, delta * 3.0)
 	blind_mat.set_shader_parameter("amount", blind_amount)
-	var want_cap := 1.0 if p.captured and not p.swallowed else 0.0
+	var want_cap := 1.0 if p.captured and not p.swallowed and not squeezed else 0.0
 	gel_amount = move_toward(gel_amount, 1.0 if p.swallowed else 0.0, delta * 3.0)
 	gel_mat.set_shader_parameter("amount", gel_amount)
 	gel_mat.set_shader_parameter("depth", 1.0 if p.view_fp() else 0.0)
