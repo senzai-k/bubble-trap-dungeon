@@ -87,6 +87,9 @@ func _process(delta: float) -> void:
 	var p = game.player
 	var pp: Vector3 = p.global_position
 	var d := Vector2(pp.x - position.x, pp.z - position.z).length()
+	# 高さが大きく違えば届かない (泡の大塔では、上の足場の真下に魔法陣や灯火がある)
+	if absf(pp.y - position.y) > 2.4:
+		d = 999.0
 	match kind:
 		"key":
 			vis.rotation.y = t * 1.5

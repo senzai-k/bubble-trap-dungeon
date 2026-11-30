@@ -16,6 +16,8 @@ const PhotoScript = preload("res://scripts/photo.gd")
 const Motion = preload("res://scripts/motion.gd")
 const LineBook = preload("res://scripts/line_book.gd")
 const GalleryScript = preload("res://scripts/gallery.gd")
+const TowerScript = preload("res://scripts/tower.gd")
+const DollScript = preload("res://scripts/doll.gd")
 const SETTINGS_PATH := "user://settings.cfg"
 
 enum { TITLE, PLAY, PAUSE, GAMEOVER, CLEAR, TRANSITION }
@@ -172,30 +174,32 @@ func _ready() -> void:
 		if mode_arg == "quick":
 			_playtest_quick()
 		elif mode_arg == "new":
-			_playtest_batch14()
+			_playtest_batch15()
 		elif mode_arg == "prev":
-			_playtest_batch13()
+			_playtest_batch14()
 		elif mode_arg == "prev2":
-			_playtest_batch12()
+			_playtest_batch13()
 		elif mode_arg == "prev3":
-			_playtest_batch11()
+			_playtest_batch12()
 		elif mode_arg == "prev4":
-			_playtest_batch10()
+			_playtest_batch11()
 		elif mode_arg == "prev5":
-			_playtest_batch9()
+			_playtest_batch10()
 		elif mode_arg == "prev6":
-			_playtest_batch8()
+			_playtest_batch9()
 		elif mode_arg == "prev7":
-			_playtest_batch7()
+			_playtest_batch8()
 		elif mode_arg == "prev8":
-			_playtest_batch6()
+			_playtest_batch7()
 		elif mode_arg == "prev9":
-			_playtest_batch5()
+			_playtest_batch6()
 		elif mode_arg == "prev10":
-			_playtest_batch4()
+			_playtest_batch5()
 		elif mode_arg == "prev11":
-			_playtest_batch3()
+			_playtest_batch4()
 		elif mode_arg == "prev12":
+			_playtest_batch3()
+		elif mode_arg == "prev13":
 			_playtest_new()
 		elif mode_arg == "lang":
 			_playtest_lang()
@@ -264,6 +268,8 @@ func _arena_def(a: String) -> Dictionary:
 	var d: Dictionary
 	if a == "boss":
 		d = (Levels.FLOORS[4] as Dictionary).duplicate()
+	elif a == "tower":
+		d = (Levels.FLOORS[Levels.TOWER] as Dictionary).duplicate()
 	else:
 		var vs: Array = Levels.FLOORS[2]["variants"]
 		d = (vs[clampi(int(a.substr(3)), 0, vs.size() - 1)] as Dictionary).duplicate()
@@ -305,6 +311,8 @@ func toggle_language() -> void:
 func _arena_floor(a: String) -> int:
 	if a == "boss":
 		return 4
+	if a == "tower":
+		return Levels.TOWER
 	return 2 if a != "" else 0
 
 
@@ -444,6 +452,9 @@ func load_floor(i: int) -> void:
 	if hud != null:
 		hud.clear_speech()
 	floor_index = i
+	# 膜に挟まれたままの移動 (やり直しなど) は、いまの層があるうちに終わらせる
+	if player.squeeze != null and is_instance_valid(player.squeeze):
+		player.squeeze.finish("released")
 	if level != null:
 		var old: Node = level
 		remove_child(old)
@@ -467,6 +478,8 @@ func load_floor(i: int) -> void:
 		env.background_color = env.fog_light_color.darkened(0.2)
 	respawn_pos = level.start_pos
 	respawn_yaw = _open_yaw(level.start_pos) if not def.has("start_yaw") else float(def["start_yaw"])
+	if def.get("tower", false):
+		respawn_yaw = TowerScript.start_yaw()
 	level.start_yaw = respawn_yaw
 	player.keys = 0
 	if gallery_mode:
@@ -474,8 +487,8 @@ func load_floor(i: int) -> void:
 		for z in level.h:
 			for x in level.w:
 				level.explored[Vector2i(x, z)] = true
-		if def.get("gallery_arena", false):
-			_add_arena_return()
+		if def.get("gallery_arena", false) and not def.get("tower", false):
+			_add_arena_return()     # 泡の大塔は、てっぺんの足場に tower.gd が置く
 	player.place(level.start_pos, respawn_yaw)
 	item_keep = {}
 	keep_items()
@@ -1022,9 +1035,11 @@ func next_floor() -> void:
 		# ギャラリーの戦いの場で中ボスを倒した → 魔法陣でギャラリーへ戻る
 		gallery_travel("")
 		return
-	if floor_index + 1 >= Levels.FLOORS.size():
+	var at := Levels.ORDER.find(floor_index)
+	if at < 0 or at + 1 >= Levels.ORDER.size():
 		show_clear()
 		return
+	var to: int = Levels.ORDER[at + 1]
 	state = TRANSITION
 	photo.reset_camera()
 	player.frozen = true
@@ -1032,7 +1047,7 @@ func next_floor() -> void:
 	await hud.fade_to(1.0, 0.5)
 	for s in get_tree().get_nodes_in_group("shot"):
 		s.queue_free()
-	load_floor(floor_index + 1)
+	load_floor(to)
 	await hud.fade_to(0.0, 0.5)
 	player.frozen = false
 	state = PLAY
@@ -1360,6 +1375,10 @@ func _input(event: InputEvent) -> void:
 				_save_settings()
 			elif key and event.physical_keycode == KEY_C and gallery_mode:
 				_gallery_clear()
+			elif key and event.physical_keycode == KEY_X and gallery_mode:
+				place_doll()
+			elif key and event.physical_keycode == KEY_Z and gallery_mode:
+				remove_doll()
 			elif click and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		PAUSE:
@@ -1400,6 +1419,55 @@ func _gallery_clear() -> void:
 		message("体についた泡をぜんぶはじいた! (C : 泡を全解除)", 2.5)
 	else:
 		message("体に泡はついていない。(C : 泡を全解除)", 1.8)
+
+
+# ---- ギャラリーの分身 ----
+
+# 置ける分身の数 (モデルは 1 体ごとに読み込むので、ブラウザ版は少なめ)
+func doll_max() -> int:
+	return 3 if OS.has_feature("web") else 6
+
+
+func dolls() -> Array:
+	return get_tree().get_nodes_in_group("doll").filter(func(n: Node) -> bool: return not n.is_queued_for_deletion())
+
+
+# X: いまの自分の姿を、そのままその場に残す
+func place_doll() -> void:
+	if player.frozen or not gallery_mode or skin_busy:
+		return
+	if dolls().size() >= doll_max():
+		message(tr("分身は %d 体まで。Z で近くの分身を片づけられる") % doll_max(), 3.0)
+		return
+	var d: Node3D = DollScript.new()
+	d.game = self
+	d.process_mode = Node.PROCESS_MODE_PAUSABLE
+	d.add_to_group("doll")
+	level.add_child(d)
+	var err: String = d.copy_from(player)
+	sfx.play("blub", -2.0)
+	if err != "":
+		message(tr("読み込めませんでした: ") + tr(err), 3.0)
+	else:
+		message(tr("いまの姿の分身を置いた (%d / %d)。少し歩くと見える。Z で近くの分身を片づける") % [dolls().size(), doll_max()], 3.0)
+
+
+# Z: いちばん近い分身を片づける
+func remove_doll() -> void:
+	if player.frozen or not gallery_mode:
+		return
+	var best: Node3D = null
+	for d in dolls():
+		if best == null or d.global_position.distance_to(player.global_position) < best.global_position.distance_to(player.global_position):
+			best = d
+	if best == null or best.global_position.distance_to(player.global_position) > 8.0:
+		message("近くに分身はいない。(X : いまの姿の分身を置く)", 2.0)
+		return
+	FX.pop(level, best.global_position + Vector3(0, 0.95, 0), Color(0.85, 0.95, 1.0), 1.0)
+	sfx.play("pop")
+	best.remove_from_group("doll")
+	best.queue_free()
+	message(tr("分身を片づけた (のこり %d 体)") % dolls().size(), 2.0)
 
 
 func _process(delta: float) -> void:
@@ -2100,6 +2168,356 @@ func _tap_key(code: Key) -> void:
 	r.pressed = false
 	Input.parse_input_event(r)
 	await get_tree().process_frame
+
+
+# 第15弾の確認 (--playtest=new): 泡の大塔 (層の順番 / 下がる水面 / すり抜け足場 / 上昇する泡 / 歩いて底まで降りる / ギャラリーから)
+func _playtest_batch15() -> void:
+	print("[playtest] batch15 start  seed=%d" % run_seed)
+	await _wait(0.8)
+	await _test_tower()
+	await _test_tower_gallery()
+	await _test_dolls()
+	await _test_squeeze_handover()
+	print("[playtest] done")
+	get_tree().quit()
+
+
+func _pt_pad(tw: Node3D, i: int) -> Vector3:
+	return tw.pads[i]["at"]
+
+
+func _pt_put(tw: Node3D, i: int, off: Vector3 = Vector3.ZERO) -> void:
+	player.clear_effects()
+	player.global_position = _pt_pad(tw, i) + off + Vector3(0, 0.06, 0)
+	player.velocity = Vector3.ZERO
+	player.invuln = 0.0
+	await _wait(0.35)
+	player.invuln = 0.0
+
+
+# いまの場所から goal へ向かって歩く (jump なら、足場のふちで跳ぶ)。高さ goal.y の床に降り立ったら true
+func _pt_walk_to(goal: Vector3, jump: bool = false, limit: float = 5.0) -> bool:
+	var t := 0.0
+	var jumped := false
+	var ok := false
+	var start_y: float = player.global_position.y
+	while t < limit:
+		var to: Vector3 = goal - player.global_position
+		var flat := Vector2(to.x, to.z).length()
+		player.yaw = atan2(-to.x, -to.z)
+		if flat > 0.45:
+			Input.action_press("move_f")
+		else:
+			Input.action_release("move_f")
+		if jump and not jumped and t > 0.12:
+			var ahead: Vector3 = player.global_position + Vector3(to.x, 0, to.z).normalized() * 0.55
+			if player.is_on_floor() and level.floor_h(ahead + Vector3(0, 0.2, 0)) < start_y - 0.5:
+				jumped = true
+				await _tap_action("jump")
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+		if player.is_on_floor() and absf(player.global_position.y - goal.y) < 0.2 and Vector2(goal.x - player.global_position.x, goal.z - player.global_position.z).length() < 1.4:
+			ok = true
+			break
+	Input.action_release("move_f")
+	await _wait(0.25)
+	return ok and absf(player.global_position.y - goal.y) < 0.2
+
+
+func _test_tower() -> void:
+	gallery_mode = false
+	gallery_arena = ""
+	lives = START_LIVES
+	await _goto_floor(1)
+	hud.show_screen("")
+	var sg: Node3D = _first("sg")
+	sg.open_now()
+	await _wait(0.5)
+	player.place(level.center(level.exit_cell), 0.0)
+	var moved: bool = await _wait_until(func() -> bool: return floor_index == Levels.TOWER and state == PLAY, 5.0)
+	_report("tower: floor 2 leads to the tower", moved, "floor=%d" % floor_index)
+	if not moved:
+		await _goto_floor(Levels.TOWER)
+	var tw: Node3D = level.tower
+	_report("tower: platforms are built", tw != null and tw.pads.size() == tw.STEPS)
+	if tw == null:
+		return
+	await _wait(0.6)
+	var top: Vector3 = _pt_pad(tw, 0)
+	_report("tower: you start on the top platform", player.global_position.distance_to(top) < 0.8, "y=%.2f" % player.global_position.y)
+	_report("tower: the water starts high up", tw.water_y > 21.0 and tw.water_y < top.y, "%.1f" % tw.water_y)
+	player.pitch = -0.75
+	await _wait(0.5)
+	await _shot_if("b15_tower_top")
+	player.pitch = -0.3
+	var portal: Node3D = _first("E")
+	_report("tower: the exit circle is at the bottom", portal != null and portal.position.y < 0.1)
+	tw.risers_on = false
+	var w0: float = tw.water_y
+	await _wait(6.0)
+	_report("tower: the water slowly goes down", tw.water_y < w0 - 0.8 and tw.water_y > w0 - 3.5 and floor_index == Levels.TOWER, "%.2f -> %.2f" % [w0, tw.water_y])
+	_report("tower: standing above the circle doesn't use it", floor_index == Levels.TOWER and not portal.used)
+	# すり抜け足場
+	tw.drain_on = false
+	tw.water_y = 0.0
+	var low: int = tw.pads.size() - 1
+	var under: Vector3 = _pt_pad(tw, low)
+	player.clear_effects()
+	player.global_position = Vector3(under.x, 0.06, under.z)
+	await _wait(0.5)
+	_report("tower: you can walk under a platform", player.global_position.y < 0.2, "y=%.2f" % player.global_position.y)
+	await _tap_action("jump")
+	await _wait(1.0)
+	_report("tower: jumping from below passes up through it and lands on top", absf(player.global_position.y - under.y) < 0.15 and player.is_on_floor(), "y=%.2f top=%.2f" % [player.global_position.y, under.y])
+	await _wait(1.0)
+	_report("tower: from above you don't fall through", absf(player.global_position.y - under.y) < 0.15)
+	# 歩いて、てっぺんから底まで降りる
+	await _pt_put(tw, 0)
+	var reached := 0
+	var log := []
+	for i in range(1, tw.pads.size()):
+		var ok: bool = await _pt_walk_to(_pt_pad(tw, i))
+		if not ok:
+			log.append("step %d: y=%.2f want %.2f pos=%s" % [i, player.global_position.y, _pt_pad(tw, i).y, str(player.global_position - tw.global_position)])
+			await _pt_put(tw, i)
+		else:
+			reached += 1
+		if i == tw.CHECK_AT:
+			player.pitch = -0.6
+			await _wait(0.5)
+			await _shot_if("b15_tower_deck")
+			player.pitch = -0.3
+	_report("tower: every step down can be walked", reached == tw.pads.size() - 1, "%d/%d %s" % [reached, tw.pads.size() - 1, str(log)])
+	var checkpoint_lit: bool = respawn_pos.distance_to(_pt_pad(tw, tw.CHECK_AT)) < 2.0
+	_report("tower: the lantern on the middle landing lights up", checkpoint_lit, str(respawn_pos - tw.global_position))
+	# 跳べば、ひとつ上の足場にも戻れる
+	var up_ok := 0
+	var up_tries := [[2, 1], [6, 5], [11, 10]]
+	for pair in up_tries:
+		await _pt_put(tw, pair[0])
+		if await _pt_walk_to(_pt_pad(tw, pair[1]), true, 3.0):
+			up_ok += 1
+	_report("tower: you can jump back up a step", up_ok >= 2, "%d/%d" % [up_ok, up_tries.size()])
+	# 水に落ちる
+	await _pt_put(tw, 5)
+	tw.water_y = _pt_pad(tw, 5).y - 4.0
+	await _wait(0.3)
+	player.global_position = Vector3(tw.global_position.x, tw.water_y - 1.0, tw.global_position.z)
+	var fell: bool = await _wait_until(func() -> bool: return player.captured and player.is_carried(), 2.0)
+	_report("tower: falling in the water wraps you up", fell)
+	await _wait(0.8)
+	await _shot_if("b15_tower_water")
+	var top_speed := 0.0
+	var tt := 0.0
+	var last: Vector3 = player.global_position
+	while player.is_carried() and tt < 15.0:
+		await _wait(0.2)
+		tt += 0.2
+		top_speed = maxf(top_speed, player.global_position.distance_to(last) / 0.2)
+		last = player.global_position
+	await _wait(1.2)
+	var back: Vector3 = _pt_pad(tw, 5)
+	_report("tower: and carries you gently back to where you stood", player.captured and Vector2(player.global_position.x - back.x, player.global_position.z - back.z).length() < 1.0
+		and absf(player.global_position.y - back.y - 0.9) < 0.7 and top_speed < 6.0, "d=%s speed=%.1f" % [str(player.global_position - back), top_speed])
+	await _wait(2.0)
+	_report("tower: the bubble stays above the platform while you struggle", player.global_position.y > back.y + 0.2, "y=%.2f pad=%.2f" % [player.global_position.y, back.y])
+	player.escape()
+	await _wait(1.0)
+	# 上昇するシャボン玉
+	await _pt_put(tw, 10)
+	tw.water_y = 1.0
+	var riser: Node3D = tw.spawn_riser(false, _pt_pad(tw, 10) + Vector3(0, -2.5, 0))
+	var lifted: bool = await _wait_until(func() -> bool: return player.captured, 4.0)
+	_report("tower: a rising bubble catches you", riser != null and lifted)
+	await _wait_until(func() -> bool: return not player.is_carried(), 12.0)
+	await _wait(0.8)
+	var up: Vector3 = _pt_pad(tw, 7)
+	_report("tower: and takes you back 3 steps up", Vector2(player.global_position.x - up.x, player.global_position.z - up.z).length() < 1.2 and player.global_position.y > up.y, str(player.global_position - up))
+	player.escape()
+	await _wait(0.5)
+	player.invuln = 0.0
+	var r2: Node3D = tw.spawn_riser(false, _pt_pad(tw, 7) + Vector3(3.0, -2.0, 0))
+	await _wait(0.1)
+	r2.on_needle(Vector3.UP)
+	await _wait(0.2)
+	_report("tower: needles pop rising bubbles", not is_instance_valid(r2) or r2.dead)
+	# 自分で出てくる
+	await _pt_put(tw, 3)
+	tw.water_y = _pt_pad(tw, 3).y - 5.0
+	tw.risers_on = true
+	tw.rise_cd = 0.1
+	await _wait(0.6)
+	var n := 0
+	for c in tw.get_children():
+		if c is TowerScript.Riser:
+			n += 1
+	_report("tower: rising bubbles come out of the water by themselves", n >= 1, str(n))
+	await _shot_if("b15_tower_risers")
+	tw.risers_on = false
+	for c in tw.get_children():
+		if c is TowerScript.Riser:
+			c.burst()
+	# 灯火に戻る (灯火に届いたときには、水面はもうその下)
+	player.clear_effects()
+	tw.water_y = 5.0
+	return_to_checkpoint()
+	await _wait(2.0)
+	_report("tower: returning goes to the landing lantern", player.global_position.distance_to(_pt_pad(tw, tw.CHECK_AT)) < 2.0, str(player.global_position - _pt_pad(tw, tw.CHECK_AT)))
+	# 底の魔法陣へ
+	tw.water_y = 0.0
+	await _pt_put(tw, tw.pads.size() - 1)
+	var mid: Vector3 = tw.global_position
+	var went: bool = false
+	var wt := 0.0
+	while wt < 8.0 and floor_index == Levels.TOWER:
+		var to: Vector3 = mid - player.global_position
+		player.yaw = atan2(-to.x, -to.z)
+		Input.action_press("move_f")
+		await _wait(0.1)
+		wt += 0.1
+	Input.action_release("move_f")
+	went = await _wait_until(func() -> bool: return floor_index == 2 and state == PLAY, 5.0)
+	_report("tower: the bottom circle leads to the midboss floor", went, "floor=%d" % floor_index)
+	_report("tower: midboss floor still leads to floor 3", Levels.ORDER[Levels.ORDER.find(2) + 1] == 3 and Levels.ORDER.size() == Levels.FLOORS.size())
+
+
+func _test_dolls() -> void:
+	if gallery_mode == false:
+		_pt_title()
+		await _wait(0.4)
+		start_gallery()
+		await _wait(1.0)
+	level.gallery_clear()
+	var org: Vector2i = level.enemy_room[0]
+	var a: Vector3 = level.center(org + Vector2i(7, 1))
+	var b: Vector3 = level.center(org + Vector2i(9, 1))
+	player.place(a, -PI * 0.5)
+	await _wait(0.5)
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	player.status["confuse"] = 60.0
+	player.limb_t[2] = 60.0
+	player.limb_t[3] = 60.0
+	await _wait(0.5)
+	await _tap_key(KEY_X)
+	await _wait(0.4)
+	var list: Array = dolls()
+	_report("doubles: X leaves a copy where you stand", list.size() == 1 and list[0].global_position.distance_to(player.global_position) < 0.3, str(list.size()))
+	if list.is_empty():
+		return
+	var d: Node3D = list[0]
+	_report("doubles: the camera stays on you", get_viewport().get_camera_3d() == cam)
+	_report("doubles: it keeps the bubbles you wore", d.body.leg_ball.visible and d.body.confuse_fx.visible and not d.bubbled)
+	var snap: Vector3 = d.body.arm_r.rotation
+	player.clear_effects()
+	player.place(a + Vector3(0, 0, 0.01), -PI * 0.5)
+	await _wait(0.2)
+	Input.action_press("move_f")
+	await _wait(0.8)
+	Input.action_release("move_f")
+	_report("doubles: you can walk through it", player.global_position.x > a.x + 2.0, "%.1f" % (player.global_position.x - a.x))
+	_report("doubles: it doesn't follow your pose afterwards", d.body.arm_r.rotation.is_equal_approx(snap) and d.body.leg_ball.visible)
+	# シャボン玉に包まれた姿
+	player.place(b, -PI * 0.5)
+	player.invuln = 0.0
+	player.capture(30.0)
+	await _wait(0.8)
+	place_doll()
+	await _wait(0.3)
+	var d2: Node3D = dolls()[1] if dolls().size() > 1 else null
+	_report("doubles: a copy taken inside a bubble stays wrapped", d2 != null and d2.bubbled and d2.body.cap_bubble.visible)
+	if d2 != null:
+		var y0: float = d2.global_position.y
+		var r0: Vector3 = d2.body.arm_r.rotation
+		await _wait(0.7)
+		_report("doubles: and gently bobs and struggles", absf(d2.global_position.y - y0) > 0.005 or not d2.body.arm_r.rotation.is_equal_approx(r0))
+	player.clear_effects()
+	player.place(b + Vector3(-3.5, 0, 0.9), -PI * 0.5)
+	player.cam_dist = 5.0
+	await _wait(0.6)
+	await _shot_if("b15_dolls")
+	for i in 10:
+		place_doll()
+		await get_tree().process_frame
+	_report("doubles: up to 6", dolls().size() == doll_max() and doll_max() == 6, str(dolls().size()))
+	var before := dolls().size()
+	await _tap_key(KEY_Z)
+	await _wait(0.4)
+	_report("doubles: Z removes the nearest one", dolls().size() == before - 1)
+	# 本編では置けない / 層が変わると消える
+	_pt_title()
+	await _wait(0.4)
+	gallery_mode = false
+	gallery_arena = ""
+	await _goto_floor(0)
+	hud.show_screen("")
+	await _tap_key(KEY_X)
+	await _wait(0.3)
+	_report("doubles: gallery only, and gone after leaving", dolls().is_empty(), str(dolls().size()))
+
+
+# 膜に挟まれている最中に、ほかの仕掛けや層の移動が重なっても、状態が混ざらない
+func _test_squeeze_handover() -> void:
+	_pt_title()
+	await _wait(0.4)
+	gallery_mode = false
+	gallery_arena = ""
+	await _goto_floor(1)
+	hud.show_screen("")
+	player.place(level.start_pos, 0.0)
+	player.invuln = 0.0
+	var s := _pt_sq(level.start_pos)
+	await _wait(0.4)
+	_report("handover: another trap can't start a ride meanwhile", s != null and not player.ride_loop(null, 10.0) and player.ride == null and player.squeeze == s)
+	player.roll_away([level.start_pos + Vector3(0, 0.9, 3.0)], "テスト", 6.0, 3.0)
+	await _wait(0.2)
+	_report("handover: a forced roll-out takes over cleanly", player.squeeze == null and player.captured and (player.is_carried() or player.cap_bubble.visible))
+	await _wait(1.5)
+	player.escape()
+	await _wait(0.3)
+	player.place(level.start_pos, 0.0)
+	player.invuln = 0.0
+	s = _pt_sq(level.start_pos)
+	await _wait(0.4)
+	state = PAUSE
+	get_tree().paused = true
+	restart_floor()
+	await _wait(0.8)
+	hud.show_screen("")
+	_report("handover: restarting the floor while squeezed is clean", player.squeeze == null and not player.captured and state == PLAY and not is_instance_valid(s))
+	player.invuln = 0.0
+	player.capture(12.0)
+	await _wait(0.2)
+	_report("handover: ordinary bubbles work normally afterwards", player.captured and player.squeeze == null and player.cap_bubble.visible)
+	player.clear_effects()
+
+
+func _test_tower_gallery() -> void:
+	_pt_title()
+	await _wait(0.4)
+	start_gallery()
+	await _wait(1.0)
+	var warp: Node3D = null
+	for n in level.spawned.get("gw", []):
+		if is_instance_valid(n) and n.arena == "tower":
+			warp = n
+	_report("tower gallery: the lobby has a light to the tower", warp != null)
+	if warp == null:
+		return
+	player.place(warp.position, 0.0)
+	var moved: bool = await _wait_until(func() -> bool: return gallery_arena == "tower" and state == PLAY, 5.0)
+	_report("tower gallery: it takes you to the tower", moved and level.tower != null and player.global_position.y > 22.0)
+	await _wait(3.5)
+	var back: Node3D = null
+	for c in level.get_children():
+		if c.get_script() == level.PickupScript and c.kind == "warp":
+			back = c
+	_report("tower gallery: a return light waits on the top platform", back != null and back.position.y > 22.0 and gallery_arena == "tower")
+	await _shot_if("b15_tower_gallery")
+	if back != null:
+		back.warp_cd = 0.0
+		player.global_position = back.position + Vector3(0, 0.05, 0)
+		var home: bool = await _wait_until(func() -> bool: return gallery_arena == "" and state == PLAY, 5.0)
+		_report("tower gallery: and brings you back", home and level.tower == null)
 
 
 # 第14弾の確認 (--playtest=new): 膜に挟まれる (連打 / QTE) / 天井の泡の押し倒し / 寄せ集まる泡 / スライム包囲 / 泡壁の細道 / 迫る泡壁の部屋
@@ -3541,7 +3959,7 @@ func _playtest_batch11() -> void:
 	# ---- オプション画面: 3ページ目 ----
 	(hud.menu_buttons[2] as Button).pressed.emit()
 	await _wait(0.3)
-	_report("options: three pages and the new rows", hud.opt_pages.size() == 3 and hud.opt_controls.has("mimic") and hud.opt_controls.has("meter") and hud.opt_controls.has("water_look"))
+	_report("options: the word and look rows", hud.opt_pages.size() >= 3 and hud.opt_controls.has("mimic") and hud.opt_controls.has("meter") and hud.opt_controls.has("water_look"))
 	_report("defaults: spirit, water look on, some decoy bubbles", opt("meter") == 0 and opt("water_look") == 0 and opt("mimic") == 1)
 	await _pt_shot("b11_00_options_play")
 	(hud.opt_tabs[1] as Button).pressed.emit()

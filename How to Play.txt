@@ -53,6 +53,7 @@ The layout of the dungeon changes every time you play.
   ESC             Pause (buttons on the pause screen: Resume / Options / Restart this floor / Back to title.
                   Keys: R = restart this floor / T = back to title / K = change look / L = language)
   C               Clear every bubble stuck to you (in the Gallery only)
+  X / Z           Leave a double of yourself / remove the nearest one (in the Gallery only)
   H P F G F2 F1   Photo controls (see "Photo mode")
   M               Sound ON / OFF
   F11             Toggle fullscreen
@@ -66,7 +67,8 @@ The layout of the dungeon changes every time you play.
     - Step into the "blue magic circle" somewhere on each floor to go down to the next floor.
     - On Floors 1-3 the circle sits in the "Seal Room", sealed in rainbow film. Pop the 3 "seal bubbles"
       in that room with your needles to open it (see "The Seal Room").
-    - 5 floors in total: Floor 1 -> Floor 2 -> Midboss floor -> Floor 3 -> The Bubble Witch's Chamber.
+    - 6 floors in total: Floor 1 -> Floor 2 -> The Great Bubble Tower -> Midboss floor -> Floor 3 ->
+      The Bubble Witch's Chamber.
     - If a path is blocked by a "rainbow film door", find a "Rainbow Drop" somewhere in the dungeon to open it.
     - The map at the top right (minimap) fills in as you explore.
 
@@ -210,6 +212,21 @@ The layout of the dungeon changes every time you play.
         Same as the K and L keys.
 
 
+■ The Great Bubble Tower
+  A deep, tall tower between Floor 2 and the midboss floor. Get from the top to the blue magic circle at the bottom.
+  - The tower is filled with foamy water, and the surface slowly goes down. Hop across the platforms that appear.
+  - You can jump up through a platform from below, but you can't drop through it from above. Go around the edge
+    of the big landings to get under them. You can also jump back up one step.
+  - "Rising bubbles" (bright blue with a white ring) float up from the water. If one catches you, it carries you
+    gently back up about 3 steps. You can pop them with needles.
+  - Fall into the water and a bubble carries you back to the platform you were last standing on. There's no
+    struggling for air and nothing flings you around.
+  - There's a lantern on the middle landing.
+  - Your height and the water level are shown under the map at the top right.
+  - You can also try it from the "To the Bubble Tower" light in the Gallery's first room (no game over;
+    the purple light on the top platform takes you back).
+
+
 ■ Squeezed between bubble films
   Bubble film closes in around you. Your body keeps its shape; the film is what dents and hugs you.
   - MASH SPACE / click / the move keys to push the film back. Push it all the way and you slip out.
@@ -347,6 +364,7 @@ The layout of the dungeon changes every time you play.
     Bottom row       Enemy Room / Boss Hall
 
   Just south of the starting point are two purple lights. Touch them to jump straight to the "Enemy Room" or the "Boss Hall".
+  The orange light between them, "To the Bubble Tower", lets you try the Great Bubble Tower.
 
   Enemy Room
     It's empty at first. Along the south wall is a row of buttons labeled with enemy names.
@@ -364,6 +382,15 @@ The layout of the dungeon changes every time you play.
   one that came out is gone).
 
   You can retry the Chase Chamber and the Forked Path as many times as you like by leaving the room.
+
+  Doubles (place several characters)
+    Press X to leave a double of yourself where you stand: character, pose and the bubbles on your body.
+    - Switch characters (Options or [Character list]) before placing to line up different characters.
+    - A double made while you're inside a bubble stays wrapped, bobbing and slowly struggling.
+    - Doubles are decorations: they have no collision and traps and enemies ignore them.
+    - Up to 6 (3 in the browser version). Press Z to remove the nearest one.
+    - They disappear when you leave the Gallery or travel to a boss arena or the tower (they aren't saved).
+    - They work nicely with Photo mode.
 
 
 ■ The Seal Room (the exit room)

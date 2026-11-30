@@ -8,6 +8,7 @@ const BUBBLE_SHADER = preload("res://shaders/bubble.gdshader")
 const GenScript = preload("res://scripts/dungeon_gen.gd")
 const ShotScript = preload("res://scripts/bubble_shot.gd")
 const SealGateScript = preload("res://scripts/seal_gate.gd")
+const TowerScript = preload("res://scripts/tower.gd")
 const SqueezeWayScript = preload("res://scripts/squeeze_way.gd")
 const CrusherScript = preload("res://scripts/crusher.gd")
 const ConvergeScript = preload("res://scripts/converge_trap.gd")
@@ -94,6 +95,7 @@ var bath_nodes: Array = []      # 泡風呂の泡 (ゆらゆら揺らす)
 var bath_t := 0.0
 var wind_safe: Array = []       # 風よけの泡の位置 (送風機の風を受けない)
 var enemy_room: Array = []      # ギャラリーの敵の部屋 [org, size] (ボタンで呼んだ敵が出てくる所)
+var tower = null                # 泡の大塔 (tower.gd)。足場の高さは floor_h がここに聞く
 var drunk_potions: Array = []   # この層で飲んだ薬の場所 (敗北して戻されたら、また置く)
 var floor_mat: ShaderMaterial
 var floor_mat_alt: ShaderMaterial
@@ -178,6 +180,8 @@ func cell_h(c: Vector2i) -> float:
 
 # その地点の床の高さ (穴なら泡だまりの表面)
 func floor_h(pos: Vector3) -> float:
+	if tower != null and not solid_at(pos):
+		return tower.floor_at(pos)
 	var c := cell_of(pos)
 	if hollows.has(c) and is_instance_valid(hollows[c]):
 		return hollows[c].floor_y(pos)
@@ -430,6 +434,8 @@ func build(d: Dictionary, index: int, seed_value: int) -> void:
 				rows[z][x] = "."
 	for sp in gen_data.get("set_pieces", []):
 		_spawn_set_piece(sp)
+	if def.get("tower", false):
+		_add(TowerScript, Vector3.ZERO)
 	_place_mimics()
 	_track("ring", _add(SlimeRingScript, Vector3.ZERO))
 	_build_lights()

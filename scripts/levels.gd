@@ -28,6 +28,10 @@ extends RefCounted
 #   I 天井の大泡 (針で割ると落ちる。真下の巨大泡スライムを下じきにできる)
 #   B 泡の魔女 (ボス)
 #
+#  "tower" のある層は泡の大塔 (tower.gd がまん中に足場と水を作る。地図は塔の床と壁だけ)。
+#
+# 層を進む順番は ORDER (FLOORS の番号)。あとから足した層も、番号がずれないように FLOORS の後ろに置く。
+#
 # cannon_patterns: single (1発) / burst (3連射) / spread (3方向) / aimed (狙い撃ち) / double (2列)
 
 # ギャラリー (タイトル画面の G): 泡と罠の見学室。並びは gallery.gd
@@ -56,6 +60,9 @@ const GALLERY := {
 	"patrol_kinds": ["capture"],
 	"turret_modes": ["track"],
 }
+
+const ORDER := [0, 1, 5, 2, 3, 4]    # 第1層 → 第2層 → 泡の大塔 → 中層 (中ボス) → 第3層 → 泡の魔女の間
+const TOWER := 5                      # FLOORS の中の泡の大塔の番号
 
 const FLOORS := [
 	{
@@ -377,6 +384,33 @@ const FLOORS := [
 			"#####h.c..#####",
 			"#####..S..#####",
 			"###############",
+		],
+	},
+	{
+		"name": "泡の大塔",
+		"intro": "泡の水で満たされた、深い塔。水面が下がるにつれて足場が現れる。いちばん下の魔法陣の先が中層だ。",
+		"bgm": "dungeon",
+		"tower": true,
+		"ceil": 30.0,
+		"light_spacing": 100.0,
+		"ambient": Color(0.34, 0.44, 0.62),
+		"fog": Color(0.05, 0.11, 0.20),
+		"light": Color(0.75, 0.9, 1.0),
+		"wall": Color(0.26, 0.34, 0.50),
+		"wall2": Color(0.40, 0.48, 0.66),
+		"floor": Color(0.28, 0.34, 0.46),
+		"floor2": Color(0.40, 0.46, 0.60),
+		"cannon_kinds": ["bind"],
+		"debuffs": ["heavy", "bind", "float", "sticky"],
+		# 出発点 (S) は tower.gd がてっぺんの足場に置きなおす。魔法陣 (E) は塔の底のまん中
+		"map": [
+			"#######",
+			"#S....#",
+			"#.....#",
+			"#..E..#",
+			"#.....#",
+			"#.....#",
+			"#######",
 		],
 	},
 ]

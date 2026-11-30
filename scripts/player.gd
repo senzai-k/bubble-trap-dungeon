@@ -192,7 +192,7 @@ var motion: Dictionary = Motion.defaults()   # いまのキャラクターの動
 func _ready() -> void:
 	floor_snap_length = 0.35
 	floor_max_angle = deg_to_rad(46.0)
-	collision_mask = 1 | 2   # 2: 魔女の置く泡の壁など (カメラはすり抜ける)
+	collision_mask = 1 | 2 | 4   # 2: 魔女の置く泡の壁など / 4: 泡の大塔のすり抜け足場 (どちらもカメラはすり抜ける)
 	var col := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.35
@@ -1110,6 +1110,8 @@ func _captured_move(delta: float) -> void:
 		cap_drift_t = randf_range(2.0, 4.0)
 		var a := randf() * TAU
 		cap_drift = Vector3(cos(a), 0, sin(a)) * 0.9
+	if lv.tower != null:
+		cap_drift = Vector3.ZERO     # 足場の上でぷかぷかする (流されて落ちないように)
 	if here_ok and not lv.is_ground_cell(lv.cell_of(global_position + cap_drift.normalized() * 1.4)):
 		cap_drift = Vector3.ZERO
 	var base_h := maxf(lv.floor_h(global_position), 0.0) if here_ok else maxf(last_safe.y, 0.0)
@@ -1152,7 +1154,7 @@ func _struggle_input(delta: float) -> bool:
 
 # 巡回するシャボン玉に巻き込まれた。転がりながらでも、もがいて割れる。泡の盾があれば、はじき返して false
 func ride_loop(by, power: float) -> bool:
-	if frozen or swallowed or ride != null or is_carried():
+	if frozen or swallowed or squeeze != null or ride != null or is_carried():
 		return false
 	if not captured:
 		if invuln > 0.0 or _use_shield():
@@ -1582,6 +1584,8 @@ func _say(event: String) -> void:
 func roll_away(path: Array, msg: String, speed: float = 7.5, after: float = 7.0) -> void:
 	if frozen or swallowed:
 		return
+	if squeeze != null:
+		squeeze.finish("released")     # 膜に挟まれていても、包み直して運ぶ
 	if captured:
 		_end_ride()
 		captured = false

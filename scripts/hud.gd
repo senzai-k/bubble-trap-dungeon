@@ -406,7 +406,7 @@ func _build_play_ui() -> void:
 	_anchor(boss_fill, 0, 0, 3, 35, 654, 12)
 	boss_box.visible = false
 
-	gallery_hint = _center_label(play_ui, "C : 体についた泡をぜんぶ解除", 18, Color(0.75, 1.0, 0.9, 0.8), 1.0, -60.0)
+	gallery_hint = _center_label(play_ui, "C : 体についた泡をぜんぶ解除    X : いまの姿の分身を置く    Z : 近くの分身を片づける", 18, Color(0.75, 1.0, 0.9, 0.8), 1.0, -60.0)
 	gallery_hint.visible = false
 	var help := _center_label(play_ui, "WASD 移動 / マウス 視点 / クリック 針 / SPACE ジャンプ / SHIFT ダッシュ / E 調べる / Q 護符 / V 視点切替 / ホイール ズーム / ESC ポーズ / F1 撮影", 16, Color(1, 1, 1, 0.55), 1.0, -34.0)
 	help.add_theme_constant_override("outline_size", 4)
@@ -1230,6 +1230,9 @@ func _process(delta: float) -> void:
 	event_label.text = game.event_text
 	event_label.modulate = Color(1, 1, 1).lerp(Color(1.0, 0.6, 0.6), 0.5 + 0.5 * sin(blink * 6.0)) if game.event_text != "" else Color.WHITE
 	gimmick_label.text = (tr("層の異変") + ": " + tr(game.gimmick_name())) if game.gimmick != "" else ""
+	# 泡の大塔: 地図の下に、いまの高さと水面の高さ
+	if game.level != null and game.level.tower != null:
+		gimmick_label.text = tr("高さ %d m  /  水面 %d m") % [ceili(maxf(p.global_position.y - 0.3, 0.0)), ceili(maxf(game.level.tower.water_y, 0.0))]
 	fog_amount = move_toward(fog_amount, 1.0 if game.gimmick == "fog" else 0.0, delta * 1.5)
 	fog_mat.set_shader_parameter("amount", fog_amount)
 	var b = game.boss

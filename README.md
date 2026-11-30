@@ -26,16 +26,19 @@
 | ESC | ポーズ |
 | L | 日本語 / English |
 | C (ギャラリー) | 体についた泡をぜんぶ解除 |
+| X / Z (ギャラリー) | いまの姿の分身を置く / 片づける |
 | H / P / F / G | 撮影: UI を隠す / 時間を止める / フリーカメラ / カメラ固定 |
 | F2 / F1 | 撮影: 画像を保存 / 撮影の操作の一覧 |
-| K (タイトル・ポーズ画面) | キャラクターの見た目の切り替え |
+| K (タイトル・ポーズ画面) | キャラクターの見た目の切り替え (左上の「キャラクターの一覧」からも選べます) |
 
-タイトル画面 (ホーム画面) の **ゲーム開始 / ギャラリー / オプション** から選びます。オプションでは、泡がくっついている時間 (999 で消えない)・泡効果の累積・泡の魔女の強さ・シャボン玉の膜のかたさ・閉じ込め中の気力の減り・スライムの自動解放・敵や罠の数・中泡スライム入りの罠泡の量・敵と泡の出現率 (敵や罠ごとの細かい設定もできます) を変えられます。
+タイトル画面 (ホーム画面) の **ゲーム開始 / ギャラリー / オプション** から選びます。オプションでは、泡がくっついている時間 (999 で消えない)・泡効果の累積・泡の魔女の強さ・シャボン玉の膜のかたさ・閉じ込め中の気力の減り・スライムの自動解放・敵や罠の数・中泡スライム入りの罠泡の量・敵と泡の出現率 (敵や罠ごとの細かい設定もできます)・出したくない泡 (出禁) を変えられます。
+
+「ぎゅむぎゅむ」のページでは、シャボン玉の膜に挟まれる遊びの長さや、天井の泡の包み方、スライム包囲、迫る泡壁の部屋の時間などを変えられます。
 
 「見た目と言葉」のページでは、次のこともできます。
 
 - ゲージの呼び方を「気力」から「酸素」に変える (水の泡の見た目つき)
-- **モーションの設定**: 待機・歩き・もがきの動きを、関節ごとに変える (モデルごとに保存)
+- **モーションの設定**: 待機・歩き・もがき・挟まれの動きを、関節ごとに変える (モデルごとに保存)
 - **セリフの変更**: ゲームの文を書き換える / 主人公のひとりごとを足す (ファイルで書き出し・読み込み)
 
 くわしくは [遊び方.txt](遊び方.txt) を見てください。
@@ -65,8 +68,8 @@ A 3D action game where you make your way through a dungeon full of soap-bubble t
 
 - **Play in your browser** (desktop only): https://senzai-k.github.io/bubble-trap-dungeon/
 - **Windows version**: download the zip from [Releases](https://github.com/senzai-k/bubble-trap-dungeon/releases/latest), extract it and run `BubbleTrapDungeon.exe`.
-- The home screen has **Start Game / Gallery / Options**. Options let you set how long bubbles stay stuck to you (999 = forever), whether bubble effects stack, the Bubble Witch's difficulty, bubble film toughness, Spirit loss while trapped, whether the Giant Slime lets you go, the number of enemies and traps, the amount of decoy slime bubbles, and the spawn rates of enemies and bubbles (down to each enemy and trap). In the Gallery, **C** clears every bubble stuck to you.
-- Under **Looks & words** you can call the gauge "Oxygen" instead of "Spirit" (with a water-bubble look), change your character's idle, walk and struggle **motions** joint by joint (saved per model), and **edit the game's text** or give your character lines to say (export / import as a file).
+- The home screen has **Start Game / Gallery / Options**. The dungeon has 6 floors, including the Great Bubble Tower. Options let you set how long bubbles stay stuck to you (999 = forever), whether bubble effects stack, the Bubble Witch's difficulty, bubble film toughness, Spirit loss while trapped, whether the Giant Slime lets you go, the number of enemies and traps, the amount of decoy slime bubbles, the spawn rates of enemies and bubbles (down to each enemy and trap), banned bubble types, and how you get squeezed between bubble films. In the Gallery, **C** clears every bubble stuck to you and **X** / **Z** place or remove doubles of your character.
+- Under **Looks & words** you can call the gauge "Oxygen" instead of "Spirit" (with a water-bubble look), change your character's idle, walk, struggle and squeezed **motions** joint by joint (saved per model), and **edit the game's text** or give your character lines to say (export / import as a file).
 - Photo mode works anywhere: **H** hides the HUD, **P** freezes time, **F** free camera, **G** locks the camera, **F2** saves a picture and **F1** lists all the controls.
 - Press **L** on the title screen to switch to English. See [How to Play.txt](How%20to%20Play.txt) for details.
 - Requires a keyboard and mouse. Phones and tablets aren't supported.

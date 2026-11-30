@@ -342,6 +342,7 @@ static func build() -> Dictionary:
 	# 最初のロビー: 敵の部屋とボスの間へひとっ飛びできる光
 	pieces.append({"type": "gwarp", "cell": Vector2i(2, 6), "to": ARENA_ORG + Vector2i(11, 4), "yaw": PI, "label": "敵の部屋へ"})
 	pieces.append({"type": "gwarp", "cell": Vector2i(6, 6), "to": HALL_ORG + Vector2i(7, 2), "yaw": PI, "label": "ボスの間へ"})
+	pieces.append({"type": "gwarp", "cell": Vector2i(4, 6), "arena": "tower", "label": "泡の大塔へ", "label_y": 4.3})
 
 	var map: Array = []
 	for z in H:
