@@ -42,6 +42,12 @@ const STATUS_MSG := {
 const FLOAT_G := 4.0           # 浮遊中の重力 (跳んでも落ちても、ゆっくり)
 const FLOAT_ACCEL := 5.0       # 浮遊中の加速 (床でもつるつる滑る)
 const FLOAT_LEGS_G := 2.4      # 浮遊 + 足の泡玉: 落ちていくときだけ、もっとゆっくり (跳ぶ高さは変わらない)
+# 踏ん張りのきかなさ。「いまの最高速から止まるまでの秒数」で決める (遅く歩いていても、同じ時間だけ滑る)
+const FOOT_STOP := 0.35        # 足の泡玉: 止まるとき少しだけ滑る
+const FOOT_FLOAT_STOP := 2.1   # 足の泡玉 + 浮遊: 長く滑る (およそ 3m。手もグローブならおよそ 2m)
+const FOOT_FLOAT_START := 0.9  # 同じく、最高速になるまでの秒数 (動き出しももたつく)
+const HEAVY_FLOAT_STOP := 0.3  # 鈍足 + 浮遊: 体が重いので、浮いていてもすぐ止まれる
+const HEAVY_FLOAT_LIFT := 0.4  # 鈍足のときの浮き上がりの高さ (いつもの何倍か)
 const DRAIN_PCT_MAX := 500     # オプションの「閉じ込め中の気力の減り」の上限 (%)
 const SWALLOW_MASH := 0.12     # 巨大泡スライムの中で連打すると、1回ごとに吐き出されるのが早まる秒数
 const SWALLOW_MIN := 2.0       # どれだけ連打しても、この秒数は中にいる
@@ -52,6 +58,8 @@ const STICK_FOREVER := 999       # オプションの「泡がくっついてい
 const FOREVER_T := 1.0e9
 const OPT_STD := {"stick_time": 0, "film": 1, "drain_pct": 100, "stack": 0, "slime_hold": 0, "meter": 0, "water_look": 0}
 const SWALLOW_POWER := 14.0      # 自動で吐き出さない設定のとき、中から抜け出すのに必要な連打の量 (膜のかたさで変わる)
+const CONFUSE_Y := 1.96            # 混乱の泡が回る高さ
+const CONFUSE_MARK_T := 2.4        # 「?」1 つぶんの周期 (秒)
 const RING_Y := 0.9              # 浮遊の浮き輪の高さ (標準の体の腰。モデルでは足の付け根に合わせる)
 const BATH_CLING := 2.4          # 泡風呂の中を歩くと、この秒数ごとに泡がひとつくっつく
 const STRUGGLE_ACTIONS := ["jump", "attack", "move_l", "move_r", "move_f", "move_b"]
@@ -157,6 +165,10 @@ var bind_bubbles: Array = []
 var leg_ball: MeshInstance3D
 var sticky_bits: Array = []
 var hypno_ring: Node3D
+var confuse_fx: Node3D           # 混乱: 頭の上をくるくる回る小さな泡
+var confuse_marks: Array = []    # 混乱: ときどき出ては消える「?」
+var confuse_t := 0.0
+var ban_free := false            # いま受ける泡は、出禁の設定を受けない (見本の泡・撮影用)
 var sleep_bubbles: Array = []
 var head_bubble: MeshInstance3D
 var allure_ring: Node3D
@@ -253,6 +265,42 @@ func _build_model() -> void:
 	leg_ball.position = Vector3(0, 0.28, 0)
 	leg_ball.visible = false
 	model.add_child(leg_ball)
+
+	# 混乱: 頭の上を小さな泡がくるくる回り、ときどき「?」がぽわんと出て消える
+	confuse_fx = Node3D.new()
+	confuse_fx.position = Vector3(0, CONFUSE_Y, 0)
+	confuse_fx.visible = false
+	model.add_child(confuse_fx)
+	var spinner := Node3D.new()
+	spinner.rotation = Vector3(0.16, 0, 0.1)    # 少し傾けた輪で回す
+	confuse_fx.add_child(spinner)
+	for i in 3:
+		var holder := Node3D.new()
+		var ang := TAU * i / 3.0
+		holder.position = Vector3(cos(ang) * 0.27, 0, sin(ang) * 0.27)
+		spinner.add_child(holder)
+		var cb := FX.kind_bubble("confuse", 0.065)
+		holder.add_child(cb)
+		# 泡のあいだに、小さなきらめき
+		var twinkle := Node3D.new()
+		twinkle.position = Vector3(cos(ang + PI / 3.0) * 0.27, 0.03, sin(ang + PI / 3.0) * 0.27)
+		spinner.add_child(twinkle)
+		var tm := FX.mat(Color(1.0, 0.93, 0.55), 0.4, 0.0, 2.2)
+		FX.mesh(twinkle, FX.box(Vector3(0.07, 0.014, 0.014)), tm)
+		FX.mesh(twinkle, FX.box(Vector3(0.014, 0.07, 0.014)), tm)
+	confuse_marks.clear()
+	for i in 2:
+		var q := Label3D.new()
+		q.text = "?"
+		q.font = FX.ui_font()
+		q.font_size = 96
+		q.pixel_size = 0.0028
+		q.outline_size = 18
+		q.modulate = Color(1.0, 0.72, 0.9, 0.0)
+		q.outline_modulate = Color(0.35, 0.08, 0.28, 0.0)
+		q.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		confuse_fx.add_child(q)
+		confuse_marks.append(q)
 
 	# 催眠: 頭のまわりを藤色の泡がゆっくり回る
 	hypno_ring = Node3D.new()
@@ -415,7 +463,7 @@ func _photo_cam() -> bool:
 func _input(event: InputEvent) -> void:
 	if game != null and game.get("photo") != null and game.photo.takes_mouse():
 		return
-	if game != null and game.get("options_open"):
+	if game != null and (game.get("options_open") or game.get("list_open")):
 		return
 	# マウスホイール: 三人称のとき、プレイヤーを中心にカメラを寄せる / 引く
 	if event is InputEventMouseButton and event.pressed and not first_person:
@@ -468,6 +516,23 @@ func speed_mult() -> float:
 	return maxf(m, 0.15)
 
 
+# 足の泡玉・浮遊・鈍足の組み合わせで、踏ん張りのきき方を変える (accel = ふだんの加速・減速)
+#  braking: 速さを落とす向き / top: いまの最高速
+func grip_accel(accel: float, braking: bool, top: float, on_floor: bool = true) -> float:
+	var floating := has_status("float")
+	if floating and has_status("heavy"):
+		# 体が重いので、浮いていても (足の泡玉があっても) すぐ止まれる
+		return maxf(accel, top / HEAVY_FLOAT_STOP) if braking and on_floor else accel
+	if has_status("heavy") or not legs_bound():
+		return accel
+	# 足の泡玉: 軽くて踏ん張れない
+	if floating:
+		return minf(accel, top / (FOOT_FLOAT_STOP if braking else FOOT_FLOAT_START))
+	if braking and on_floor:
+		return minf(accel, top / FOOT_STOP)
+	return accel
+
+
 # 一人称 / 三人称 の切り替え
 func toggle_view() -> void:
 	first_person = not first_person
@@ -484,7 +549,7 @@ func bounce_up(v: float) -> void:
 
 # 粘着泡の残りを踏んだ
 func touch_sticky_residue() -> void:
-	if frozen or captured or invuln > 0.0 or sticky_cd > 0.0:
+	if frozen or captured or invuln > 0.0 or sticky_cd > 0.0 or _banned("sticky"):
 		return
 	sticky_cd = 0.5
 	if has_status("sticky"):
@@ -496,7 +561,7 @@ func touch_sticky_residue() -> void:
 
 # 催眠泡のガスを吸い込んだ
 func inhale_hypno_gas() -> void:
-	if frozen or captured or invuln > 0.0 or gas_immune > 0.0 or has_status("sleep"):
+	if frozen or captured or invuln > 0.0 or gas_immune > 0.0 or has_status("sleep") or _banned("hypno"):
 		return
 	gas_immune = 5.5
 	status["sleep"] = STATUS_DUR["sleep"]
@@ -819,6 +884,8 @@ func _free_move(delta: float) -> void:
 	if floating:
 		accel = minf(accel, FLOAT_ACCEL)
 	var hv := Vector3(velocity.x, 0, velocity.z)
+	# いまの向きの速さを落とす向きに変えようとしているか (止まる・曲がる・引き返す)
+	accel = grip_accel(accel, (dir * speed - hv).dot(hv) < 0.0, speed, on_floor)
 	if knock_t > 0.0:
 		knock_t -= delta
 		hv = hv.move_toward(dir * speed, 4.0 * delta)
@@ -1174,6 +1241,10 @@ func spit_out(drift: Vector3, kind: String, power: float, broke_out: bool = fals
 	swallower = null
 	captured = false
 	invuln = 0.0
+	if kind != "" and _banned(kind):
+		kind = _allowed(kind)
+		if kind == "capture" or kind == "bind":
+			kind = ""
 	var msg := tr("ずぼっ! もがいてスライムの体から抜け出した! …けれど、シャボン玉に包まれたままだ!") if broke_out else tr("ぷはっ… シャボン玉に包まれて吐き出された!")
 	if kind != "":
 		apply_status(kind)
@@ -1265,6 +1336,30 @@ func _throw_needle() -> void:
 
 # ---- シャボン玉からの効果 ----
 
+# 出禁の泡なら、出る泡に置きかえる (どこから来た泡でも、ここで最後に確かめる)
+func _allowed(kind: String) -> String:
+	if ban_free or game == null or not game.has_method("sub_kind"):
+		return kind
+	return game.sub_kind(kind)
+
+
+func _banned(kind: String) -> bool:
+	return not ban_free and game != null and game.has_method("is_banned") and game.is_banned(kind)
+
+
+# 出禁にした泡が体についていたら、はじく (オプションで出禁にしたとき)
+func drop_banned() -> void:
+	if _banned("bind"):
+		limb_t.fill(0.0)
+	for k in status.keys():
+		if _banned(k):
+			status.erase(k)
+	if _banned("sticky"):
+		land_stick = 0.0
+	if _banned("hypno"):
+		status.erase("sleep")
+
+
 func hit_by_bubble(kind: String, power: float, dir: Vector3 = Vector3.ZERO) -> bool:
 	if frozen or swallowed:
 		return false
@@ -1275,6 +1370,7 @@ func hit_by_bubble(kind: String, power: float, dir: Vector3 = Vector3.ZERO) -> b
 		return false
 	if _use_shield():
 		return true
+	kind = _allowed(kind)
 	match kind:
 		"capture":
 			capture(power)
@@ -1293,7 +1389,7 @@ func hit_by_bubble(kind: String, power: float, dir: Vector3 = Vector3.ZERO) -> b
 			game.sfx.play("boing")
 			game.message("ぼよよんっ! 弾むシャボン玉に弾き飛ばされた!")
 		"rainbow":
-			var pool: Array = FX.EFFECT_KINDS
+			var pool: Array = FX.EFFECT_KINDS.filter(func(e: String) -> bool: return not _banned(e))
 			var k: String = pool[randi() % pool.size()]
 			game.message("虹色のシャボン玉… 何が起こるかはお楽しみ!", 1.5)
 			return hit_by_bubble(k, power, dir)
@@ -1424,6 +1520,14 @@ func knock(v: Vector3, t: float = 0.45) -> void:
 func add_bind(n: int = 1, msg: String = "") -> void:
 	if frozen or captured or invuln > 0.0:
 		return
+	# 手錠・足かせが出禁のとき (泡沼やスライムなど) は、代わりの泡の効果になる
+	if _banned("bind"):
+		var other := _allowed("bind")
+		if other == "capture":
+			capture(14.0)
+		else:
+			apply_status(other)
+		return
 	# 両手両足がもう全部泡に包まれている → 次の泡で全身を包まれる
 	if bind_count() >= MAX_BINDS:
 		limb_t.fill(0.0)
@@ -1475,6 +1579,15 @@ func add_bind(n: int = 1, msg: String = "") -> void:
 func apply_status(kind: String, dur: float = -1.0) -> void:
 	if frozen or captured or invuln > 0.0:
 		return
+	if _banned(kind):
+		kind = _allowed(kind)
+		dur = -1.0
+		if kind == "capture":
+			capture(14.0)
+			return
+		if kind == "bind":
+			add_bind(1)
+			return
 	var d: float = dur if dur > 0.0 else float(STATUS_DUR.get(kind, 6.0))
 	if kind != "sleep":
 		d = stick_dur(d)
@@ -1604,6 +1717,7 @@ func _animate(delta: float) -> void:
 	if hypno_ring.visible:
 		hypno_ring.rotation.y -= delta * 1.4
 		hypno_ring.position.y = 1.62 + sin(Time.get_ticks_msec() * 0.003) * 0.05
+	_update_confuse(delta)
 	var sleeping := has_status("sleep") and not captured
 	for i in sleep_bubbles.size():
 		var zb: MeshInstance3D = sleep_bubbles[i]
@@ -1709,6 +1823,28 @@ func _animate(delta: float) -> void:
 	leg_l.rotation = leg_l.rotation.lerp(ll, k)
 
 
+# 混乱: 泡が回り、「?」が左右かわりばんこに浮かんでは消える (目立ちすぎないように、出ていない時間もある)
+func _update_confuse(delta: float) -> void:
+	confuse_fx.visible = has_status("confuse") and not view_fp() and not photo_hidden
+	if not confuse_fx.visible:
+		confuse_t = 0.0
+		return
+	confuse_t += delta
+	confuse_fx.position.y = CONFUSE_Y + sin(confuse_t * 2.6) * 0.025
+	(confuse_fx.get_child(0) as Node3D).rotate_object_local(Vector3.UP, delta * 3.2)
+	for i in confuse_marks.size():
+		var q: Label3D = confuse_marks[i]
+		var u := fposmod(confuse_t / CONFUSE_MARK_T + i * 0.5, 1.0)
+		# 周期の 3 分の 1 だけ出る: ぽわんと現れて、少し上がりながら消える
+		var a := clampf(minf(u / 0.08, (0.36 - u) / 0.12), 0.0, 1.0)
+		q.visible = a > 0.01
+		q.modulate.a = a * 0.95
+		q.outline_modulate.a = a * 0.85
+		var side := -1.0 if i == 0 else 1.0
+		q.position = Vector3(side * (0.2 + u * 0.1), 0.2 + u * 0.36, 0)
+		q.scale = Vector3.ONE * (0.7 + 0.3 * minf(u / 0.12, 1.0))
+
+
 # 浮遊の浮き沈み。いちばん下がるたびに、足もとの床に緑の波紋が広がる
 func _update_float(delta: float) -> void:
 	var on := has_status("float") and not captured
@@ -1721,7 +1857,8 @@ func _update_float(delta: float) -> void:
 	float_t += delta
 	float_blend = move_toward(float_blend, 1.0 if on else 0.0, delta * 2.5)
 	var u := 0.5 - 0.5 * cos(float_t * TAU / FLOAT_PERIOD)
-	float_y = lerpf(FLOAT_LOW, FLOAT_HIGH, u) * float_blend * size_scale
+	var lift := HEAVY_FLOAT_LIFT if has_status("heavy") else 1.0
+	float_y = lerpf(FLOAT_LOW, FLOAT_HIGH, u) * float_blend * size_scale * lift
 	var wrapped := floorf(float_t / FLOAT_PERIOD) > floorf(prev / FLOAT_PERIOD)
 	if on and (prev == 0.0 or wrapped) and is_on_floor():
 		_float_ripple()

@@ -11,6 +11,7 @@ var lit := false
 var flame_mat: StandardMaterial3D
 var light: OmniLight3D
 var used := false
+var sealed := false      # 出口の魔法陣が封じられている (封印の間。seal_gate.gd が解く)
 # kind = "warp" (ギャラリーの移動の光): arena があればその戦いの場へ ("" ならギャラリーへ戻る)、なければ warp_to へ
 var arena := ""
 var warp_to := Vector3.INF
@@ -134,7 +135,7 @@ func _process(delta: float) -> void:
 				game.message("「泡除けの灯火」をともした。力尽きたときはここから再開できる。")
 		"portal":
 			vis.rotation.y = t * 0.6
-			if d < 1.2 and not used and not p.frozen and not p.captured:
+			if d < 1.2 and not used and not sealed and not p.frozen and not p.captured:
 				used = true
 				game.next_floor()
 		"goal":

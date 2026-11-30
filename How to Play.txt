@@ -64,6 +64,8 @@ The layout of the dungeon changes every time you play.
 ■ Basics
   ◇ Goal
     - Step into the "blue magic circle" somewhere on each floor to go down to the next floor.
+    - On Floors 1-3 the circle sits in the "Seal Room", sealed in rainbow film. Pop the 3 "seal bubbles"
+      in that room with your needles to open it (see "The Seal Room").
     - 5 floors in total: Floor 1 -> Floor 2 -> Midboss floor -> Floor 3 -> The Bubble Witch's Chamber.
     - If a path is blocked by a "rainbow film door", find a "Rainbow Drop" somewhere in the dungeon to open it.
     - The map at the top right (minimap) fills in as you explore.
@@ -179,6 +181,17 @@ The layout of the dungeon changes every time you play.
           a fairy ring. Narrow bridge cannons (bouncy), vent pillars, patrolling big bubbles and the fixed
           attacks of the witch and midbosses don't change either.
         - Some enemies and traps already placed change from the next floor (or when you restart this one).
+    Banned bubbles
+        Press the button for each bubble to switch between "allowed" and "banned". "Allow all" and "Ban all" too.
+        Example: if you dislike confusion, ban just "Confused" and no enemy or trap will use it.
+        - Banned bubbles never come from enemies, traps, cannons, bubble pillars, puddles or gas left behind,
+          or floor anomalies. An allowed bubble appears instead (a banned Return bubble becomes a clear trapping one).
+          With cuffs & shackles banned, foam floors and slimes give another effect instead.
+        - This overrides the other rate settings, and banned colors are also left out of the Rainbow bubble.
+        - The clear "Trapped" bubble can't be banned; it stays as the fallback.
+        - A banned effect you're wearing pops right away. Some enemies and objects already placed change
+          color from the next floor (or when you restart this one).
+        - Gallery sample bubbles and bubbles you add for photos (number keys) work even if banned.
 
   ◇ Looks & words
     Name of the gauge
@@ -324,10 +337,24 @@ The layout of the dungeon changes every time you play.
   You can retry the Chase Chamber and the Forked Path as many times as you like by leaving the room.
 
 
+■ The Seal Room (the exit room)
+  The exit room of Floors 1-3. The blue magic circle in the middle is wrapped in rainbow film and bounces you back.
+  - Pop all 3 "seal bubbles" in the room with needles to burst the film.
+  - Small gold-striped bubbles circle each seal bubble and block needles, so aim through the gaps
+    (deeper floors have more of them, and the seals are a little tougher).
+  - Each popped seal sends "foam ripples" along the floor from the circle (1 after the first, 2 after the second).
+    Jump over them with SPACE. Getting hit gives you the effect of that bubble color.
+  - Popped seals stay popped when you restart from a lantern. "Restart floor" (R) restores them.
+
+
 ■ Playing as your favorite character
   Put a 3D model into the "skins" folder (in the same folder as BubbleTrapDungeon.exe)
   and the player will take on that model's look.
   Press K on the title screen or the pause screen to cycle through them (your choice is remembered next time).
+  If you have many models, use [Character list] (top left of the title and pause screens, or in Options):
+    - Click a model to preview it (drag to turn, wheel to zoom), then [Use this character], or double-click it
+    - Type in the box to filter by name or folder name
+    - [Add favorite] puts a model at the top of the list with a star. "★ only" shows just your favorites
     .pmx         MMD (MikuMikuDance) models. Put the whole folder in as distributed, texture images included
     .vrm         VRM models made with VRoid and the like
     .glb .gltf   glTF models
@@ -371,14 +398,20 @@ The layout of the dungeon changes every time you play.
   The color tells you the effect. If you're unsure, try them out with the "Sample bubbles" in the Gallery.
   Clear (rainbow sheen)  Trapped ... Your whole body is wrapped in a big bubble and floats. Mash to escape
   Light blue        Cuffs & shackles ... Each hit wraps one of your free hands or feet in a bubble and slows you a little.
-                      Both feet wrapped  -> you can only drag your feet and walk (no jumping or dashing)
+                      Both feet wrapped  -> you can only drag your feet and walk (no jumping or dashing). The foot ball
+                                            is light and hard to brace with, so you slide a little when stopping.
+                                            With Float too, you slide a long way even at low speed (about 3 m, or
+                                            about 2 m with both hands wrapped), and you're slow to get going
                       Both hands wrapped -> bubble gloves: you can't throw needles, open treasure chests or pick up
                                             Flame Shards (a shard stays where it is. Potions and Rainbow Drops can still be taken)
                       All four           -> with all four wrapped, one more bubble wraps your whole body
                       (the bubbles disappear one at a time, about every 9 seconds; Options can make this longer)
   Blue              Slow ......... You move slowly. Lots of fine blue bubbles cling around your feet
-  Pink              Confused ..... Your controls are reversed
+  Pink              Confused ..... Your controls are reversed. Little bubbles circle over your head
+                                   and a "?" pops up now and then
   Green             Float ........ You hover just off the floor and slide around. You can't dash.
+                                   If you're also Slowed, your body feels heavy: you float lower and can stop quickly
+                                   (no sliding, even with the foot ball)
                                    A big swim-ring bubble goes around your body.
                                    Jumps reach the usual height but rise and fall slowly.
                                    Floor traps still catch you.

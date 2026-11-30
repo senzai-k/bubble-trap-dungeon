@@ -7,9 +7,10 @@ const PlayerScript = preload("res://scripts/player.gd")
 const Lang = preload("res://scripts/lang.gd")
 const MotionEditor = preload("res://scripts/motion_editor.gd")
 const LinesEditor = preload("res://scripts/lines_editor.gd")
+const SkinList = preload("res://scripts/skin_list.gd")
 
 # これらの画面の間は、遊びの表示 (ゲージ・地図など) を隠す
-const NO_PLAY_UI := ["title", "clear", "options", "rates", "motion", "lines"]
+const NO_PLAY_UI := ["title", "clear", "options", "rates", "motion", "lines", "bans", "skins"]
 const Rates = preload("res://scripts/rates.gd")
 # 画面の文は日本語で書く。英語モードでは Label が scripts/lang.gd の表で自動的に英語にする
 #  (%d などで組み立てる文だけは、組み立てる前に tr() で訳す)
@@ -142,6 +143,11 @@ var overlay_rects: Array = []     # 画面の効果 (泡の膜・暗闇など。
 var opt_pages: Array = []         # オプションの 2 つのページ
 var opt_tabs: Array = []
 var rates_focus: Control
+var bans_focus: Control
+var ban_buttons: Dictionary = {}   # 泡の種類 -> ボタン
+var ban_button: Button             # オプションの「出る泡・出禁の泡…」
+var ban_summary: Label
+var skin_list: Control             # キャラクターの一覧の画面 (skin_list.gd)
 var rate_group := "enemy"         # 出現率の高度な設定で、いま開いている項目
 var rate_tabs: Dictionary = {}    # 項目 -> ボタン
 var rate_rows: Array = []         # [{box, name, spin, pct, key}]
@@ -435,6 +441,8 @@ func _build_screens() -> void:
 	_center_label(t, "ギャラリー : 泡と罠を自由に見学・体験できる部屋 (ゲームオーバーなし)", 20, Color(0.75, 1.0, 0.9), 0.52, 214.0)
 	skin_labels.append(_center_label(t, "", 22, Color(1.0, 0.85, 0.95), 0.52, 252.0))
 	_center_label(t, CONTROLS_TEXT, 20, Color(0.85, 0.9, 1.0), 0.86, 0.0)
+	var sl := _button(t, "キャラクターの一覧", 22, func() -> void: game.open_skin_list(true))
+	_anchor(sl, 0, 0, 24, 20, 280, 46)
 	# 言語の切り替え (英語モードでは「L : 日本語」と出る)
 	var lt := _lbl(t, "L : English", 26, Color(0.85, 0.95, 1.0))
 	_anchor(lt, 1, 0, -424, 20, 400, 36)
@@ -458,6 +466,8 @@ func _build_screens() -> void:
 	seed_label = _center_label(p, "", 18, Color(0.8, 0.85, 1.0, 0.7), 0.92, 0.0)
 	skin_labels.append(_center_label(p, "", 20, Color(1.0, 0.85, 0.95), 0.81, 0.0))
 	_center_label(p, "L : English", 20, Color(0.85, 0.95, 1.0), 0.87, 0.0)
+	var psl := _button(p, "キャラクターの一覧", 22, func() -> void: game.open_skin_list(true))
+	_anchor(psl, 0, 0, 24, 20, 280, 46)
 
 	_build_options()
 	_build_rates()
@@ -473,6 +483,13 @@ func _build_screens() -> void:
 	lines_editor.game = game
 	lines_editor.hud = self
 	ls.add_child(lines_editor)
+	_build_bans()
+	var ks := _screen("skins", Color(0.03, 0.02, 0.1, 0.93))
+	_center_label(ks, "キャラクターの一覧", 44, Color(1.0, 0.9, 1.0), 0.02, 0.0)
+	skin_list = SkinList.new()
+	skin_list.game = game
+	skin_list.hud = self
+	ks.add_child(skin_list)
 
 	var o := _screen("over", Color(0.12, 0.02, 0.12, 0.6))
 	over_label = _center_label(o, "泡に囚われてしまった…", 84, Color(1.0, 0.7, 0.9), 0.24, 0.0)
@@ -542,8 +559,10 @@ func _build_options() -> void:
 	_opt_choice(g1, "fav_kind_rate", "よく出る泡の割合", ["少し多め", "多め", "そればかり"], "")
 	var adv := _button(g1, "高度な設定…", 22, func() -> void: game.open_rates(true))
 	adv.custom_minimum_size = Vector2(240, 46)
-	_lbl(g1, "敵ごとの出やすさと、敵・罠ごとの泡の割合を数で決める", 18, Color(0.8, 0.88, 1.0))
-	_lbl(g1, "", 18)
+	ban_button = _button(g1, "出る泡・出禁の泡…", 22, func() -> void: game.open_bans(true))
+	ban_button.custom_minimum_size = Vector2(300, 46)
+	ban_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_lbl(g1, "左: 敵と泡の割合を数で決める\n中: 出したくない泡をまとめて止める", 18, Color(0.8, 0.88, 1.0))
 
 	# ---- 見た目と言葉 ----
 	var g2: GridContainer = opt_pages[2]
@@ -562,6 +581,7 @@ func _build_options() -> void:
 	_anchor(row, 0.5, 0.74, -600, 0, 1200, 46)
 	o.add_child(row)
 	_button(row, "キャラクター変更 (K)", 22, func() -> void: game.cycle_skin())
+	_button(row, "キャラクターの一覧", 22, func() -> void: game.open_skin_list(true))
 	var ln := _button(row, "L : English", 22, func() -> void: game.toggle_language())
 	ln.custom_minimum_size = Vector2(240, 0)
 	skin_labels.append(_center_label(o, "", 20, Color(1.0, 0.85, 0.95), 0.79, 0.0))
@@ -575,6 +595,64 @@ func show_option_page(i: int) -> void:
 	for k in opt_pages.size():
 		(opt_pages[k] as Control).visible = k == i
 		(opt_tabs[k] as Button).set_pressed_no_signal(k == i)
+
+
+# 出る泡・出禁の泡: 泡の種類ごとのボタンを押すと、出る ⇔ 出禁 が切り替わる
+func _build_bans() -> void:
+	var s := _screen("bans", Color(0.03, 0.02, 0.1, 0.88))
+	_center_label(s, "出る泡・出禁の泡", 52, Color(1.0, 0.9, 1.0), 0.05, 0.0)
+	var note := _center_label(s, "ボタンを押すと切り替わる。出禁の泡は、敵・罠・仕掛け・層の異変のどこからも出てこない (代わりに、出る泡のどれかになる)。\nすでに置かれている敵や仕掛けの見た目は、次の層 (この層のやり直し) から変わるものがある。ギャラリーの見本の泡と、撮影で自分につける泡は別。", 21, Color(0.8, 0.88, 1.0), 0.15, 0.0)
+	note.autowrap_mode = TextServer.AUTOWRAP_OFF
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 24)
+	grid.add_theme_constant_override("v_separation", 18)
+	_anchor(grid, 0.5, 0.28, -560, 0, 1120, 400)
+	s.add_child(grid)
+	for k in Rates.KINDS:
+		var key: String = k
+		var b := _button(grid, "", 25, func() -> void:
+			game.set_ban(key, not game.is_banned(key))
+			_refresh_bans())
+		b.custom_minimum_size = Vector2(357, 60)
+		b.disabled = not Rates.BANNABLE.has(key)
+		ban_buttons[key] = b
+	ban_summary = _center_label(s, "", 24, Color(1.0, 0.85, 0.95), 0.75, 0.0)
+	var btns := HBoxContainer.new()
+	btns.add_theme_constant_override("separation", 18)
+	btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	_anchor(btns, 0.5, 0.87, -600, 0, 1200, 56)
+	s.add_child(btns)
+	bans_focus = _button(btns, "すべて出す", 26, func() -> void:
+		game.set_all_bans(false)
+		_refresh_bans())
+	_button(btns, "すべて出禁 (閉じ込めだけ)", 26, func() -> void:
+		game.set_all_bans(true)
+		_refresh_bans())
+	_button(btns, "もどる (ESC)", 26, func() -> void: game.open_bans(false))
+
+
+func _refresh_bans() -> void:
+	if game == null or ban_button == null:
+		return
+	var out_names: Array = []
+	for k in ban_buttons:
+		var b: Button = ban_buttons[k]
+		var banned: bool = game.is_banned(k)
+		var nm := tr(Rates.KIND_NAMES[k])
+		if not Rates.BANNABLE.has(k):
+			b.text = tr("○ %s (いつも出る)") % nm
+		else:
+			b.text = tr("× %s : 出禁") % nm if banned else tr("○ %s : 出る") % nm
+		var col: Color = Color(0.55, 0.5, 0.62) if banned else FX.kind_color(k).lerp(Color.WHITE, 0.55)
+		for part in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color"]:
+			b.add_theme_color_override(part, col)
+		b.modulate = Color(0.8, 0.75, 0.85) if banned else Color.WHITE
+		if banned:
+			out_names.append(Rates.KIND_NAMES[k])
+	ban_summary.text = "いまは: 出禁の泡はなし" if out_names.is_empty() else tr("出禁: %s") % Lang.join(out_names)
+	ban_summary.autowrap_mode = TextServer.AUTOWRAP_OFF if out_names.size() <= 8 else TextServer.AUTOWRAP_WORD_SMART
+	ban_button.text = tr("出る泡・出禁の泡…") if out_names.is_empty() else tr("出禁の泡: %d 種類…") % out_names.size()
 
 
 # 出現率の高度な設定: 左で項目を選び、右で数を入れる
@@ -823,6 +901,7 @@ func sync_options() -> void:
 			(c as OptionButton).select(clampi(game.opt(k), 0, (c as OptionButton).item_count - 1))
 	update_drain_hint()
 	_refresh_rates()
+	_refresh_bans()
 
 
 # ---- 外から呼ぶもの ----
@@ -842,13 +921,17 @@ func show_screen(sname: String) -> void:
 	if sname == "rates":
 		rates_focus = rate_tabs[rate_group]
 		_refresh_rates()
+	if sname == "bans":
+		_refresh_bans()
+	if sname == "skins":
+		skin_list.open()
 	if sname == "motion":
 		motion_editor.open()
 	if sname == "lines":
 		lines_editor.open()
 	_update_photo_ui(0.0)
 	var f: Control = {"title": title_focus, "pause": pause_focus, "options": _options_focus(),
-		"rates": rates_focus, "motion": motion_editor.back_button, "lines": lines_editor.back_button}.get(sname, null)
+		"rates": rates_focus, "bans": bans_focus, "motion": motion_editor.back_button, "lines": lines_editor.back_button}.get(sname, null)
 	if f != null:
 		f.grab_focus.call_deferred()
 

@@ -17,6 +17,11 @@ const KIND_NAMES := {"capture": "閉じ込め", "bind": "手錠・足かせ", "h
 const ENEMIES := ["s", "m", "K", "J", "Z", "r", "L", "d"]
 const ENEMY_NAMES := {"s": "泡スライム", "m": "シャボン魔導士", "K": "泡吹き蟹", "J": "泡クラゲ", "Z": "泡コウモリ",
 	"r": "泡の竜巻", "L": "シャボンの妖精", "d": "中泡スライム"}
+# 出禁にできる泡 (透明の「閉じ込め」は、代わりに出す泡としていつも残す)
+const BANNABLE := ["bind", "heavy", "confuse", "float", "blind", "shrink", "hiccup",
+	"dark", "allure", "sticky", "hypno", "return", "bounce", "rainbow"]
+# 出禁の泡の代わりには選ばない泡 (体を運んだり弾いたりするので、急に出てくると困る)
+const SPECIAL := ["capture", "return", "bounce", "rainbow"]
 # 泡を使うもの (高度な設定の項目)。"enemy" は敵の出やすさの項目
 const TARGETS := ["slime", "mage", "crab", "jelly", "bat", "tornado", "fairy", "cannon", "trap", "boss"]
 const TARGET_NAMES := {"enemy": "敵の出やすさ", "slime": "泡スライム", "mage": "シャボン魔導士", "crab": "泡吹き蟹",
@@ -58,6 +63,19 @@ static func _share_of(base: Array) -> Dictionary:
 	for k in base:
 		out[k] = float(out.get(k, 0.0)) + 1.0 / base.size()
 	return out
+
+
+# 一覧から出禁の泡を抜いたもの
+static func without(list: Array, bans: Dictionary) -> Array:
+	return list.filter(func(k: Variant) -> bool: return not bans.has(k))
+
+
+# 出禁の泡の代わりに選ぶ候補。layer (その層の泡の一覧) にあるものを先に使う
+static func substitutes(layer: Array, bans: Dictionary) -> Array:
+	var out := without(layer, bans).filter(func(k: String) -> bool: return not (k in SPECIAL))
+	if out.is_empty():
+		out = without(KINDS, bans).filter(func(k: String) -> bool: return not (k in SPECIAL))
+	return out if not out.is_empty() else ["capture"]
 
 
 # {名前: 重み} から、その割合どおりの長さ BAG くらいの一覧を作る (重みがあるものは必ず1つは入る)

@@ -234,6 +234,16 @@ func give_bubble(kind: String) -> void:
 	var p = game.player
 	if p.frozen:
 		return
+	p.ban_free = true      # 撮影用に自分でつける泡は、出禁の設定を受けない
+	_put_bubble(p, kind)
+	p.ban_free = false
+	if frozen:
+		p.refresh_pose(0.4)
+		if p.photo_hidden:
+			set_hidden(true)
+
+
+func _put_bubble(p, kind: String) -> void:
 	match kind:
 		"":
 			p.clear_bubbles()
@@ -255,10 +265,6 @@ func give_bubble(kind: String) -> void:
 			else:
 				p.invuln = 0.0
 				p.apply_status(kind)
-	if frozen:
-		p.refresh_pose(0.4)
-		if p.photo_hidden:
-			set_hidden(true)
 
 
 # ---- 毎フレーム ----

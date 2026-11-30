@@ -21,6 +21,7 @@ var t := 0.0
 var bob := 0.0
 var grown := false
 var touch := false
+var free_pick := false        # ギャラリーの見本の泡 (出禁の設定を受けない)
 var touch_cd := 0.0
 var squish := 0.0
 var mesh: MeshInstance3D
@@ -137,7 +138,9 @@ func _touch(delta: float) -> void:
 	if p.invuln > 0.0:
 		p.push(out * 6.0)
 		return
+	p.ban_free = free_pick
 	p.hit_by_bubble(kind, 13.0, out * 6.0)
+	p.ban_free = false
 	if not p.captured:
 		p.knock(out * 4.5 + Vector3(0, 1.5, 0), 0.22)
 

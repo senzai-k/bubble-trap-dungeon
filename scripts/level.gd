@@ -7,6 +7,7 @@ const FILM = preload("res://shaders/film.gdshader")
 const BUBBLE_SHADER = preload("res://shaders/bubble.gdshader")
 const GenScript = preload("res://scripts/dungeon_gen.gd")
 const ShotScript = preload("res://scripts/bubble_shot.gd")
+const SealGateScript = preload("res://scripts/seal_gate.gd")
 const GeyserScript = preload("res://scripts/geyser.gd")
 const PlateScript = preload("res://scripts/plate.gd")
 const CannonScript = preload("res://scripts/cannon.gd")
@@ -296,7 +297,7 @@ func reveal(pc: Vector2i) -> void:
 func shoot(kind: String, pos: Vector3, vel: Vector3, radius: float = 0.45, life: float = 6.0, homing: float = 0.0, power: float = 14.0, extra: Dictionary = {}) -> Node3D:
 	var s: Node3D = ShotScript.new()
 	s.game = game
-	s.kind = kind
+	s.kind = _allow(kind)
 	s.vel = vel
 	s.radius = radius
 	s.life = life
@@ -316,6 +317,7 @@ func spawn_pickup(kind: String, pos: Vector3) -> Node3D:
 func spawn_slime(pos: Vector3, kind: String = "bind") -> Node3D:
 	if game != null and game.custom_kinds("slime"):
 		kind = _pick(_bubble_kinds("slime", [kind]), kind)
+	kind = _allow(kind)
 	var s := _add(SlimeScript, pos, {"kind": kind})
 	s.add_to_group("summoned")
 	return s
@@ -343,10 +345,20 @@ func _add(script: Script, pos: Vector3, props: Dictionary = {}) -> Node3D:
 	return n
 
 
+func _track_first(key: String) -> Node3D:
+	var list: Array = spawned.get(key, [])
+	return list[0] if not list.is_empty() else null
+
+
 func _track(key: String, n: Node) -> void:
 	if not spawned.has(key):
 		spawned[key] = []
 	spawned[key].append(n)
+
+
+# 出禁の泡は、出る泡に置きかえる
+func _allow(kind: String) -> String:
+	return game.sub_kind(kind) if game != null else kind
 
 
 # オプションの出現率を反映した泡の一覧
@@ -844,9 +856,9 @@ func _spawn(s: String, c: Vector2i) -> void:
 		"M":
 			_track("M", _add(ChestScript, pos, {"mimic": true}))
 		"^":
-			_track("^", _add(GeyserScript, pos, {"kind": _pick(def.get("geyser_kinds", []), "capture")}))
+			_track("^", _add(GeyserScript, pos, {"kind": _allow(_pick(def.get("geyser_kinds", []), "capture"))}))
 		"v":
-			_track("v", _add(GeyserScript, pos, {"kind": _pick(def.get("geyser_kinds", []), "capture"), "ceiling": true}))
+			_track("v", _add(GeyserScript, pos, {"kind": _allow(_pick(def.get("geyser_kinds", []), "capture")), "ceiling": true}))
 		"e":
 			_track("e", _add(PickupScript, pos, {"kind": "ember"}))
 		"N":
@@ -932,7 +944,7 @@ func _spawn(s: String, c: Vector2i) -> void:
 				run_z += k - 1
 			if run_z > run_x:
 				axis = Vector3.BACK
-			_track("O", _add(PatrolScript, pos, {"axis": axis, "kind": _pick(def.get("patrol_kinds", []), "capture")}))
+			_track("O", _add(PatrolScript, pos, {"axis": axis, "kind": _allow(_pick(def.get("patrol_kinds", []), "capture"))}))
 		">", "<", "A", "V":
 			var dir := Vector3.RIGHT
 			if s == "<":
@@ -942,7 +954,7 @@ func _spawn(s: String, c: Vector2i) -> void:
 			elif s == "V":
 				dir = Vector3.BACK
 			# 細い橋の大砲 (cannon_over) は弾く泡が仕掛けそのものなので、出現率の設定を受けない
-			var kinds: Array = cannon_over[c] if cannon_over.has(c) else _bubble_kinds("cannon", def.get("cannon_kinds", ["bind"]))
+			var kinds: Array = (cannon_over[c] as Array).map(_allow) if cannon_over.has(c) else _bubble_kinds("cannon", def.get("cannon_kinds", ["bind"]))
 			var props := {"dir": dir, "kinds": kinds, "offset": rng.randf() * 2.0,
 				"pattern": _pick(def.get("cannon_patterns", []), "single"),
 				"interval": float(def.get("cannon_interval", 2.3)), "gated": def.get("cannons_wait_boss", false)}
@@ -1015,13 +1027,18 @@ func _spawn_set_piece(sp: Dictionary) -> void:
 					fan.off_time = 3.6
 			for c in sp.get("safe", []):
 				_make_wind_safe(c)
+		"seal":
+			# 封印の間: 出口の魔法陣を虹の膜で封じる
+			var gate := _add(SealGateScript, center((sp["org"] as Vector2i) + Vector2i(3, 3)), {"portal": _track_first("E")})
+			_track("sg", gate)
 		"stand":
 			# ギャラリーの見本の泡: 触れるとその効果を受ける。針で割れるが、しばらくするとまた膨らむ
 			var sc: Vector2i = sp["cell"]
 			var base := center(sc, cell_h(sc))
 			FX.mesh(self, FX.cyl(0.35, 0.5, 0.45, 14), FX.mat(Color(0.45, 0.42, 0.55), 0.6, 0.3), base + Vector3(0, 0.22, 0))
 			FX.mesh(self, FX.torus(0.3, 0.38), FX.mat(FX.kind_color(sp["kind"]), 0.3, 0.2, 1.2), base + Vector3(0, 0.46, 0), Vector3.ZERO, Vector3(1, 0.3, 1))
-			var st := _add(WallScript, base + Vector3(0, 0.45, 0), {"radius": 0.8, "kind": sp["kind"], "touch": true, "regrow": 3.0})
+			# 見本の泡は自分で触るものなので、出禁の設定を受けない (free_pick)
+			var st := _add(WallScript, base + Vector3(0, 0.45, 0), {"radius": 0.8, "kind": sp["kind"], "touch": true, "regrow": 3.0, "free_pick": true})
 			_track("i", st)
 		"sign":
 			_make_sign(sp["pos"], sp["text"], sp.get("size", 1.0))
@@ -1120,6 +1137,8 @@ func is_ramp(pos: Vector3) -> bool:
 
 # 粘着泡の残り / 催眠ガス (割れた泡の跡)
 func spawn_lingering(kind: String, pos: Vector3) -> void:
+	if game != null and game.is_banned(kind):
+		return
 	if get_tree().get_nodes_in_group("lingering").size() >= LingerScript.MAX_ACTIVE:
 		return
 	var p := pos
@@ -1143,7 +1162,7 @@ func spawn_jelly(pos: Vector3) -> Node3D:
 
 
 func spawn_bubble_wall(pos: Vector3, radius: float, hard: bool, life: float, kind: String = "capture", touch: bool = false) -> Node3D:
-	var b := _add(WallScript, pos, {"radius": radius, "hard": hard, "life": life, "kind": kind, "touch": touch})
+	var b := _add(WallScript, pos, {"radius": radius, "hard": hard, "life": life, "kind": _allow(kind), "touch": touch})
 	b.add_to_group("boss_prop")
 	return b
 

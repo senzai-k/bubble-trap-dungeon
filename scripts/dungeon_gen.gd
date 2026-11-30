@@ -126,6 +126,17 @@ const TEMPLATES := {
 		"...!...",
 	]},
 
+	# 封印の間: 層の出口の部屋はいつもこれ。まん中の魔法陣 (E) は虹の膜に封じられていて、3 つの封印の泡を割ると開く
+	"seal": {"open": [0, 1, 2, 3], "set": "seal", "w": 0, "rows": [
+		".......",
+		".......",
+		".......",
+		".#.E.#.",
+		".......",
+		".......",
+		".......",
+	]},
+
 	# ---- 仕掛け部屋 ----
 	# 長い坂 (2部屋ぶん): 上から転がってくるシャボン玉。左右のくぼみが安全地帯。坂ではダッシュできない。
 	"slope": {"open": [0, 2], "set": "slope", "double": true, "w": 0, "rows": [
@@ -546,6 +557,7 @@ static func _try(cfg: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 	var on_path: Dictionary = {}
 	for r in path:
 		on_path[r] = true
+	assign[exit_r] = ["seal", 0, "S", exit_r]
 	for sp in _shuffled(cfg.get("set_pieces", []), rng):
 		var names: Array = []
 		for k in TEMPLATES:
@@ -732,6 +744,8 @@ static func _try(cfg: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 					"out_a": org + OPEN_CELL[sd[0]] + SIDES[sd[0]], "out_b": org + OPEN_CELL[sd[1]] + SIDES[sd[1]]})
 			"loop":
 				set_pieces.append({"type": "loop", "org": org})
+			"seal":
+				set_pieces.append({"type": "seal", "org": org})
 			"flood":
 				set_pieces.append({"type": "flood", "org": org, "size": rect_size})
 			"trail":
@@ -824,8 +838,7 @@ static func _try(cfg: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 		return {}
 	if not place.call(info_of.call(start_r), "S", false):
 		return {}
-	if not place.call(info_of.call(exit_r), "E", false):
-		return {}
+	# 出口の魔法陣は、封印の間のまん中 (テンプレートに置いてある)
 	for kr in key_rooms:
 		if not place.call(info_of.call(kr), "k", true):
 			return {}

@@ -63,6 +63,11 @@ func _check() -> bool:
 			FX.pop(game.level, global_position - dir * 0.2, Color(1.0, 0.85, 0.4), 0.15)
 			queue_free()
 			return true
+	# 的のまわりを回ってじゃまをするもの (封印の泡の金の泡)
+	for b in get_tree().get_nodes_in_group("needle_block"):
+		if b.blocks_needle(global_position):
+			queue_free()
+			return true
 	for t in get_tree().get_nodes_in_group("target"):
 		var ap: Vector3 = t.aim_point()
 		var hr: float = t.hit_radius
