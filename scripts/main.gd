@@ -19,6 +19,7 @@ const RoomBook = preload("res://scripts/room_book.gd")
 const SqueezeScript = preload("res://scripts/squeeze.gd")
 const HOLD := 1.0e9           # ゲームオーバーの部屋で「ずっと」を表す長さ
 const ENDING_WAIT := 1.5      # ゲームオーバーの部屋に着いてから、Enter を受けつけるまで
+const CHOICE_WAIT := 0.9      # 魔女に敗れたときの選択を、受けつけはじめるまで (もがいていた連打で選ばないように)
 const LineBook = preload("res://scripts/line_book.gd")
 const GalleryScript = preload("res://scripts/gallery.gd")
 const TowerScript = preload("res://scripts/tower.gd")
@@ -76,6 +77,9 @@ var ending := false           # ゲームオーバーの部屋にいる
 var ending_t := 0.0
 var ending_say := false       # この間だけ、ゲームオーバーの部屋でもメッセージを出す
 var rooms_open := false       # 部屋づくりの画面
+var choosing := false         # 魔女に敗れて、コンティニューか最後の部屋かを選んでいる
+var choose_ready := 0.0       # この時刻 (秒) から選べる
+var ending_witch := false     # 魔女に敗れて、最後の部屋を選んで来た
 
 # オプション (ホーム画面 / ポーズのオプション。settings.cfg の [options] に保存)
 #   stick_time : 泡がくっついている時間 (秒)。0 = 泡ごとの標準、999 = 消えない
@@ -94,7 +98,8 @@ var rooms_open := false       # 部屋づくりの画面
 const OPT_DEFAULTS := {"stick_time": 0, "boss": 1, "enemies": 1, "traps": 1, "film": 1, "drain_pct": 100,
 	"stack": 0, "slime_hold": 0, "fav_enemy": 0, "fav_enemy_rate": 1, "fav_kind": 0, "fav_kind_rate": 1,
 	"mimic": 1, "meter": 0, "water_look": 0,
-	"squeeze_time": 0, "squeeze_input": 0, "drop_style": 0, "slime_ring": 0, "wall_wait": 8, "gameover": 0}
+	"squeeze_time": 0, "squeeze_input": 0, "drop_style": 0, "slime_ring": 0, "wall_wait": 8, "gameover": 0,
+	"fragile_sec": 2, "stone_sec": 7}
 var opts: Dictionary = OPT_DEFAULTS.duplicate()
 var rates: Dictionary = {}    # 出現率の高度な設定 (rates.gd。settings.cfg の [rates])
 var rates_rev := 0            # 出現率を変えた回数 (覚えている一覧を作り直す合図)
@@ -192,34 +197,36 @@ func _ready() -> void:
 		if mode_arg == "quick":
 			_playtest_quick()
 		elif mode_arg == "new":
-			_playtest_batch16()
+			_playtest_batch17()
 		elif mode_arg == "prev":
-			_playtest_batch15()
+			_playtest_batch16()
 		elif mode_arg == "prev2":
-			_playtest_batch14()
+			_playtest_batch15()
 		elif mode_arg == "prev3":
-			_playtest_batch13()
+			_playtest_batch14()
 		elif mode_arg == "prev4":
-			_playtest_batch12()
+			_playtest_batch13()
 		elif mode_arg == "prev5":
-			_playtest_batch11()
+			_playtest_batch12()
 		elif mode_arg == "prev6":
-			_playtest_batch10()
+			_playtest_batch11()
 		elif mode_arg == "prev7":
-			_playtest_batch9()
+			_playtest_batch10()
 		elif mode_arg == "prev8":
-			_playtest_batch8()
+			_playtest_batch9()
 		elif mode_arg == "prev9":
-			_playtest_batch7()
+			_playtest_batch8()
 		elif mode_arg == "prev10":
-			_playtest_batch6()
+			_playtest_batch7()
 		elif mode_arg == "prev11":
-			_playtest_batch5()
+			_playtest_batch6()
 		elif mode_arg == "prev12":
-			_playtest_batch4()
+			_playtest_batch5()
 		elif mode_arg == "prev13":
-			_playtest_batch3()
+			_playtest_batch4()
 		elif mode_arg == "prev14":
+			_playtest_batch3()
+		elif mode_arg == "prev15":
 			_playtest_new()
 		elif mode_arg == "lang":
 			_playtest_lang()
@@ -1168,6 +1175,10 @@ func on_player_defeated() -> void:
 	photo.reset_camera()
 	stat_defeats += 1
 	lives -= 1
+	if level.def.get("return_to_boss", false):
+		lives = maxi(lives, 0)
+		_witch_choice()
+		return
 	if lives <= 0 and opt("gameover") == 0:
 		enter_game_over()
 		return
@@ -1177,6 +1188,45 @@ func on_player_defeated() -> void:
 	hud.set_over(lives)
 	hud.show_screen("over")
 	sfx.play("gameover")
+
+
+# 泡の魔女に敗れた: コンティニュー (魔女の間の灯火から) か、最後の部屋へ行くかを選ぶ
+func _witch_choice() -> void:
+	state = GAMEOVER
+	choosing = true
+	choose_ready = Time.get_ticks_msec() * 0.001 + CHOICE_WAIT
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	hud.set_witch_over(lives)
+	hud.show_screen("witch_over")
+	sfx.play("gameover")
+
+
+func can_choose() -> bool:
+	return choosing and state == GAMEOVER and Time.get_ticks_msec() * 0.001 >= choose_ready
+
+
+# 灯が残っていなくても、もう一度ともして挑み直せる
+func choose_continue() -> void:
+	if not can_choose():
+		return
+	var refilled := lives <= 0
+	if refilled:
+		lives = START_LIVES
+	retry()
+	if refilled:
+		message(tr("胸の灯がもう一度ともった! 泡の魔女に挑み直そう。(残りの灯 %d)") % lives, 5.0)
+
+
+func choose_final() -> void:
+	if not can_choose():
+		return
+	choosing = false
+	hud.show_screen("")
+	get_tree().paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	state = PLAY
+	enter_game_over(true)
 
 
 # 灯火のかけら: 3つ集めると灯 (残機) が1つ増える
@@ -1226,6 +1276,7 @@ func restart_run() -> void:
 func retry() -> void:
 	if state != GAMEOVER:
 		return
+	choosing = false
 	if lives <= 0:
 		restart_run()
 		return
@@ -1470,7 +1521,13 @@ func _input(event: InputEvent) -> void:
 				elif event.physical_keycode == KEY_T:
 					to_title()
 		GAMEOVER:
-			if event.is_action_pressed("confirm") or click:
+			if choosing:
+				# 魔女に敗れたとき: ボタンをクリックするか、Enter (コンティニュー) / G (最後の部屋)
+				if key and event.is_action_pressed("confirm"):
+					choose_continue()
+				elif key and event.physical_keycode == KEY_G:
+					choose_final()
+			elif event.is_action_pressed("confirm") or click:
 				retry()
 		CLEAR:
 			if event.is_action_pressed("confirm"):
@@ -1567,6 +1624,7 @@ func _leave_room() -> void:
 	custom_room = {}
 	room_play = ""
 	ending = false
+	ending_witch = false
 
 
 # 部屋づくりの部屋で出口に着いた: クリアを知らせて、スタートへ
@@ -1588,15 +1646,42 @@ func _room_cleared() -> void:
 	message("出口にたどり着いた! 部屋をはじめの状態にもどした。(ESC → 部屋づくりにもどる)", 6.0)
 
 
+# ---- 泡の大塔: 天井に追いつかれたら、てっぺんからやり直し ----
+
+func restart_tower() -> void:
+	if state != PLAY or level.tower == null:
+		return
+	state = TRANSITION
+	photo.reset_camera()
+	player.frozen = true
+	sfx.play("warp")
+	await hud.fade_to(1.0, 0.7)
+	for s in get_tree().get_nodes_in_group("shot"):
+		s.queue_free()
+	restore_items()
+	load_floor(floor_index)
+	player.hp = player.max_hp
+	level.tower.greeted = true
+	await hud.fade_to(0.0, 0.6)
+	player.frozen = false
+	state = PLAY
+	hud.show_banner(floor_title(level.def))
+	message("泡の天井に追いつかれて、塔のてっぺんからやり直し! 下りてくる天井より先に、下へ進もう。", 5.0)
+
+
 # ---- ゲームオーバー ----
 
-# 灯がすべて消えた: 泡に抱きとめられて、ゲームオーバーの部屋へ
-func enter_game_over() -> void:
+# 灯がすべて消えた (か、魔女に敗れて最後の部屋を選んだ): 泡に抱きとめられて、ゲームオーバーの部屋へ
+func enter_game_over(by_witch: bool = false) -> void:
+	ending_witch = by_witch
 	state = TRANSITION
 	photo.reset_camera()
 	player.frozen = true
 	sfx.play("gameover")
-	message("すべての灯が消えた… 泡がやさしく、体を包んでいく…", 4.0)
+	if by_witch:
+		message("泡の魔女の泡にそっと包まれて、最後の部屋へ運ばれていく…", 4.0)
+	else:
+		message("すべての灯が消えた… 泡がやさしく、体を包んでいく…", 4.0)
 	await hud.fade_to(1.0, 1.4)
 	for s in get_tree().get_nodes_in_group("shot"):
 		s.queue_free()
@@ -1623,7 +1708,7 @@ func _apply_ending() -> void:
 	player.invuln = 0.0
 	player.pitch = -0.28
 	hud.show_message("", 0.0)
-	hud.set_ending(room_play == "over_test")
+	hud.set_ending(room_play == "over_test", ending_witch and room_play == "over")
 	hud.show_screen("ending")
 	var at: Vector3 = level.start_pos
 	match String(custom_room.get("pose", "bubble")):
@@ -2492,14 +2577,14 @@ func _test_tower() -> void:
 	gallery_mode = false
 	gallery_arena = ""
 	lives = START_LIVES
-	await _goto_floor(1)
+	await _goto_floor(3)
 	hud.show_screen("")
 	var sg: Node3D = _first("sg")
 	sg.open_now()
 	await _wait(0.5)
 	player.place(level.center(level.exit_cell), 0.0)
 	var moved: bool = await _wait_until(func() -> bool: return floor_index == Levels.TOWER and state == PLAY, 5.0)
-	_report("tower: floor 2 leads to the tower", moved, "floor=%d" % floor_index)
+	_report("tower: floor 3 leads to the tower", moved, "floor=%d" % floor_index)
 	if not moved:
 		await _goto_floor(Levels.TOWER)
 	var tw: Node3D = level.tower
@@ -2509,6 +2594,8 @@ func _test_tower() -> void:
 	tw.ceil_on = false
 	tw.fade_on = false
 	tw.bounce_on = false
+	_pt17_calm(tw, true)     # あとから足した大砲・砲台・泡の腕も止める
+	tw.drain_on = true
 	await _wait(0.6)
 	var top: Vector3 = _pt_pad(tw, 0)
 	_report("tower: you start on the top platform", player.global_position.distance_to(top) < 0.8, "y=%.2f" % player.global_position.y)
@@ -2643,8 +2730,8 @@ func _test_tower() -> void:
 		await _wait(0.1)
 		wt += 0.1
 	Input.action_release("move_f")
-	went = await _wait_until(func() -> bool: return floor_index == 2 and state == PLAY, 5.0)
-	_report("tower: the bottom circle leads to the midboss floor", went, "floor=%d" % floor_index)
+	went = await _wait_until(func() -> bool: return floor_index == 4 and state == PLAY, 5.0)
+	_report("tower: the bottom circle leads to the witch's chamber", went, "floor=%d" % floor_index)
 	_report("tower: midboss floor still leads to floor 3", Levels.ORDER[Levels.ORDER.find(2) + 1] == 3 and Levels.ORDER.size() == Levels.FLOORS.size())
 
 
@@ -7813,17 +7900,25 @@ func _test16_crusher() -> void:
 	_report("crusher: floor 3 has the room", cr != null)
 	if cr == null:
 		return
-	var boxes := 0
 	var balls := 0
 	for r in cr.rows:
 		for w in r["walls"]:
-			for c in w.get_children():
-				if c is MeshInstance3D:
-					if (c as MeshInstance3D).mesh is BoxMesh:
-						boxes += 1
-					else:
-						balls += 1
-	_report("crusher: it is made of bubbles only (no slab walls)", boxes == 0 and balls > 150, "boxes=%d bubbles=%d" % [boxes, balls])
+			balls += w.get_child_count()
+		for k in r["skins"]:
+			balls += (k["node"] as MultiMeshInstance3D).multimesh.instance_count
+	_report("crusher: it is made of many bubbles", balls > 700, "bubbles=%d" % balls)
+	# どの寄り方でも、手前の面から根元の壁まで、すき間なく泡がつながっている
+	var gaps: Array = []
+	for face_x in [5.2, 3.6, 2.0, cr.SHUT_X]:
+		cr.rows[0]["face"] = face_x
+		cr._place_row(cr.rows[0], 0.0, 0.0)
+		for c in cr.rows[0]["cores"]:
+			var core: MeshInstance3D = c["node"]
+			var along: float = absf((core.global_position - cr.center).dot(cr.lat))
+			var half: float = core.global_transform.basis.x.length() * 0.5
+			if not core.visible or along - half > face_x + 0.4 or along + half < cr.ROOT_X - 0.05:
+				gaps.append("face %.2f: %.2f..%.2f" % [face_x, along - half, along + half])
+	_report("crusher: the foam reaches from its face all the way to the wall it comes out of", gaps.is_empty(), str(gaps))
 	for r in cr.rows:
 		r["clock"] = 0.0
 	player.place(cr.center - cr.axis * 12.0 + Vector3(0, 0.05, 0), atan2(-cr.axis.x, -cr.axis.z))
@@ -7887,7 +7982,9 @@ func _test16_tower() -> void:
 		kinds[pad["kind"]] += 1
 	_report("tower2: there are fragile, bouncy and ordinary platforms", kinds["fragile"] >= 3 and kinds["bounce"] >= 2 and kinds["stone"] >= 3, str(kinds))
 	_report("tower2: the bubble ceiling starts above you", tw.ceil_y > tw.TOP_H + 5.0, "%.1f" % tw.ceil_y)
-	# 待っていると、天井が下りてきて包まれる
+	# 天井はゆっくり下りてくる (追いつかれたあとの流れは batch17)
+	_pt17_calm(tw, true)
+	tw.ceil_on = true
 	await _pt_put(tw, 0)
 	tw.ceil_wait = 0.0
 	tw.ceil_y = tw.TOP_H + 4.2
@@ -7898,16 +7995,6 @@ func _test16_tower() -> void:
 	await _wait(0.3)
 	await _shot_if("b16_tower_ceiling")
 	player.pitch = -0.3
-	var hp0: float = player.hp
-	var caught: bool = await _wait_until(func() -> bool: return player.captured, 9.0)
-	_report("tower2: waiting at the top gets you wrapped up", caught and player.hp < hp0, "ceil=%.2f" % tw.ceil_y)
-	await _wait(1.2)
-	await _shot_if("b16_tower_caught")
-	var arrived: bool = await _wait_until(func() -> bool: return not player.is_carried(), 14.0)
-	await _wait(1.0)
-	_report("tower2: and you are carried to a lower platform, under the ceiling", arrived and player.global_position.y < tw.TOP_H - 0.4 and player.global_position.y + 1.6 < tw.ceil_y + 0.3,
-		"y=%.2f ceil=%.2f bubbles=%d status=%s" % [player.global_position.y, tw.ceil_y, player.bind_count(), str(player.status.keys())])
-	_report("tower2: with a bubble effect stuck on you", player.bind_count() > 0 or not player.status.is_empty())
 	tw.ceil_on = false
 	tw.ceil_y = 60.0
 	player.clear_effects()
@@ -8733,4 +8820,498 @@ func _test16_every_piece() -> void:
 		back_to_rooms()
 		await _wait(0.6)
 	_report("pieces: rooms with every piece build and run", built == total, "%d/%d" % [built, total])
+	open_rooms(false)
+
+
+# 第17弾の確認 (--playtest=new): 塔 (層の順番 / 天井に追いつかれたら最初から / 大砲・砲台・回る泡の腕 / 足場が消える時間の設定) /
+#  魔女に敗れたときの選択 / 部屋づくりの「穴の上に浮かべる」とスポナー。 --only=towerB,witch,air で一部だけ
+func _playtest_batch17() -> void:
+	print("[playtest] batch17 start  seed=%d" % run_seed)
+	await _wait(0.8)
+	var parts := [["towerB", _test17_tower], ["witch", _test17_witch], ["air", _test17_air]]
+	for pair in parts:
+		if shot_only.is_empty() or shot_only.has(pair[0]):
+			await (pair[1] as Callable).call()
+	print("[playtest] done")
+	get_tree().quit()
+
+
+# 本編の層へ (タイトルからの素の状態で)
+func _pt17_floor(i: int) -> void:
+	_pt_title()
+	await _wait(0.3)
+	gallery_mode = false
+	gallery_arena = ""
+	lives = START_LIVES
+	await _goto_floor(i)
+	hud.show_screen("")
+
+
+# 塔の仕掛けをまとめて止める / 動かす
+func _pt17_calm(tw: Node3D, calm: bool) -> void:
+	tw.risers_on = false
+	tw.drain_on = false
+	tw.ceil_on = not calm
+	tw.arms_on = not calm
+	for g in tw.cannons + tw.turrets:
+		g.process_mode = Node.PROCESS_MODE_DISABLED if calm else Node.PROCESS_MODE_INHERIT
+
+
+func _pt17_shots() -> int:
+	return get_tree().get_nodes_in_group("shot").filter(func(n: Node) -> bool: return not (n is TowerScript.Riser) and not n.is_queued_for_deletion()).size()
+
+
+func _test17_tower() -> void:
+	var order: Array = Levels.ORDER
+	_report("tower order: it comes after floor 3 and before the witch", order == [0, 1, 2, 3, Levels.TOWER, 4], str(order))
+	await _pt17_floor(3)
+	var sg: Node3D = _first("sg")
+	sg.open_now()
+	await _wait(0.5)
+	player.place(level.center(level.exit_cell), 0.0)
+	var moved: bool = await _wait_until(func() -> bool: return floor_index == Levels.TOWER and state == PLAY, 5.0)
+	_report("tower order: floor 3 leads to the tower", moved, "floor=%d" % floor_index)
+	if not moved:
+		await _pt17_floor(Levels.TOWER)
+	var tw: Node3D = level.tower
+	var arm_n := 0
+	for a in tw.arms:
+		arm_n += (a["bubbles"] as Array).size()
+	_report("tower: it has wall cannons, turrets and spinning bubble arms", tw.cannons.size() == 3 and tw.turrets.size() == 2 and tw.arms.size() == 2 and arm_n == 16,
+		"cannons=%d turrets=%d arms=%d bubbles=%d" % [tw.cannons.size(), tw.turrets.size(), tw.arms.size(), arm_n])
+	_pt17_calm(tw, true)
+	tw.water_y = 1.0
+	await _wait(0.5)
+	# 遠い高さにいる間、大砲は撃たない
+	for g in tw.cannons + tw.turrets:
+		g.process_mode = Node.PROCESS_MODE_INHERIT
+	await _pt_put(tw, 0)
+	for s in get_tree().get_nodes_in_group("shot"):
+		s.queue_free()
+	player.invuln = 999.0
+	await _wait(5.0)
+	_report("tower: cannons and turrets stay quiet while you are far above them", _pt17_shots() == 0, str(_pt17_shots()))
+	# 大砲の高さ
+	for k in tw.cannons.size():
+		var step: int = tw.CANNONS[k][0]
+		for s in get_tree().get_nodes_in_group("shot"):
+			s.queue_free()
+		await _pt_put(tw, step)
+		player.invuln = 999.0
+		var fired := false
+		var passes := false
+		var tt := 0.0
+		while tt < 7.0 and not passes:
+			await _wait(0.1)
+			tt += 0.1
+			for s in get_tree().get_nodes_in_group("shot"):
+				if not (s is TowerScript.Riser) and not s.is_queued_for_deletion():
+					fired = true
+					if Vector2(s.global_position.x - player.global_position.x, s.global_position.z - player.global_position.z).length() < 2.2 \
+							and absf(s.global_position.y - player.global_position.y - 1.0) < 1.2:
+						passes = true
+		_report("tower: the cannon at step %d shoots across that platform" % step, fired and passes, "fired=%s passes=%s" % [fired, passes])
+		if k == 0:
+			player.pitch = -0.4
+			await _shot_if("b17_tower_cannon")
+	for s in get_tree().get_nodes_in_group("shot"):
+		s.queue_free()
+	await _pt_put(tw, tw.TURRET_DECKS[0])
+	player.invuln = 999.0
+	var turret_shot: bool = await _wait_until(func() -> bool: return _pt17_shots() > 0, 8.0)
+	_report("tower: the turret on the landing shoots at you", turret_shot)
+	player.pitch = -0.45
+	await _shot_if("b17_tower_turret")
+	for g in tw.cannons + tw.turrets:
+		g.process_mode = Node.PROCESS_MODE_DISABLED
+	for s in get_tree().get_nodes_in_group("shot"):
+		s.queue_free()
+	# 回る泡の腕
+	var step: int = tw.ARM_STEPS[0]
+	await _pt_put(tw, step)
+	tw.arms_on = true
+	var a0: float = tw.arms[0]["angle"]
+	await _wait(1.0)
+	_report("tower: the bubble arms turn", absf(float(tw.arms[0]["angle"]) - a0) > 0.3)
+	player.pitch = -0.5
+	await _shot_if("b17_tower_arm")
+	player.invuln = 0.0
+	var hit: bool = await _wait_until(func() -> bool: return player.captured or player.bind_count() > 0 or not player.status.is_empty(), 9.0)
+	_report("tower: an arm bubble that reaches you sticks to you", hit, "binds=%d status=%s" % [player.bind_count(), str(player.status.keys())])
+	tw.arms_on = false
+	player.clear_effects()
+	player.invuln = 999.0
+	var top_of_arm: float = tw.ARM_LIFT + tw.ARM_BUBBLE
+	await _pt_put(tw, 5)
+	player.invuln = 999.0
+	var base: float = player.global_position.y
+	var apex := 0.0
+	await _tap_action("jump")
+	for i in 60:
+		await get_tree().physics_frame
+		apex = maxf(apex, player.global_position.y - base)
+	_report("tower: a jump clears an arm", apex > top_of_arm + 0.25, "jump=%.2f arm top=%.2f" % [apex, top_of_arm])
+	var ab: Node3D = tw.arms[0]["bubbles"][0]
+	if ab.gone > 0.0:
+		ab.show_up()
+	ab.on_needle(Vector3.FORWARD)
+	var popped: bool = ab.gone > 0.0 and not ab.is_in_group("target")
+	await _wait(5.4)
+	_report("tower: needles pop arm bubbles and they come back", popped and ab.gone <= 0.0 and ab.is_in_group("target"))
+	# 消える足場の時間
+	_pt17_calm(tw, true)
+	player.clear_effects()
+	opts["fragile_sec"] = 5
+	var fr: int = tw.FRAGILE_AT[0]
+	await _pt_put(tw, fr)
+	await _wait(3.2)
+	var held: bool = tw.pad_here(fr)
+	var then_gone: bool = await _wait_until(func() -> bool: return not tw.pad_here(fr), 3.5)
+	_report("tower option: fragile platforms last as long as you set", held and then_gone, "held=%s gone=%s" % [held, then_gone])
+	opts["fragile_sec"] = 2
+	opts["stone_sec"] = 0
+	await _pt_put(tw, 5)
+	await _wait(9.0)
+	_report("tower option: 0 means a platform never disappears", tw.pad_here(5) and absf(player.global_position.y - _pt_pad(tw, 5).y) < 0.2)
+	opts["stone_sec"] = 7
+	# 天井に追いつかれたら、てっぺんから
+	await _pt_put(tw, tw.CHECK_AT)
+	await _wait(0.6)
+	player.charms = 1
+	var lives0 := lives
+	tw.ceil_on = true
+	tw.water_y = 5.0
+	tw.ceil_wait = 0.0
+	tw.ceil_y = player.global_position.y + 1.9
+	var caught: bool = await _wait_until(func() -> bool: return player.swept, 4.0)
+	_report("tower: the ceiling wraps you up", caught and player.captured and player.held_forever(), "ceil=%.2f y=%.2f" % [tw.ceil_y, player.global_position.y])
+	await _wait(0.5)
+	await _shot_if("b17_tower_swept")
+	await _tap_action("charm")
+	player.struggle(1000.0)
+	player.use_remedy()
+	await _wait(0.4)
+	_report("tower: you can't break out of that bubble", player.swept and player.captured and player.charms == 1)
+	var old_id := tw.get_instance_id()     # 作り直された塔は、別のものになる
+	var restarted: bool = await _wait_until(func() -> bool: return state == PLAY and level.tower != null and level.tower.get_instance_id() != old_id and not player.captured, 9.0)
+	var nt: Node3D = level.tower
+	await _wait(1.0)
+	_report("tower: you start the tower again from the top", restarted and nt != null and player.global_position.distance_to(nt.pads[0]["at"]) < 1.0 and not player.swept and floor_index == Levels.TOWER,
+		"y=%.2f floor=%d" % [player.global_position.y, floor_index])
+	_report("tower: everything is back as it was, without losing a life", nt != null and nt.water_y > 21.0 and nt.ceil_y > nt.TOP_H + 5.0 and lives == lives0 and player.hp > 95.0 \
+		and respawn_pos.distance_to(nt.pads[0]["at"]) < 1.0, "water=%.1f ceil=%.1f lives=%d" % [nt.water_y, nt.ceil_y, lives])
+	# 底の魔法陣は魔女の間へ
+	_pt17_calm(nt, true)
+	nt.water_y = 0.0
+	await _pt_put(nt, nt.pads.size() - 1)
+	player.invuln = 999.0
+	var wt := 0.0
+	while wt < 8.0 and floor_index == Levels.TOWER:
+		var to: Vector3 = nt.global_position - player.global_position
+		player.yaw = atan2(-to.x, -to.z)
+		Input.action_press("move_f")
+		await _wait(0.1)
+		wt += 0.1
+	Input.action_release("move_f")
+	var went: bool = await _wait_until(func() -> bool: return floor_index == 4 and state == PLAY, 5.0)
+	_report("tower order: the bottom circle leads to the witch's chamber", went, "floor=%d" % floor_index)
+	# オプション画面
+	_pt_title()
+	await _wait(0.3)
+	open_options(true)
+	hud.show_option_page(3)
+	await _wait(0.3)
+	_report("tower option: the two times are on the squeeze page, showing their values", hud.opt_controls.has("fragile_sec") and hud.opt_controls.has("stone_sec") and (hud.opt_controls["stone_sec"] as Control).is_visible_in_tree()
+		and int((hud.opt_controls["fragile_sec"] as SpinBox).value) == 2 and int((hud.opt_controls["stone_sec"] as SpinBox).value) == 7)
+	await _shot_if("b17_options")
+	open_options(false)
+
+
+func _pt17_lose() -> void:
+	player.invuln = 0.0
+	player.hp = 0.0
+	await _wait_until(func() -> bool: return state == GAMEOVER, 3.0)
+
+
+func _test17_witch() -> void:
+	opts["gameover"] = 0
+	# ふつうの層では、これまでどおり
+	await _pt17_floor(0)
+	lives = 2
+	await _pt17_lose()
+	_report("witch choice: other floors keep the usual screen", state == GAMEOVER and not choosing and hud.screen_name == "over")
+	retry()
+	await _wait(0.5)
+	await _pt17_floor(4)
+	lives = 3
+	await _pt17_lose()
+	_report("witch choice: losing to the witch offers a choice", state == GAMEOVER and choosing and hud.screen_name == "witch_over" and hud.witch_buttons.size() == 2 and lives == 2)
+	await _tap_key(KEY_ENTER)
+	await _tap_key(KEY_G)
+	await _tap_key(KEY_SPACE)
+	_report("witch choice: leftover mashing doesn't choose for you", state == GAMEOVER and choosing)
+	await _wait(1.2)
+	await _tap_key(KEY_SPACE)
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = Vector2(20, 20)
+	Input.parse_input_event(click)
+	await _wait(0.2)
+	_report("witch choice: space and stray clicks don't choose either", state == GAMEOVER and choosing)
+	await _shot_if("b17_witch_choice")
+	await _tap_key(KEY_ENTER)
+	await _wait(0.8)
+	_report("witch choice: continue returns you to the witch's chamber", state == PLAY and not choosing and floor_index == 4 and lives == 2 and player.hp > 95.0 and not get_tree().paused,
+		"lives=%d floor=%d" % [lives, floor_index])
+	_report("witch choice: and the witch is reset", boss != null and is_instance_valid(boss) and boss.hp == boss.max_hp)
+	lives = 1
+	await _pt17_lose()
+	await _wait(1.2)
+	_report("witch choice: with no lanterns left you can still choose", choosing and lives == 0 and hud.witch_sub.text != "")
+	(hud.witch_buttons[0] as Button).pressed.emit()
+	await _wait(0.8)
+	_report("witch choice: continuing relights the lanterns instead of a new run", state == PLAY and floor_index == 4 and lives == START_LIVES, "lives=%d floor=%d" % [lives, floor_index])
+	lives = 2
+	await _pt17_lose()
+	await _wait(1.2)
+	(hud.witch_buttons[1] as Button).pressed.emit()
+	var went: bool = await _wait_until(func() -> bool: return ending and state == PLAY, 8.0)
+	await _wait(2.5)
+	_report("witch choice: the last room takes you to the game-over room", went and room_play == "over" and ending_witch and player.captured and player.held_forever() and hud.screen_name == "ending")
+	_report("witch choice: its text mentions the witch", hud.ending_sub.text.contains("魔女"), hud.ending_sub.text)
+	await _shot_if("b17_witch_final")
+	await _tap_key(KEY_ENTER)
+	await _wait(1.2)
+	_report("witch choice: Enter there starts a new run", not ending and not ending_witch and floor_index == 0 and state == PLAY and lives == START_LIVES)
+	await _pt17_floor(4)
+	lives = 2
+	await _pt17_lose()
+	await _wait(1.2)
+	await _tap_key(KEY_G)
+	went = await _wait_until(func() -> bool: return ending and state == PLAY, 8.0)
+	_report("witch choice: G also picks the last room", went)
+	ending_confirm()
+	await _wait(1.0)
+	# オプションで「出さない」でも、選択は出る (自分で選ぶので)
+	opts["gameover"] = 1
+	await _pt17_floor(4)
+	lives = 1
+	await _pt17_lose()
+	_report("witch choice: shown even when the game-over room is turned off", choosing)
+	await _wait(1.2)
+	choose_continue()
+	await _wait(0.8)
+	opts["gameover"] = 0
+	# ギャラリーの戦いの場では力尽きない
+	_pt_title()
+	await _wait(0.4)
+	start_gallery()
+	await _wait(0.8)
+	gallery_travel("boss", player.global_position)
+	await _wait_until(func() -> bool: return gallery_arena == "boss" and state == PLAY, 5.0)
+	player.invuln = 0.0
+	player.hp = 0.0
+	await _wait(0.6)
+	_report("witch choice: not in the gallery's boss arena", state == PLAY and not choosing and player.hp > 95.0)
+
+
+func _pt17_flat(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length()
+
+
+func _test17_air() -> void:
+	const RoomBook = preload("res://scripts/room_book.gd")
+	_pt_title()
+	await _wait(0.4)
+	RoomBook.rooms.clear()
+	RoomBook.over = {}
+	# 塗り方の決まり
+	var r := RoomBook.new_room("air", 15, 13)
+	for x in range(2, 13):
+		for z in range(2, 7):
+			RoomBook.paint(r, x, z, "p")
+	for pair in [["J", Vector2i(3, 3)], ["Z", Vector2i(5, 3)], ["L", Vector2i(10, 4)], ["5", Vector2i(12, 2)], ["6", Vector2i(2, 5)]]:
+		RoomBook.paint(r, pair[1].x, pair[1].y, pair[0])
+	var all_air := true
+	for c in [Vector2i(3, 3), Vector2i(5, 3), Vector2i(10, 4), Vector2i(12, 2), Vector2i(2, 5)]:
+		all_air = all_air and RoomBook.is_air(r, c.x, c.y)
+	_report("air: floating things placed on a pit stay over the pit", all_air, str(r["air"]))
+	RoomBook.paint(r, 7, 3, "s")
+	_report("air: ground enemies still get a floor", RoomBook.cell(r, 7, 3) == "s" and not RoomBook.is_air(r, 7, 3))
+	RoomBook.paint(r, 4, 9, "J")
+	RoomBook.paint(r, 4, 9, "p")
+	var lifted := RoomBook.cell(r, 4, 9) == "J" and RoomBook.is_air(r, 4, 9)
+	RoomBook.paint(r, 4, 9, ".", {}, true)
+	var left_pit := RoomBook.cell(r, 4, 9) == "p" and not RoomBook.is_air(r, 4, 9)
+	RoomBook.paint(r, 4, 9, ".", {}, true)
+	_report("air: painting a pit under one lifts it, erasing leaves the pit, then floor", lifted and left_pit and RoomBook.cell(r, 4, 9) == ".")
+	RoomBook.paint(r, 3, 4, "J")
+	RoomBook.paint(r, 3, 4, "T")
+	_report("air: replacing it with something that can't float gives a floor", RoomBook.cell(r, 3, 4) == "T" and not RoomBook.is_air(r, 3, 4))
+	RoomBook.paint(r, 3, 4, "p")
+	# スポナー
+	var js := {"enemy": "J", "every": 3, "max": 2, "break": true}
+	var ss := {"enemy": "s", "every": 4, "max": 1, "break": false}
+	RoomBook.paint(r, 8, 5, "9", js)
+	RoomBook.paint(r, 13, 10, "9", ss)
+	RoomBook.paint(r, 6, 5, "9", ss)
+	_report("spawner: over a pit it floats only if its enemy can", RoomBook.is_air(r, 8, 5) and not RoomBook.is_air(r, 6, 5) and not RoomBook.is_air(r, 13, 10))
+	RoomBook.paint(r, 6, 5, ".", {}, true)
+	RoomBook.paint(r, 6, 5, "p")
+	var code := RoomBook.share_code(r)
+	var back: Dictionary = RoomBook.from_code(code)
+	_report("spawner: share codes keep floating places and spawner settings", back["error"] == "" and back["room"] == r, str(back["error"]))
+	var old: Dictionary = RoomBook.clean({"name": "old", "rows": [".....", ".J...", "..S..", ".....", "....."], "theme": 0})
+	_report("spawner: rooms made before this update still load", not old.is_empty() and old["air"].is_empty() and old["spawners"].is_empty())
+	var bad: Dictionary = RoomBook.clean({"name": "bad", "rows": ["99999", "99999", "..S..", ".....", "J...."], "theme": 0,
+		"spawners": {"0,0": {"enemy": "B", "every": -5, "max": 999, "break": "yes"}, "9,9": {}}, "air": ["2,2", "0,4", "x", "40,40"]})
+	var first: Dictionary = bad["spawners"].get("0,0", {}) if not bad.is_empty() else {}
+	_report("spawner: odd values are fixed and the number of spawners is limited", not bad.is_empty() and RoomBook.count_of(bad, "9") == RoomBook.MAX_SPAWNERS
+		and bad["spawners"].size() == RoomBook.MAX_SPAWNERS and first.get("enemy") == "s" and first.get("every") == RoomBook.SPAWN_EVERY[0] and first.get("max") == RoomBook.SPAWN_MAX[1]
+		and first.get("break") == true and bad["air"] == ["0,4"], str(first))
+	# 編集の画面
+	(hud.menu_buttons[3] as Button).pressed.emit()
+	await _wait(0.4)
+	var ed: Control = hud.room_editor
+	RoomBook.rooms.append(r.duplicate(true))
+	ed.refresh_list()
+	ed.select_room(0)
+	ed.edit_selected()
+	await _wait(0.4)
+	ed.show_category("敵")
+	ed.select_brush("9")
+	_report("spawner: choosing it shows its settings", ed.spawn_bar.visible and not ed.tip_label.visible and ed.item_buttons.has("9"))
+	ed.spawn_enemy.select(5)
+	ed.spawn_enemy.item_selected.emit(5)
+	ed.spawn_every.value = 5
+	ed.spawn_max.value = 3
+	ed.begin_stroke()
+	ed.stroke(Vector2i(11, 5), false)
+	ed.end_stroke()
+	var placed: Dictionary = RoomBook.spawner_at(ed.room, 11, 5)
+	_report("spawner: it is placed with those settings", placed.get("enemy") == "Z" and placed.get("every") == 5 and placed.get("max") == 3 and RoomBook.is_air(ed.room, 11, 5), str(placed))
+	ed.show_hover(Vector2i(11, 5))
+	var hover_text: String = ed.status_label.text
+	_report("spawner: pointing at it shows what it makes", hover_text.contains("5") and hover_text.contains("コウモリ") and hover_text.contains("穴の上"), hover_text)
+	ed.spawn_max.value = 1
+	ed.begin_stroke()
+	ed.stroke(Vector2i(11, 5), false)
+	ed.end_stroke()
+	var changed: bool = RoomBook.spawner_at(ed.room, 11, 5).get("max") == 1
+	ed.undo_step()
+	var undone: bool = RoomBook.spawner_at(ed.room, 11, 5).get("max") == 3
+	ed.undo_step()
+	_report("spawner: painting it again changes it, and undo works", changed and undone and RoomBook.cell(ed.room, 11, 5) == "p" and RoomBook.spawner_at(ed.room, 11, 5).is_empty())
+	await _shot_if("b17_room_edit")
+	ed.select_brush("#")
+	_report("spawner: the settings hide for other pieces", not ed.spawn_bar.visible and ed.tip_label.visible)
+	ed.close_edit()
+	await _wait(0.3)
+	# 遊ぶ
+	var arena := RoomBook.new_room("barrage", 15, 13)
+	for x in range(1, 14):
+		for z in range(1, 8):
+			RoomBook.paint(arena, x, z, "p")
+	RoomBook.paint(arena, 3, 4, "J")
+	RoomBook.paint(arena, 7, 6, "L")
+	RoomBook.paint(arena, 11, 4, "Z")
+	RoomBook.paint(arena, 7, 5, "9", {"enemy": "J", "every": 2, "max": 2, "break": true})
+	RoomBook.paint(arena, 2, 10, "9", {"enemy": "s", "every": 2, "max": 1, "break": false})
+	play_room(arena, "test")
+	await _wait(0.8)
+	var pit_j: Vector2i = Vector2i(4, 5)
+	var pit_sp: Vector2i = Vector2i(8, 6)
+	_report("air: in the room the pit really is a pit under them", not level.is_ground_cell(pit_j) and not level.is_ground_cell(pit_sp) and level.floor_h(level.center(pit_j)) < -2.0
+		and level.spawned.has("J") and level.spawned.has("fy") and level.spawned.has("Z"))
+	var jelly: Node3D = _first("J")
+	var fairy: Node3D = _first("fy")
+	var bat: Node3D = _first("Z")
+	var f0: Vector3 = fairy.position
+	player.place(level.center(Vector2i(8, 10)), 0.0)     # 穴のふちの近くまで行くと、妖精が気づく
+	player.invuln = 999.0
+	var spawners: Array = get_tree().get_nodes_in_group("spawner")
+	_report("spawner: both are built", spawners.size() == 2)
+	var flying: Node3D = null
+	var ground: Node3D = null
+	for s in spawners:
+		if s.air:
+			flying = s
+		else:
+			ground = s
+	await _wait(9.0)
+	player.pitch = -0.35
+	await _shot_if("b17_room_play")
+	_report("air: floating enemies hover over the pit without falling", is_instance_valid(jelly) and absf(jelly.position.y) < 0.1 and fairy.position.y > -0.1 and bat.position.y > -0.5,
+		"jelly=%.2f fairy=%.2f bat=%.2f" % [jelly.position.y, fairy.position.y, bat.position.y])
+	_report("air: the fairy can fly across the pit", _pt17_flat(fairy.position, f0) > 0.8, "%.2f" % _pt17_flat(fairy.position, f0))
+	_report("spawner: it keeps making enemies up to its limit", flying != null and flying.alive() == 2 and ground != null and ground.alive() == 1,
+		"flying=%d ground=%d" % [flying.alive() if flying != null else -1, ground.alive() if ground != null else -1])
+	var made: int = flying.spawned_total
+	var victim: Node3D = flying.born[0]
+	victim.on_needle(Vector3.FORWARD)
+	victim.on_needle(Vector3.FORWARD)
+	await _wait(3.2)
+	_report("spawner: when one is beaten it makes another", flying.spawned_total == made + 1 and flying.alive() == 2, "made=%d -> %d" % [made, flying.spawned_total])
+	_report("spawner: a breakable one is a needle target, an unbreakable one isn't", flying.is_in_group("target") and not ground.is_in_group("target"))
+	for i in 3:
+		flying.on_needle(Vector3.FORWARD)
+	var alive_after_3: bool = is_instance_valid(flying) and not flying.is_queued_for_deletion()
+	flying.on_needle(Vector3.FORWARD)
+	for i in 8:
+		ground.on_needle(Vector3.FORWARD)
+	await _wait(0.4)
+	_report("spawner: 4 needles break it, the unbreakable one stays", alive_after_3 and not is_instance_valid(flying) and is_instance_valid(ground))
+	back_to_rooms()
+	await _wait(0.8)
+	# たくさんのスポナーでも、合計は上限まで
+	var many := RoomBook.new_room("many", 20, 14)
+	for i in 8:
+		RoomBook.paint(many, 2 + i * 2, 3, "9", {"enemy": "s", "every": 2, "max": 6, "break": true})
+	play_room(many, "test")
+	await _wait(0.6)
+	player.invuln = 999.0
+	var most := 0
+	for k in 50:
+		for s in get_tree().get_nodes_in_group("spawner"):
+			s.wait = 0.0
+		await get_tree().process_frame
+		await get_tree().process_frame
+		most = maxi(most, get_tree().get_nodes_in_group("spawned_foe").size())
+	_report("spawner: all together they stop at the room's limit", most == 24, str(most))
+	back_to_rooms()
+	await _wait(0.8)
+	# どの敵のスポナーも沸かせられる
+	var each := RoomBook.new_room("each", 22, 12)
+	var k := 0
+	for e in RoomBook.SPAWN_ENEMIES:
+		RoomBook.paint(each, 2 + k * 2, 3, "9", {"enemy": e, "every": 60, "max": 1, "break": true})
+		k += 1
+	play_room(each, "test")
+	await _wait(0.4)
+	player.invuln = 999.0
+	var ok_n := 0
+	for s in get_tree().get_nodes_in_group("spawner"):
+		if s.spawn_now() != null:
+			ok_n += 1
+	await _wait(3.0)
+	_report("spawner: every enemy kind can come out", ok_n == RoomBook.SPAWN_ENEMIES.size(), "%d/%d" % [ok_n, RoomBook.SPAWN_ENEMIES.size()])
+	back_to_rooms()
+	await _wait(0.8)
+	# 宙の女王
+	var q := RoomBook.new_room("queen", 15, 15)
+	for x in range(4, 11):
+		for z in range(3, 7):
+			RoomBook.paint(q, x, z, "p")
+	RoomBook.paint(q, 7, 5, "Y")
+	play_room(q, "test")
+	await _wait(0.8)
+	var queen = boss
+	var no_tile: bool = level.tiles.is_empty()
+	player.place(level.center(Vector2i(8, 9)), 0.0)
+	player.invuln = 999.0
+	await _wait(1.5)
+	_report("air: a queen over a pit makes no floor and wakes when you come near", RoomBook.is_air(q, 7, 5) and queen != null and no_tile and queen.active and not level.is_ground_cell(Vector2i(8, 6)))
+	back_to_rooms()
+	await _wait(0.8)
 	open_rooms(false)

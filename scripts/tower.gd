@@ -1,10 +1,11 @@
 extends Node3D
-# 泡の大塔: 第2層と中層のあいだの、縦に長い塔。てっぺんから、いちばん下の魔法陣まで降りる。
+# 泡の大塔: 第3層と泡の魔女の間のあいだの、縦に長い塔。てっぺんから、いちばん下の魔法陣まで降りる。
 #  ・塔は泡の水で満たされていて、水面がゆっくり下がる。水面から出てきた足場を乗り継いで降りていく。
 #  ・足場は「下からはすり抜けて乗れるが、上からは抜けられない」。大きな踊り場は、ふちを回りこんで降りる。
 #  ・水面から、上昇するシャボン玉がのぼってくる (針で割れる)。当たると包まれて、何段か上の足場までゆっくり戻される。
 #    水に落ちたときも、泡に包まれて、直前に立っていた足場まで戻される。勢いよく打ち上げることはしない。
-#  ・上からは泡の天井がゆっくり下りてくる。追いつかれると泡に包み込まれて、下の足場へ運ばれる (上で待ってはいられない)。
+#  ・上からは泡の天井がゆっくり下りてくる。追いつかれると泡に包み込まれて、塔のてっぺんからやり直し (上で待ってはいられない)。
+#  ・壁の泡大砲、踊り場の泡砲台、ぐるぐる回る「泡の腕」(跳びこえる) がある。どれも、近い高さにいるときだけ動く。
 #  ・ピンク色の「もろい足場」は、乗っているとすぐ消える。ふつうの足場も、長く乗っていると消える (しばらくすると戻る)。
 #    踊り場といちばん上の足場は消えない。
 #  ・「跳ねる泡の足場」は、乗るとぽよんと弾む。
@@ -36,8 +37,7 @@ const CARRY_SPEED := 3.2     # 運び戻される速さ (ゆっくり)
 
 const FRAGILE_AT := [3, 6, 10, 14]   # もろい足場になる段
 const BOUNCE_AT := [2, 7, 13]        # 跳ねる泡の足場になる段
-const FRAGILE_HOLD := 2.2            # もろい足場は、合わせてこの秒数乗ると消える
-const STALE_HOLD := 7.0              # ふつうの足場が消えるまでの秒数
+# 足場が消えるまでの秒数は、オプション (fragile_sec / stone_sec。0 なら消えない)
 const PAD_BACK := 4.5                # 消えた足場が戻るまでの秒数
 const PAD_COOL := 0.5                # 降りている間は、この速さで乗っていた時間が戻る (秒 / 秒)
 const BOUNCE_V := 9.0                # 跳ねる足場の跳ね上がり (およそ 1.9m。段ひとつぶんは上がれる)
@@ -47,11 +47,20 @@ const CEIL_START := TOP_H + 6.6      # 泡の天井のはじめの高さ
 const CEIL_WAIT := 12.0              # 下りはじめるまで
 const CEIL_SPEED := 0.4              # 下りる速さ (m/秒)。水面より少し遅い
 const CEIL_MIN := 4.4                # ここより下へは下りない (下りきったら、もう包まれない)
-const CEIL_LIFT := 2.6               # 誰かを包んだあと、いったん上がる高さ
-const CEIL_REST := 3.0               # そのあと、また下りはじめるまで
 const CEIL_ROOM := 3.3               # 足場の上に、これだけ空いていれば立てる
-const CEIL_HURT := 6.0               # 包まれたときに減る気力
+const CEIL_SWEEP := 2.6              # 天井に包まれてから、てっぺんへ戻るまでの秒数
 const CEIL_N := 196                  # 天井の泡の数 (14 × 14)
+
+# 壁の泡大砲 [撃つ高さの段, 撃ち方, 間隔]
+const CANNONS := [[5, "single", 2.8], [11, "burst", 3.6], [15, "aimed", 3.2]]
+const TURRET_DECKS := [4, 12]        # 泡砲台がある踊り場
+const ARM_STEPS := [9, 13]           # 回る泡の腕がある段の高さ
+const ARM_R := [4.4, 5.8, 7.2, 8.6]  # 腕に並ぶ泡の、塔のまん中からの距離
+const ARM_SPEED := 0.5               # 腕の回る速さ (ラジアン/秒)
+const ARM_BUBBLE := 0.42             # 腕の泡の大きさ
+const ARM_LIFT := 0.55               # 腕の高さ (足場の上の面から。跳びこえられる高さ)
+const ARM_BACK := 5.0                # 割れた腕の泡が戻るまでの秒数
+const GIMMICK_BAND := 3.2            # 大砲や砲台は、この高さの差の中にいるときだけ動く
 
 # 一方通行の足場の当たりは、カメラがすり抜ける別の層に置く
 const PLATFORM_LAYER := 4
@@ -100,11 +109,56 @@ class Riser extends Node3D:
 		queue_free()
 
 
+# 回る泡の腕の泡 1 つ (針で割れる。少しするとまたふくらむ)
+class ArmBubble extends Node3D:
+	var game
+	var kind := "bind"
+	var hit_radius := 0.42
+	var gone := 0.0
+	var look: Node3D
+
+	func _ready() -> void:
+		look = FX.kind_bubble(kind, 0.42)
+		add_child(look)
+		show_up()
+
+	func aim_point() -> Vector3:
+		return global_position
+
+	func on_needle(_dir: Vector3) -> void:
+		if gone > 0.0:
+			return
+		game.stat_pops += 1
+		burst()
+
+	func burst() -> void:
+		if gone > 0.0:
+			return
+		gone = 5.0
+		look.visible = false
+		remove_from_group("target")
+		remove_from_group("bubble_target")
+		FX.pop(game.level, global_position, FX.kind_color(kind), 0.42)
+		game.sfx.play_at("pop", global_position, -8.0)
+
+	func show_up() -> void:
+		gone = 0.0
+		if look != null:
+			look.visible = true
+		add_to_group("target")
+		add_to_group("bubble_target")
+
+
 var game
 var pads: Array = []        # {at: Vector3 (上の面のまん中), half: Vector2, body, col, step, kind, look, skin, held, gone, squash}
 var ceil_y := CEIL_START
 var ceil_wait := CEIL_WAIT
 var ceil_warned := false
+var sweep_t := -1.0          # 0 以上なら、天井に包まれて、てっぺんへ戻されるところ
+var arms: Array = []         # {y, angle, dir, bubbles: [ArmBubble]}
+var cannons: Array = []
+var turrets: Array = []
+var arms_on := true          # テスト用: false で泡の腕を止める
 var ceil_on := true         # テスト用: false で泡の天井を止める
 var fade_on := true         # テスト用: false で足場が消えない
 var bounce_on := true       # テスト用: false で跳ねない
@@ -159,6 +213,8 @@ func _ready() -> void:
 	_build_walls()
 	_build_water()
 	_build_lid()
+	_build_arms()
+	_build_guns()
 	# てっぺんが出発点、まん中の踊り場に灯火
 	lv.start_pos = axis_pos() + step_pos(0)
 	lv.spawn_pickup("checkpoint", axis_pos() + step_pos(CHECK_AT))
@@ -368,6 +424,7 @@ func relax(pos: Vector3) -> void:
 	ceil_y = maxf(ceil_y, minf(pos.y + CEIL_START - TOP_H, CEIL_START))
 	ceil_wait = maxf(ceil_wait, 6.0)
 	ceil_warned = false
+	sweep_t = -1.0
 	for i in pads.size():
 		_restore_pad(i)
 
@@ -393,38 +450,93 @@ func _tick_lid(delta: float, p) -> void:
 		_ceiling_catch(p)
 
 
-# 天井の泡に包み込まれて、下の足場へ運ばれる。泡の効果もひとつうつる
+# 天井の泡に追いつかれた: そのまま包み込まれて、少しすると塔のてっぺんからやり直し
 func _ceiling_catch(p) -> void:
-	var from: Vector3 = p.global_position
-	var i := _pad_for(_current_step(from) + 2)
-	if (pads[i]["at"] as Vector3).y > from.y - 0.4:
-		# 下に出ている足場がまだない: 水面のすぐ上の、いちばん低い足場へ
-		i = _lowest_dry()
-	var goal: Vector3 = pads[i]["at"]
-	var mid := from.lerp(goal, 0.5)
-	mid.y = maxf(minf(from.y - 0.3, ceil_y - 2.4), goal.y + 0.8)
+	if sweep_t >= 0.0:
+		return
+	sweep_t = CEIL_SWEEP
 	if p.captured:
 		p.escape()
 	p.invuln = 0.0
-	var pool: Array = game.bubble_kinds("trap", game.level.def.get("debuffs", ["bind"])).filter(
-		func(k: String) -> bool: return not (k in ["capture", "return", "bounce", "rainbow", "sleep"]))
-	var kind: String = "" if pool.is_empty() else pool[randi() % pool.size()]
-	var tint: Color = p.CAP_TINT if kind == "" else FX.kind_color(kind)
-	p.hp -= CEIL_HURT
-	p.capture(13.0, "もこもこ… 下りてきた泡の天井に包み込まれた! 泡の中をゆっくりと、下の足場へ運ばれていく…",
-		{"force": true, "carry": [mid, goal + Vector3(0, 0.5, 0)], "speed": CARRY_SPEED, "after": 9.0, "tint": tint})
-	if kind == "bind":
-		var free: Array = [0, 1, 2, 3]
-		free.shuffle()
-		for n in 2:
-			p.limb_t[free[n]] = p.stick_dur(p.BIND_DUR)
-	elif kind != "" and p.STATUS_DUR.has(kind):
-		p.status[kind] = maxf(float(p.status.get(kind, 0.0)), p.stick_dur(float(p.STATUS_DUR[kind])))
-	last_pad = i
-	ceil_y += CEIL_LIFT
-	ceil_wait = CEIL_REST
-	ceil_warned = false
-	rise_cd = maxf(rise_cd, 3.0)
+	p.capture(30.0, "もこもこ… 下りてきた泡の天井に、すっぽり包み込まれた! (塔のてっぺんからやり直しになる)",
+		{"force": true, "tint": Color(0.92, 0.8, 1.0)})
+	p.sweep_hold()
+	game.sfx.play("blub", -2.0, 0.6)
+
+
+# ---- 回る泡の腕と、大砲・砲台 ----
+
+func _build_arms() -> void:
+	var lv = game.level
+	var pool: Array = game.bubble_kinds("trap", ["bind", "heavy", "sticky", "confuse", "hiccup"])
+	var kinds: Array = pool.filter(func(k: String) -> bool: return not (k in ["return", "bounce", "rainbow", "sleep"]))
+	if kinds.is_empty():
+		kinds = ["capture"]
+	for n in ARM_STEPS.size():
+		var y: float = step_pos(ARM_STEPS[n]).y + ARM_LIFT
+		var list: Array = []
+		for side in 2:
+			for i in ARM_R.size():
+				var b := ArmBubble.new()
+				b.game = game
+				b.kind = kinds[(n * 3 + side * 2 + i) % kinds.size()]
+				add_child(b)
+				list.append(b)
+		# 通り道の目印: うすい輪
+		var guide := FX.mat(Color(0.85, 0.75, 1.0, 0.22), 0.4, 0.0, 0.8)
+		guide.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		FX.mesh(self, FX.torus(float(ARM_R[2]) - 0.04, float(ARM_R[2]) + 0.04), guide, Vector3(0, y, 0), Vector3.ZERO, Vector3(1, 0.2, 1))
+		FX.mesh(self, FX.sphere(0.34, 14), lv.floor_mat_alt, Vector3(0, y, 0))
+		arms.append({"y": y, "angle": n * 1.9, "dir": 1.0 if n % 2 == 0 else -1.0, "bubbles": list})
+	_tick_arms(0.0, game.player)
+
+
+func _tick_arms(delta: float, p) -> void:
+	for a in arms:
+		if arms_on:
+			a["angle"] = float(a["angle"]) + ARM_SPEED * float(a["dir"]) * delta
+		var list: Array = a["bubbles"]
+		for k in list.size():
+			var b: ArmBubble = list[k]
+			var ang: float = float(a["angle"]) + (PI if k >= ARM_R.size() else 0.0)
+			var r: float = ARM_R[k % ARM_R.size()]
+			b.position = Vector3(cos(ang) * r, float(a["y"]) + sin(t * 2.0 + k) * 0.05, sin(ang) * r)
+			if b.gone > 0.0:
+				b.gone -= delta
+				if b.gone <= 0.0:
+					b.show_up()
+				continue
+			if not arms_on or p.captured or p.frozen or p.invuln > 0.0:
+				continue
+			var at := b.global_position
+			var feet: float = p.global_position.y
+			if Vector2(at.x - p.global_position.x, at.z - p.global_position.z).length() < ARM_BUBBLE + 0.32 \
+					and at.y + ARM_BUBBLE > feet + 0.08 and at.y - ARM_BUBBLE < feet + 1.55 * p.size_scale:
+				var kind: String = b.kind
+				b.burst()
+				p.hit_by_bubble(kind, 12.0)
+
+
+func _build_guns() -> void:
+	var lv = game.level
+	var kinds: Array = game.bubble_kinds("cannon", lv.def.get("cannon_kinds", ["bind"]))
+	for c in CANNONS:
+		var at := step_pos(c[0])
+		# 足場から遠いほうの壁に置いて、足場の上を横切るように撃つ
+		var along_x := absf(at.x) >= absf(at.z)
+		var s := signf(at.x if along_x else at.z)
+		if s == 0.0:
+			s = 1.0
+		var dir := Vector3(s, 0, 0) if along_x else Vector3(0, 0, s)
+		var pos := Vector3(-s * HALF, at.y + 1.0, at.z) if along_x else Vector3(at.x, at.y + 1.0, -s * HALF)
+		var gun: Node3D = lv._add(lv.CannonScript, axis_pos() + pos, {"dir": dir, "kinds": kinds, "pattern": c[1],
+			"interval": float(c[2]), "speed": 6.5, "offset": float(c[0]) * 0.31, "size_mult": 0.8, "band": GIMMICK_BAND})
+		cannons.append(gun)
+	for d in TURRET_DECKS:
+		var at := step_pos(d)
+		var inward := -Vector3(at.x, 0, at.z).normalized() * 2.3
+		var gun: Node3D = lv._add(lv.TurretScript, axis_pos() + at + inward, {"mode": "track", "kinds": kinds, "band": GIMMICK_BAND})
+		turrets.append(gun)
 
 
 # ---- 足場 ----
@@ -491,7 +603,10 @@ func _tick_pads(delta: float, p, on: int) -> void:
 			continue
 		if kind == "solid" or not fade_on:
 			continue
-		var hold := FRAGILE_HOLD if kind == "fragile" else STALE_HOLD
+		var hold := float(game.opt("fragile_sec" if kind == "fragile" else "stone_sec"))
+		if hold <= 0.0:
+			look.position = Vector3.ZERO
+			continue
 		if i == on:
 			pad["held"] = float(pad["held"]) + delta
 		else:
@@ -555,6 +670,15 @@ func _process(delta: float) -> void:
 	if p.frozen:
 		return
 	var pos: Vector3 = p.global_position
+	if sweep_t >= 0.0:
+		# 天井に包まれている: 天井も水面も止めて、少し眺めてからてっぺんへ
+		_place_lid()
+		if sweep_t > 0.0:
+			sweep_t = maxf(0.0, sweep_t - delta)
+		if sweep_t == 0.0 and game.state == game.PLAY:
+			sweep_t = 9999.0
+			game.restart_tower()
+		return
 	if not greeted and game.state == game.PLAY:
 		greeted = true
 		game.message("泡の水面がゆっくり下がっていく… 出てきた足場を乗り継いで、いちばん下の魔法陣を目指そう!", 5.0)
@@ -574,6 +698,7 @@ func _process(delta: float) -> void:
 	if on >= 0 and not p.captured:
 		last_pad = on
 	_tick_pads(delta, p, -1 if p.captured else on)
+	_tick_arms(delta, p)
 	_tick_lid(delta, p)
 	_place_lid()
 	# 水に落ちた

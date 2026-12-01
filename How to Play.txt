@@ -69,7 +69,7 @@ The layout of the dungeon changes every time you play.
     - Step into the "blue magic circle" somewhere on each floor to go down to the next floor.
     - On Floors 1-3 the circle sits in the "Seal Room", sealed in rainbow film. Pop the 3 "seal bubbles"
       in that room with your needles to open it (see "The Seal Room").
-    - 6 floors in total: Floor 1 -> Floor 2 -> The Great Bubble Tower -> Midboss floor -> Floor 3 ->
+    - 6 floors in total: Floor 1 -> Floor 2 -> Midboss floor -> Floor 3 -> The Great Bubble Tower ->
       The Bubble Witch's Chamber.
     - If a path is blocked by a "rainbow film door", find a "Rainbow Drop" somewhere in the dungeon to open it.
     - The map at the top right (minimap) fills in as you explore.
@@ -86,6 +86,7 @@ The layout of the dungeon changes every time you play.
       and you restart from the last "Warding Lantern" you lit.
     - When all your Flames go out, it's game over and you go to the Game Over room (see "Game over").
       Press Enter there to start over from the entrance of a brand-new dungeon.
+      * If the Bubble Witch defeats you, you choose between continuing and the last room (see "Game over").
     - When you restart from a lantern, or use "Restart this floor" (R), the items you used come back.
         Charms, Bubble Shield, Spread Needles ... refilled up to what you had when you entered the floor or lit a
                                lantern, whichever is more (nothing you picked up since is taken away).
@@ -230,19 +231,28 @@ The layout of the dungeon changes every time you play.
 
 
 ■ The Great Bubble Tower
-  A deep, tall tower between Floor 2 and the midboss floor. Get from the top to the blue magic circle at the bottom.
+  A deep, tall tower between Floor 3 and the Bubble Witch's Chamber. Get from the top to the blue magic circle
+  at the bottom.
   - The tower is filled with foamy water, and the surface slowly goes down. Hop across the platforms that appear.
   - You can jump up through a platform from below, but you can't drop through it from above. Go around the edge
     of the big landings to get under them. You can also jump back up one step.
-  - A "bubble ceiling" slowly comes down from above. If it catches you, it wraps you up (you lose a little
-    Spirit and pick up one bubble effect) and floats you down to a lower platform. No more waiting at the top.
-    Returning to the lantern pushes the ceiling back up. Once it has reached the bottom it stops catching you.
+  - A "bubble ceiling" slowly comes down from above. If it catches you, it wraps you up completely (you can't
+    break this bubble, and the charm doesn't work) and after a moment you start the tower again from the top.
+    You don't lose a Flame, and the water, ceiling and platforms are reset. It's the top, not the lantern.
+    If you're defeated and restart from the lantern, the ceiling goes back up. Once it has reached the bottom
+    it stops catching you.
+  - Gimmicks (each only works while you're near its height)
+      Wall bubble cannons    Fire across the platforms (3 places)
+      Turrets on landings    Take aimed shots. A needle clogs them (2 places)
+      Spinning bubble arms   Rows of bubbles sticking out from the middle of the tower, turning (2 heights).
+                             Jump over them or pop them with needles (popped ones come back)
   - There are different platforms:
       Stone              Ordinary. Vanishes if you stay on it for long (about 7 s)
       Pink               Fragile. Vanishes after about 2 s. Move on when it starts to shake
       Bubble, gold rings Bouncy. It bounces you (hold SPACE as you bounce to go a bit higher)
       The big landings and the top platform never vanish
-    Vanished platforms come back after a little while.
+    Vanished platforms come back after a little while. You can change how long they last on the [Squeeze]
+    page of Options.
   - "Rising bubbles" (bright blue with a white ring) float up from the water. If one catches you, it carries you
     gently back up about 3 steps. You can pop them with needles.
   - Fall into the water and a bubble carries you back to the platform you were last standing on. There's no
@@ -283,6 +293,9 @@ The layout of the dungeon changes every time you play.
     Wall passage controls  Mash (default) / Key prompts (QTE): press 4 shown keys (W A S D SPACE) in order.
                        2 wrong keys or time-outs and you're taken in. The time limit follows "Squeeze length"
     Closing bubbles hold (sec)  How long you're held in the Closing Bubbles before being sent back (1-60, default 8)
+    Tower: fragile (sec) / Tower: stone (sec)
+                       How long you can stand on a platform in the Great Bubble Tower before it vanishes
+                       (0-60, 0 = never; defaults: fragile 2, stone 7)
 
 
 ■ Motion settings
@@ -372,6 +385,15 @@ The layout of the dungeon changes every time you play.
 
 
 ■ Game over
+  When the Bubble Witch defeats you
+    Whether or not you have Flames left, you choose one of these (click, or press the key).
+      Continue (Enter)        Try again from the lantern in her chamber (she's reset). With no Flames left,
+                              they light up again (you don't go back to the entrance).
+      Go to the last room (G) Go to the Game Over room. Pressing Enter there starts a new dungeon.
+    So your mashing doesn't choose for you, the choice only works after a moment (SPACE doesn't choose).
+    It appears even if "Game Over" is set to "Off" in Options.
+
+  When every Flame is out
   When every Flame is out, the bubble dungeon gently catches you and takes you to the "Game Over room".
   At first it's the "Bubble Nest", where you float in a big bubble.
     Enter     Start a new run (a brand-new dungeon)
@@ -400,6 +422,24 @@ The layout of the dungeon changes every time you play.
     - Up to 30 enemies, 1 midboss per room (Bubble Golem, Giant Bubble Slime, Bubble Dragon, Jellyfish Queen),
       12 bubble lamps and 220 things in total.
     - The large special rooms (slopes, the tower, the Chase Chamber and so on) and the Bubble Witch can't be placed.
+  Floating over pits (for dodge-the-bubbles games)
+    Bubble Jellies, Bubble Bats, Soap Fairies, the Jellyfish Queen, ceiling vents, ceiling ambush bubbles,
+    bubble clusters and big bubbles float over the pit when placed on a pit square, without making a floor
+    (the grid keeps a border in the pit color).
+    - Painting "Pit" onto one you've already placed also floats it.
+    - Right click removes it and leaves the pit; right click again makes it floor.
+    - Anything else (slimes and so on) placed on a pit gets a floor under it.
+  Enemy spawners (in "Enemies")
+    A little floating cage that lets out enemies at regular intervals. Its settings appear at the bottom.
+      Enemy            Bubble Slime, Medium Slime, Soap Mage, Bubble Crab, Bubble Jelly, Bubble Bat, Fairy, Tornado
+      Every (sec)      2-60 seconds
+      Max at once      How many from that spawner can be around at once (1-6). Beat one and another comes
+      Needles break it When on, 4 needle hits break it (gold cages can't be broken)
+    - To change a placed spawner, pick the new settings and click the same square again. Point at a square to see
+      what's in it (bottom right).
+    - Only Jelly, Bat and Fairy spawners can float over a pit.
+    - Up to 8 spawners per room, and at most 24 spawned enemies in the room at once.
+    - Nothing comes out while you're close enough to be touching it.
     - Decorations (bubble clusters, big bubbles, bubble lamps, bubble cushions) have no collision or effect.
   Playing
     "Test play" and "Play this room" take you inside. You can't be defeated there (your Spirit refills), and as in
@@ -687,12 +727,14 @@ The layout of the dungeon changes every time you play.
                         both sides: mash (or QTE) to push it back. Fail and a wall bubble takes you in and carries
                         you back to the entrance. Break out and try again; after repeated failures the film closes
                         a little more slowly.
-  Closing Bubbles       Swarms of big and small bubbles drift in from both sides (Floor 3). There are 3 pairs,
-                        closing in and drifting apart at different times. Glowing floor lines mean a pair is about to
-                        close in. The strips between pairs are safe, so cross to the next strip while they're apart.
-                        Under the middle pair is a bubble pool: jump across the stepping stone. If you're caught, the
-                        bubbles press snugly around you and you can't move for a while (mashing makes them squish, but
-                        won't free you), then you're wrapped in a bubble and carried back to the entrance you came from.
+  Closing Bubbles       Masses of bubbles joined together like walls push out from both side walls (Floor 3).
+                        There are 3 pairs, pushing out and drawing back at different times. The bubbles are joined
+                        without gaps all the way from the wall they come out of, so you can't slip behind them.
+                        Glowing floor lines mean a pair is about to close in. The strips between pairs are safe, so
+                        cross to the next strip while they're drawn back. Under the middle pair is a bubble pool:
+                        jump across the stepping stone. If you're caught, the bubbles press snugly around you and
+                        you can't move for a while (mashing makes them squish, but won't free you), then you're
+                        wrapped in a bubble and carried back to the entrance you came from.
 
 
 ■ Enemies

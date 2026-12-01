@@ -45,8 +45,8 @@
 
 ### 部屋づくりとゲームオーバー
 
-- **部屋づくり**: 上から見たマス目に地形・罠・敵・飾りを置いて、自分の部屋を作って遊べます。短い**共有コード**で、作った部屋を渡したりもらったりできます。
-- 灯がすべて消えると**ゲームオーバーの部屋**へ。泡に抱きとめられたようすを眺められます (抜け出せません。Enter で最初から)。この部屋も部屋づくりで作りかえられます。
+- **部屋づくり**: 上から見たマス目に地形・罠・敵・飾りを置いて、自分の部屋を作って遊べます。浮く敵は穴の上に置け、一定時間ごとに敵が沸く**スポナー**もあるので、弾幕をよける遊びも作れます。短い**共有コード**で、作った部屋を渡したりもらったりできます。
+- 灯がすべて消えると**ゲームオーバーの部屋**へ。泡に抱きとめられたようすを眺められます (抜け出せません。Enter で最初から)。この部屋も部屋づくりで作りかえられます。泡の魔女に敗れたときは、コンティニューかこの部屋へ行くかを選べます。
 
 くわしくは [遊び方.txt](遊び方.txt) を見てください。
 
@@ -76,7 +76,7 @@ A 3D action game where you make your way through a dungeon full of soap-bubble t
 - **Play in your browser** (desktop only): https://senzai-k.github.io/bubble-trap-dungeon/
 - **Windows version**: download the zip from [Releases](https://github.com/senzai-k/bubble-trap-dungeon/releases/latest), extract it and run `BubbleTrapDungeon.exe`.
 - The home screen has **Start Game / Gallery / Room Maker / Options**. The dungeon has 6 floors, including the Great Bubble Tower. Options let you set how long bubbles stay stuck to you (999 = forever), whether bubble effects stack, the Bubble Witch's difficulty, bubble film toughness, Spirit loss while trapped, whether the Giant Slime lets you go, the number of enemies and traps, the amount of decoy slime bubbles, the spawn rates of enemies and bubbles (down to each enemy and trap), banned bubble types, and how you get squeezed between bubble films. In the Gallery, **C** clears every bubble stuck to you and **X** / **Z** place or remove doubles of your character.
-- **Room Maker**: build rooms on a top-down grid and swap them with short **share codes**. Losing your last flame now takes you to a **Game Over room** (press Enter to start again), which you can rebuild too.
+- **Room Maker**: build rooms on a top-down grid and swap them with short **share codes**. Flying enemies can hover over pits, and **spawners** let out enemies at intervals, so you can build dodge games. If the Bubble Witch defeats you, you can continue or go to the Game Over room. Losing your last flame now takes you to a **Game Over room** (press Enter to start again), which you can rebuild too.
 - Load a model with morphs (MMD), VRM expressions or glb shape keys and set its **face** for each situation.
 - Under **Looks & words** you can call the gauge "Oxygen" instead of "Spirit" (with a water-bubble look), change your character's idle, walk, struggle and squeezed **motions** joint by joint (saved per model), and **edit the game's text** or give your character lines to say (export / import as a file).
 - Photo mode works anywhere: **H** hides the HUD, **P** freezes time, **F** free camera, **G** locks the camera, **F2** saves a picture and **F1** lists all the controls.

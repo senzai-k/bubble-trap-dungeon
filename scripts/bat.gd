@@ -5,6 +5,8 @@ extends Node3D
 const FX = preload("res://scripts/fx.gd")
 
 var game
+var air := false          # 穴の上に置いたとき: ぶら下がる場所を変えない
+var home := Vector3.ZERO
 var hp := 1
 var hit_radius := 0.6
 var state := 0     # 0 ぶら下がり, 1 急降下, 2 戻る
@@ -29,6 +31,7 @@ func _ready() -> void:
 	var lv = game.level
 	hang = Vector3(position.x, lv.ceil_h(lv.cell_of(position)) - 0.55, position.z)
 	position = hang
+	home = hang
 	body = Node3D.new()
 	add_child(body)
 	var fur := FX.mat(Color(0.22, 0.14, 0.3), 0.8)
@@ -95,8 +98,11 @@ func _process(delta: float) -> void:
 				state = 2
 				t = 0.0
 				from = global_position
-				var nh: Vector3 = game.level.random_free_near(global_position, 2, true)
-				hang = Vector3(nh.x, game.level.ceil_h(game.level.cell_of(nh)) - 0.55, nh.z)
+				if air:
+					hang = home
+				else:
+					var nh: Vector3 = game.level.random_free_near(global_position, 2, true)
+					hang = Vector3(nh.x, game.level.ceil_h(game.level.cell_of(nh)) - 0.55, nh.z)
 		2:
 			t += delta / 1.0
 			flap += delta * 24.0

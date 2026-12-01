@@ -62,8 +62,17 @@ class Canvas extends Control:
 				var ch := RoomBook.cell(room, x, z)
 				var item := RoomBook.info(ch)
 				var r := Rect2(at + Vector2(x + 1, z + 1) * s, Vector2(s, s)).grow(-1.0)
-				draw_rect(r, item[4])
+				if RoomBook.is_air(room, x, z):
+					# 穴の上に浮かんでいる: まわりに穴の色を残して、内側に置いたものを描く
+					draw_rect(r, RoomBook.info("p")[4])
+					draw_rect(r.grow(-s * 0.16), item[4])
+				else:
+					draw_rect(r, item[4])
 				var glyph: String = TranslationServer.translate(item[3]) if item[3] != "" else ""
+				if ch == RoomBook.SPAWNER:
+					# スポナー: 出る敵の文字を並べて出す
+					var foe := RoomBook.info(String(RoomBook.spawner_at(room, x, z).get("enemy", "s")))
+					glyph += TranslationServer.translate(foe[3])
 				if glyph != "":
 					var fs := int(s * (0.62 if glyph.length() == 1 else 0.42))
 					var tw := font.get_string_size(glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
@@ -104,8 +113,15 @@ var selected := -1             # 一覧で選んでいる部屋
 var brush := "#"
 var category := "地形"
 var undo: Array = []
-var stroke_before: Array = []
+var stroke_before: Dictionary = {}
 var delete_armed := false
+var spawn_brush: Dictionary = RoomBook.SPAWN_STD.duplicate()   # これから置くスポナーの中身
+var spawn_bar: HBoxContainer
+var spawn_enemy: OptionButton
+var spawn_every: SpinBox
+var spawn_max: SpinBox
+var spawn_break: CheckBox
+var tip_label: Label
 var syncing := false
 
 var list_view: Control
@@ -304,14 +320,62 @@ func _build_edit() -> void:
 	_place(v, status_label, 986, 768, 590, 56)
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	var tip := _text(v, "左クリック (ドラッグ) : 置く      右クリック : 床にもどす      Ctrl+Z : 元に戻す      外側の壁は自動でつきます", 17, Color(0.8, 0.88, 1.0))
-	_place(v, tip, 24, 798, 1000, 26)
+	tip_label = _text(v, "左クリック (ドラッグ) : 置く    右クリック : 消す    Ctrl+Z : 元に戻す    浮く敵や飾りは、穴の上に置くと穴のまま浮かぶ", 17, Color(0.8, 0.88, 1.0))
+	_place(v, tip_label, 24, 798, 1100, 26)
+	_build_spawn_bar(v)
 
 	_btn(v, "元に戻す", 21, undo_step, 24, 836, 170, 48)
 	_btn(v, "ぜんぶ床にする", 21, clear_all, 206, 836, 220, 48)
 	_btn(v, "試しに遊ぶ", 24, play_editing, 438, 836, 250, 48)
 	_btn(v, "共有コードをコピー", 21, copy_editing, 700, 836, 260, 48)
 	edit_back = _btn(v, "保存して一覧へ (ESC)", 24, close_edit, 1236, 832, 340, 52)
+
+
+# スポナーを選んでいる間だけ出る、中身の設定
+func _build_spawn_bar(v: Control) -> void:
+	spawn_bar = HBoxContainer.new()
+	spawn_bar.add_theme_constant_override("separation", 10)
+	_place(v, spawn_bar, 24, 794, 1100, 36)
+	var _a := _text(spawn_bar, "出す敵", 18, Color(1.0, 0.95, 0.75))
+	spawn_enemy = OptionButton.new()
+	spawn_enemy.add_theme_font_size_override("font_size", 17)
+	spawn_enemy.custom_minimum_size = Vector2(230, 34)
+	for e in RoomBook.SPAWN_ENEMIES:
+		spawn_enemy.add_item(RoomBook.info(e)[1])
+	spawn_enemy.item_selected.connect(func(i: int) -> void: spawn_brush["enemy"] = RoomBook.SPAWN_ENEMIES[i])
+	spawn_bar.add_child(spawn_enemy)
+	var _b := _text(spawn_bar, "何秒ごと", 18, Color(1.0, 0.95, 0.75))
+	spawn_every = _spawn_spin(RoomBook.SPAWN_EVERY, "every")
+	var _c := _text(spawn_bar, "同時に何体まで", 18, Color(1.0, 0.95, 0.75))
+	spawn_max = _spawn_spin(RoomBook.SPAWN_MAX, "max")
+	spawn_break = CheckBox.new()
+	spawn_break.text = "針で壊せる"
+	spawn_break.add_theme_font_size_override("font_size", 18)
+	spawn_break.toggled.connect(func(on: bool) -> void: spawn_brush["break"] = on)
+	spawn_bar.add_child(spawn_break)
+	spawn_bar.visible = false
+
+
+func _spawn_spin(span: Array, field: String) -> SpinBox:
+	var s := SpinBox.new()
+	s.min_value = span[0]
+	s.max_value = span[1]
+	s.step = 1
+	s.rounded = true
+	s.custom_minimum_size = Vector2(90, 34)
+	s.get_line_edit().add_theme_font_size_override("font_size", 18)
+	s.value_changed.connect(func(v: float) -> void: spawn_brush[field] = int(v))
+	spawn_bar.add_child(s)
+	return s
+
+
+func _sync_spawn_bar() -> void:
+	spawn_enemy.select(maxi(0, RoomBook.SPAWN_ENEMIES.find(spawn_brush["enemy"])))
+	spawn_every.set_value_no_signal(spawn_brush["every"])
+	spawn_max.set_value_no_signal(spawn_brush["max"])
+	spawn_break.set_pressed_no_signal(spawn_brush["break"])
+	spawn_bar.visible = brush == RoomBook.SPAWNER
+	tip_label.visible = not spawn_bar.visible
 
 
 func _size_spin(max_value: int) -> SpinBox:
@@ -362,13 +426,21 @@ func select_brush(ch: String) -> void:
 
 func _update_brush() -> void:
 	brush_label.text = tr("置くもの: %s") % tr(RoomBook.info(brush)[1])
+	_sync_spawn_bar()
 
 
 func show_hover(c: Vector2i) -> void:
 	if c.x < 0 or room.is_empty():
 		status_label.text = _count_text()
 		return
-	status_label.text = "%d, %d : %s" % [c.x + 1, c.y + 1, tr(RoomBook.info(RoomBook.cell(room, c.x, c.y))[1])]
+	var ch := RoomBook.cell(room, c.x, c.y)
+	var what: String = tr(RoomBook.info(ch)[1])
+	if ch == RoomBook.SPAWNER:
+		var sp := RoomBook.spawner_at(room, c.x, c.y)
+		what = tr("スポナー: %s を %d 秒ごと (同時に %d 体まで)") % [tr(RoomBook.info(sp.get("enemy", "s"))[1]), sp.get("every", 6), sp.get("max", 2)]
+	if RoomBook.is_air(room, c.x, c.y):
+		what = tr("%s (穴の上に浮かぶ)") % what
+	status_label.text = "%d, %d : %s" % [c.x + 1, c.y + 1, what]
 
 
 func _count_text() -> String:
@@ -379,8 +451,14 @@ func _count_text() -> String:
 
 # ---- 塗る ----
 
+# 元に戻すために覚えておく、いまの部屋の中身
+func _snapshot() -> Dictionary:
+	return {"rows": (room["rows"] as Array).duplicate(), "w": room["w"], "h": room["h"],
+		"air": (room.get("air", []) as Array).duplicate(), "spawners": (room.get("spawners", {}) as Dictionary).duplicate(true)}
+
+
 func begin_stroke() -> void:
-	stroke_before = (room["rows"] as Array).duplicate()
+	stroke_before = _snapshot()
 
 
 func stroke(c: Vector2i, erase: bool) -> void:
@@ -391,19 +469,19 @@ func stroke(c: Vector2i, erase: bool) -> void:
 	if why != "":
 		status_label.text = tr(why)
 		return
-	if RoomBook.paint(room, c.x, c.y, ch):
+	if RoomBook.paint(room, c.x, c.y, ch, spawn_brush, erase):
 		canvas.queue_redraw()
 		show_hover(c)
 
 
 func end_stroke() -> void:
-	if not stroke_before.is_empty() and stroke_before != room["rows"]:
+	if not stroke_before.is_empty() and stroke_before != _snapshot():
 		_push_undo(stroke_before)
-	stroke_before = []
+	stroke_before = {}
 
 
-func _push_undo(rows: Array) -> void:
-	undo.append({"rows": rows.duplicate(), "w": (rows[0] as String).length(), "h": rows.size()})
+func _push_undo(snap: Dictionary) -> void:
+	undo.append(snap)
 	if undo.size() > UNDO_MAX:
 		undo.pop_front()
 
@@ -413,19 +491,20 @@ func undo_step() -> void:
 		status_label.text = "これより前には戻せない"
 		return
 	var u: Dictionary = undo.pop_back()
-	room["rows"] = u["rows"]
-	room["w"] = u["w"]
-	room["h"] = u["h"]
+	for k in u:
+		room[k] = u[k]
 	_sync_fields()
 	canvas.queue_redraw()
 
 
 func clear_all() -> void:
-	_push_undo(room["rows"])
+	_push_undo(_snapshot())
 	for z in int(room["h"]):
 		for x in int(room["w"]):
 			if RoomBook.cell(room, x, z) != "S":
 				RoomBook.set_cell(room, x, z, ".")
+	room["air"] = []
+	room["spawners"] = {}
 	canvas.queue_redraw()
 	show_hover(Vector2i(-1, -1))
 
@@ -433,9 +512,9 @@ func clear_all() -> void:
 func _on_size(_v: float) -> void:
 	if syncing or room.is_empty():
 		return
-	var before: Array = (room["rows"] as Array).duplicate()
+	var before := _snapshot()
 	RoomBook.resize(room, int(w_spin.value), int(h_spin.value))
-	if before != room["rows"]:
+	if before != _snapshot():
 		_push_undo(before)
 	canvas.queue_redraw()
 	show_hover(Vector2i(-1, -1))

@@ -17,6 +17,7 @@ const ORBIT_R := 6.5
 static var hinted := false
 
 var game
+var air := false          # 穴の上も飛んで移動する (部屋づくりで穴の上に置いたとき)
 var hp := 2
 var hit_radius := 0.6
 var state := 0     # 0 漂う, 1 予兆 (杖に泡がふくらむ), 2 輪がすぼまる
@@ -139,7 +140,7 @@ func _process(delta: float) -> void:
 				orbit_t = randf_range(2.5, 4.5)
 				orbit = -orbit
 			var move := n.cross(Vector3.UP) * orbit * 2.4 + n * clampf(d - ORBIT_R, -2.0, 2.0) * 1.1
-			position = lv.slide(position, move * delta, 0.5)
+			position = lv.fly(position, move * delta, 0.5) if air else lv.slide(position, move * delta, 0.5)
 			position.y = maxf(0.0, lv.floor_h(position))
 			cd -= delta
 			if cd <= 0.0 and not p.captured and d < 14.0:

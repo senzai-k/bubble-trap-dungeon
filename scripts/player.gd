@@ -196,6 +196,7 @@ var confuse_marks: Array = []    # 混乱: ときどき出ては消える「?」
 var confuse_t := 0.0
 var ban_free := false            # いま受ける泡は、出禁の設定を受けない (見本の泡・撮影用)
 var ending_hold := false          # ゲームオーバーの部屋: いまの包まれ方からは抜け出せない (もがくと揺れるだけ)
+var swept := false                # 泡の大塔の天井に包まれた: てっぺんへ戻るまで抜け出せない
 var sleep_bubbles: Array = []
 var head_bubble: MeshInstance3D
 var allure_ring: Node3D
@@ -700,6 +701,8 @@ func _physics_process(delta: float) -> void:
 	ext_vel = Vector3.ZERO
 	if ending_hold:
 		hp = max_hp
+	if swept:
+		hp = maxf(hp, 1.0)
 	if hp <= 0.0:
 		hp = 0.0
 		game.on_player_defeated()
@@ -1342,7 +1345,7 @@ func _struggle_input(delta: float) -> bool:
 	cap_pulse = move_toward(cap_pulse, 0.0, delta * 4.0)
 	cap_mat.set_shader_parameter("pulse", cap_pulse)
 
-	if _just("charm") and not ending_hold:
+	if _just("charm") and not ending_hold and not swept:
 		if charms > 0:
 			charms -= 1
 			game.message("泡除けの護符が輝き、シャボン玉がはじけ飛んだ!")
@@ -1829,9 +1832,16 @@ func reinforce(amount: float) -> void:
 	game.message("泡が重なって、シャボン玉の膜が厚くなった…!")
 
 
-# ゲームオーバーの部屋の、抜け出せない包まれ方か
+# 泡の大塔の天井に包まれた (いまの泡は割れない)
+func sweep_hold() -> void:
+	swept = true
+	cap_strength = 1.0e9
+	cap_base = cap_strength
+
+
+# ゲームオーバーの部屋や塔の天井の、抜け出せない包まれ方か
 func held_forever() -> bool:
-	if not ending_hold or not captured:
+	if not (ending_hold or swept) or not captured:
 		return false
 	if squeeze != null:
 		return is_instance_valid(squeeze) and squeeze.forever
@@ -1980,7 +1990,7 @@ func has_removable_bubbles() -> bool:
 
 # ギャラリーの C キー / 清めの泉: 体についた泡 (閉じ込め・手錠足かせ・状態異常) をぜんぶはじく
 func clear_bubbles() -> bool:
-	if ending_hold:
+	if ending_hold or swept:
 		return false
 	var had := captured or bind_count() > 0 or land_stick > 0.0
 	for k in status.keys():
@@ -2016,7 +2026,7 @@ func removable_list() -> Array:
 # R: 泡ほどきの香水。体についた泡のうち、ランダムに 1 つ〜全部がほどける (閉じ込めている泡そのものは割れない)
 #  count: テスト用 (0 ならランダム)
 func use_remedy(count: int = 0) -> bool:
-	if ending_hold:
+	if ending_hold or swept:
 		return false
 	if remedies <= 0:
 		game.message("泡ほどきの香水を持っていない!", 1.8)
@@ -2054,6 +2064,7 @@ func heal(v: float) -> void:
 
 
 func clear_effects() -> void:
+	swept = false
 	if squeeze != null:
 		squeeze.finish("released")
 	cramped = null

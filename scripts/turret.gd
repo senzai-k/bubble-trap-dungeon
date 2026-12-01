@@ -18,6 +18,7 @@ var game
 var kinds: Array = ["bind"]
 var mode := "track"
 var gated := false
+var band := 0.0     # 0 より大きいと、高さの差がこれより大きい相手は撃たない (泡の大塔)
 var hit_radius := 0.6
 var yaw := 0.0
 var t := 1.5
@@ -119,7 +120,7 @@ func _process(delta: float) -> void:
 	var to := pp - global_position
 	to.y = 0.0
 	var d := to.length()
-	if d > 30.0:
+	if d > 30.0 or (band > 0.0 and absf(pp.y - global_position.y) > band):
 		return
 	if gated:
 		var b = game.boss

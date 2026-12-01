@@ -56,6 +56,7 @@ const LoopScript = preload("res://scripts/bubble_loop.gd")
 const MidSlimeScript = preload("res://scripts/mid_slime.gd")
 const FountainScript = preload("res://scripts/fountain.gd")
 const DecorScript = preload("res://scripts/decor.gd")
+const SpawnerScript = preload("res://scripts/spawner.gd")
 const DECOR_CH := {"5": "cluster", "6": "big", "7": "lamp", "8": "bed"}
 
 # 中泡スライム入りの罠泡の数 (オプション 0 なし / 1 ふつう / 2 多い): [少ないとき, 多いとき]
@@ -160,6 +161,45 @@ func blocked_at(pos: Vector3, r: float) -> bool:
 		if blocked_cell(cell_of(pos + o)):
 			return true
 	return false
+
+
+# 飛んでいる敵の移動: 壁にだけぶつかる (穴の上も行ける)
+func fly(pos: Vector3, motion: Vector3, r: float) -> Vector3:
+	var p := pos
+	var nx := p + Vector3(motion.x, 0, 0)
+	if not solid_at(nx, r):
+		p = nx
+	var nz := p + Vector3(0, 0, motion.z)
+	if not solid_at(nz, r):
+		p = nz
+	p.y += motion.y
+	return p
+
+
+# スポナーから敵を 1 体出す。air: 穴の上のスポナー (浮いて動ける敵だけ)
+func spawn_foe(ch: String, pos: Vector3, air: bool = false) -> Node3D:
+	var foe: Node3D = null
+	match ch:
+		"s":
+			foe = _add(SlimeScript, pos, {"kind": _pick(_bubble_kinds("slime", def.get("slime_kinds", [])), "bind")})
+		"d":
+			foe = _add(MidSlimeScript, pos)
+			foe.start_rise()
+		"m":
+			foe = _add(MageScript, pos)
+		"K":
+			foe = _add(CrabScript, pos)
+		"J":
+			foe = _add(JellyScript, pos)
+		"Z":
+			foe = _add(BatScript, pos, {"air": air})
+		"L":
+			foe = _add(FairyScript, pos, {"air": air})
+		"r":
+			foe = _add(TornadoScript, pos)
+	if foe != null:
+		foe.add_to_group("summoned")
+	return foe
 
 
 # 壁に沿って滑る簡易移動 (敵用。穴には落ちない)
@@ -423,6 +463,9 @@ func build(d: Dictionary, index: int, seed_value: int) -> void:
 	for z in h:
 		for x in w:
 			_spawn(rows[z][x], Vector2i(x, z))
+	# 部屋づくりの、穴の上に浮かべるもの (地形は穴のまま)
+	for c in def.get("air", {}):
+		_spawn(String(def["air"][c]), c, true)
 	# 地形だけを残す
 	for z in h:
 		for x in w:
@@ -851,7 +894,8 @@ func _build_lights() -> void:
 			add_child(deco2)
 
 
-func _spawn(s: String, c: Vector2i) -> void:
+# over: 穴の上に浮かべる
+func _spawn(s: String, c: Vector2i, over: bool = false) -> void:
 	var pos := center(c, cell_h(c))
 	match s:
 		"S":
@@ -908,7 +952,15 @@ func _spawn(s: String, c: Vector2i) -> void:
 			var t := _add(TrapdoorScript, pos, {"cell": c, "mode": 0})
 			tiles[c] = t
 			_track("t", t)
+		"9":
+			var cfg: Dictionary = def.get("spawners", {}).get(c, {"enemy": "s", "every": 6, "max": 2, "break": true})
+			_track("9", _add(SpawnerScript, pos, {"cfg": cfg, "air": over}))
 		"z", "X", "y", "Y":
+			if over and s == "Y":
+				# 宙に浮かぶ女王は、足もとの床を作らない
+				boss = _add(QueenScript, pos)
+				_track("X", boss)
+				return
 			var t := _add(TrapdoorScript, pos, {"cell": c, "mode": 1 if (s == "z" or s == "X") else 2})
 			tiles[c] = t
 			if s == "X":
@@ -930,7 +982,7 @@ func _spawn(s: String, c: Vector2i) -> void:
 			var dir: Vector3 = dirs[int(s) - 1]
 			_track("F", _add(FanScript, pos + dir * (CELL * 0.5) + Vector3(0, 1.2, 0), {"dir": dir}))
 		"Z":
-			_track("Z", _add(BatScript, pos))
+			_track("Z", _add(BatScript, pos, {"air": over}))
 		"o", "q":
 			_track(s, _add(PlatformScript, pos, {"mode": 0 if s == "o" else 1}))
 		"a":
@@ -995,7 +1047,7 @@ func _spawn(s: String, c: Vector2i) -> void:
 		"J":
 			_track("J", _add(JellyScript, pos))
 		"L":
-			_track("fy", _add(FairyScript, pos))
+			_track("fy", _add(FairyScript, pos, {"air": over}))
 		"d":
 			_track("d", _add(MidSlimeScript, pos))
 		"R":

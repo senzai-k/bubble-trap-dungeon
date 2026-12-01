@@ -18,6 +18,7 @@ var offset := 0.0
 var size_mult := 1.0
 var sensor := false
 var gated := false
+var band := 0.0     # 0 より大きいと、撃つ高さとの差がこれより大きい相手は撃たない (泡の大塔)
 var t := 1.0
 var idx := 0
 var charged := false
@@ -65,6 +66,8 @@ func _process(delta: float) -> void:
 			queue.remove_at(i)
 			_fire(q[1], q[2], q[3])
 	if global_position.distance_to(pp) > 36.0:
+		return
+	if band > 0.0 and absf(pp.y + 1.0 - global_position.y) > band:
 		return
 	if gated:
 		var b = game.boss

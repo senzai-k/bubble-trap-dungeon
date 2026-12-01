@@ -127,7 +127,9 @@ func _process(delta: float) -> void:
 	var lv = game.level
 	if not active:
 		bell.position.y = HOVER + sin(t) * 0.2
-		if lv.ch(lv.cell_of(pp)) == "t" and not p.frozen:
+		# 部屋づくりの部屋には、決まった浮島がないので、近づくと動き出す
+		var near_in_room: bool = lv.def.get("custom_room", false) and Vector2(pp.x - position.x, pp.z - position.z).length() < 14.0
+		if (lv.ch(lv.cell_of(pp)) == "t" or near_in_room) and not p.frozen:
 			active = true
 			phase_t = 2.0
 			game.message("泡クラゲの女王「ポコ… ポコポコ…♪」  女王がゆらりと見下ろしている…", 4.5)

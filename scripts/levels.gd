@@ -64,7 +64,7 @@ const GALLERY := {
 	"turret_modes": ["track"],
 }
 
-const ORDER := [0, 1, 5, 2, 3, 4]    # 第1層 → 第2層 → 泡の大塔 → 中層 (中ボス) → 第3層 → 泡の魔女の間
+const ORDER := [0, 1, 2, 3, 5, 4]    # 第1層 → 第2層 → 中層 (中ボス) → 第3層 → 泡の大塔 → 泡の魔女の間
 const TOWER := 5                      # FLOORS の中の泡の大塔の番号
 
 const FLOORS := [
@@ -391,7 +391,7 @@ const FLOORS := [
 	},
 	{
 		"name": "泡の大塔",
-		"intro": "泡の水で満たされた、深い塔。水面が下がるにつれて足場が現れる。いちばん下の魔法陣の先が中層だ。",
+		"intro": "泡の水で満たされた、深い塔。上からは泡の天井。いちばん下の魔法陣の先で、泡の魔女が待っている。",
 		"bgm": "dungeon",
 		"tower": true,
 		"ceil": 30.0,
@@ -403,8 +403,8 @@ const FLOORS := [
 		"wall2": Color(0.40, 0.48, 0.66),
 		"floor": Color(0.28, 0.34, 0.46),
 		"floor2": Color(0.40, 0.46, 0.60),
-		"cannon_kinds": ["bind"],
-		"debuffs": ["heavy", "bind", "float", "sticky"],
+		"cannon_kinds": ["bind", "heavy", "confuse", "sticky", "hiccup", "capture"],
+		"debuffs": ["heavy", "bind", "float", "sticky", "confuse", "hiccup"],
 		# 出発点 (S) は tower.gd がてっぺんの足場に置きなおす。魔法陣 (E) は塔の底のまん中
 		"map": [
 			"#######",

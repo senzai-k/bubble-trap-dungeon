@@ -12,7 +12,7 @@ const LinesEditor = preload("res://scripts/lines_editor.gd")
 const SkinList = preload("res://scripts/skin_list.gd")
 
 # これらの画面の間は、遊びの表示 (ゲージ・地図など) を隠す
-const NO_PLAY_UI := ["title", "clear", "options", "rates", "motion", "face", "lines", "bans", "skins", "rooms", "ending"]
+const NO_PLAY_UI := ["title", "clear", "options", "rates", "motion", "face", "lines", "bans", "skins", "rooms", "ending", "witch_over"]
 const Rates = preload("res://scripts/rates.gd")
 # 画面の文は日本語で書く。英語モードでは Label が scripts/lang.gd の表で自動的に英語にする
 #  (%d などで組み立てる文だけは、組み立てる前に tr() で訳す)
@@ -132,6 +132,8 @@ var ending_tween: Tween
 var pause_back_rooms: Button
 var pause_retry_run: Button
 var pause_restart: Button
+var witch_sub: Label
+var witch_buttons: Array = []
 var lines_editor: Control
 var speech_panel: PanelContainer      # 主人公のひとりごと (ふきだし)
 var speech_label: Label
@@ -509,6 +511,7 @@ func _build_screens() -> void:
 	room_editor.hud = self
 	rs.add_child(room_editor)
 	_build_ending()
+	_build_witch_over()
 	var ls := _screen("lines", Color(0.03, 0.02, 0.1, 0.93))
 	_center_label(ls, "セリフの変更", 44, Color(1.0, 0.9, 1.0), 0.01, 0.0)
 	lines_editor = LinesEditor.new()
@@ -618,6 +621,11 @@ func _build_options() -> void:
 	var wspin := _spin("wall_wait", 60)
 	wspin.min_value = 1
 	_opt_row(g3, "迫る泡に挟まれる時間 (秒)", wspin, "迫るシャボン玉の部屋で挟まれたとき、入口へ戻されるまでの秒数 (はじめは 8 秒)")
+	for row in [["塔のもろい足場 (秒)", "fragile_sec", "泡の大塔: 乗っていて消えるまで (0 = 消えない。はじめは 2)"],
+			["塔のふつうの足場 (秒)", "stone_sec", "泡の大塔: 乗っていて消えるまで (0 = 消えない。はじめは 7)"]]:
+		var fade_spin := _spin(row[1], 60)
+		_opt_row(g3, row[0], fade_spin, row[2])
+		opt_controls[row[1]] = fade_spin
 	opt_controls["wall_wait"] = wspin
 
 	var row := HBoxContainer.new()
@@ -1123,13 +1131,38 @@ func _build_ending() -> void:
 	ending_cta = _center_label(s, "", 21, Color(1.0, 0.95, 0.8), 0.92, 0.0)
 
 
-# test: 部屋づくりからの試し見
-func set_ending(test: bool) -> void:
+# 魔女に敗れたときの選択
+func _build_witch_over() -> void:
+	var s := _screen("witch_over", Color(0.08, 0.02, 0.14, 0.78))
+	_center_label(s, "泡の魔女に敗れた…", 72, Color(1.0, 0.82, 0.94), 0.17, 0.0)
+	witch_sub = _center_label(s, "", 26, Color(0.95, 0.95, 1.0), 0.34, 0.0)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 22)
+	_anchor(box, 0.5, 0.47, -360, 0, 720, 190)
+	s.add_child(box)
+	for item in [["コンティニュー (魔女の間の灯火から)    Enter", func() -> void: game.choose_continue()],
+			["最後の部屋へ行く (ゲームオーバーの部屋)    G", func() -> void: game.choose_final()]]:
+		var b := _button(box, item[0], 30, item[1])
+		b.custom_minimum_size = Vector2(720, 70)
+		# もがく連打 (SPACE など) で押してしまわないように、キーでは選ばれない部品にする
+		b.focus_mode = Control.FOCUS_NONE
+		witch_buttons.append(b)
+
+
+func set_witch_over(lives_left: int) -> void:
+	if lives_left > 0:
+		witch_sub.text = tr("胸の灯がひとつ消えた…  (残りの灯 %d)") % lives_left
+	else:
+		witch_sub.text = "胸の灯はすべて消えた… それでもコンティニューすれば、灯がもう一度ともる。"
+
+
+# test: 部屋づくりからの試し見 / witch: 魔女に敗れて最後の部屋を選んだ
+func set_ending(test: bool, witch: bool = false) -> void:
 	if test:
 		ending_sub.text = "ゲームオーバーの部屋のようすを見ています"
 		ending_cta.text = "Enter : 部屋づくりにもどる      ESC : メニュー      マウス : 見回す      連打 : もがく      H : 文字を隠す"
 	else:
-		ending_sub.text = "すべての灯が消えて、泡の迷宮にやさしく抱きとめられた…"
+		ending_sub.text = "泡の魔女の泡に抱かれて、最後の部屋にやさしく包まれた…" if witch else "すべての灯が消えて、泡の迷宮にやさしく抱きとめられた…"
 		ending_cta.text = "Enter : はじめから挑戦する      ESC : メニュー      マウス : 見回す      連打 : もがく      H : 文字を隠す"
 	# はじめは大きく出して、少しすると眺めのじゃまにならないように薄くする
 	if ending_tween != null and ending_tween.is_valid():
@@ -1267,6 +1300,9 @@ func _process(delta: float) -> void:
 				sr = clampf(1.0 - p.swallow_t / maxf(p.swallow_total, 0.1), 0.0, 1.0)
 			else:
 				struggle_label.text = "クラゲのかさの中! 連打でゲージをためて、外へ抜け出せ!" if _in_jelly(p) else "スライムの中! 連打でゲージをためて、体の外へ抜け出せ!"
+		elif p.swept:
+			struggle_label.text = "泡の天井に包み込まれた… このまま塔のてっぺんからやり直し"
+			sr = 0.0
 		elif p.ride != null:
 			struggle_label.text = "ころころ… 回りつづける! 転がりながら連打で割れ!"
 		elif p.is_carried():
