@@ -51,7 +51,7 @@
   Godot --path . -- --playtest        罠・敵・ボスの動作を自動で確認 (約10分、ウィンドウが開く)
   Godot --path . -- --seed=12345      迷宮の種を指定して起動
   Godot --path . -- --playtest=new    最新の追加要素を自動で確認 (--shotdir=フォルダ でスクリーンショット)
-  Godot --path . -- --playtest=prev   ひとつ前の追加要素を確認 (prev2 〜 prev13 でさらに前)
+  Godot --path . -- --playtest=prev   ひとつ前の追加要素を確認 (prev2 〜 prev14 でさらに前)
   Godot --path . -- --skintest=フォルダ  テスト用の MMD 人形を作って読み込みを確認
   Godot --path . -- --gimmick=fog     層の異変を指定
   Godot --path . -- --lang=en         英語で起動
@@ -80,6 +80,9 @@
   scripts/seal_gate.gd    封印の間 (出口の魔法陣の封印)。封印の泡は seal_orb.gd
   scripts/skin_list.gd    キャラクターの一覧の画面 (プレビューは skin_preview.gd)
   scripts/doll.gd         ギャラリーの分身
+  scripts/jelly_gulp.gd   クラゲの丸呑み (泡クラゲと女王で共通)
+  scripts/face_rig.gd     読み込んだモデルの表情を動かす。場面ごとの設定は face_book.gd、画面は face_editor.gd
+  scripts/room_book.gd    部屋づくりのデータ (置けるもの・上限・共有コード・保存)。画面は room_editor.gd、飾りは decor.gd
   scripts/main.gd         ゲームの進行・オプション (opts)・設定の保存・自動テスト
   scripts/hud.gd          画面表示 (ゲージ・メッセージ・ホーム画面・オプション画面など)
   scripts/lang.gd         英語モード (L キー) と英訳の表 (日本語 → 英語)

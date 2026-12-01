@@ -29,6 +29,7 @@ The layout of the dungeon changes every time you play.
     Click a button (or pick one with the arrow keys and press Enter).
     [Start Game]       Begin your dungeon adventure
     [Gallery]          Go to the Gallery, an exhibit room where you can take your time viewing and trying out the bubbles and traps
+    [Room Maker]       Build your own rooms and play them. You can rebuild the Game Over room too (see "Room Maker")
     [Options]          Change the bubble stick time, the boss's strength, the number of enemies and more (see "Options")
     L                  Switch language (Japanese / English)
     K                  Change your character's look (see "Playing as your favorite character")
@@ -48,12 +49,13 @@ The layout of the dungeon changes every time you play.
   SHIFT           Dash (a short burst)
   E               Open treasure chests / use a Cleansing Spring / press a Gallery button again
   Q               Use a Bubbleward Charm (instantly escape when trapped)
+  R               Use Unbubbling Perfume (loosens a random number of the bubbles on you, from one to all)
   V               Switch between first-person and third-person view
   Mouse wheel     Zoom the camera in / out (third-person view)
   ESC             Pause (buttons on the pause screen: Resume / Options / Restart this floor / Back to title.
                   Keys: R = restart this floor / T = back to title / K = change look / L = language)
-  C               Clear every bubble stuck to you (in the Gallery only)
-  X / Z           Leave a double of yourself / remove the nearest one (in the Gallery only)
+  C               Clear every bubble stuck to you (in the Gallery and your own rooms only)
+  X / Z           Leave a double of yourself / remove the nearest one (same places)
   H P F G F2 F1   Photo controls (see "Photo mode")
   M               Sound ON / OFF
   F11             Toggle fullscreen
@@ -82,10 +84,12 @@ The layout of the dungeon changes every time you play.
   ◇ Spirit and Flames (lives)
     - When your Spirit runs out, one of the "Flames" in your heart (Flames ●●● at the top left) goes out,
       and you restart from the last "Warding Lantern" you lit.
-    - When all your Flames go out, you start over from the entrance of a brand-new dungeon.
+    - When all your Flames go out, it's game over and you go to the Game Over room (see "Game over").
+      Press Enter there to start over from the entrance of a brand-new dungeon.
     - When you restart from a lantern, or use "Restart this floor" (R), the items you used come back.
         Charms, Bubble Shield, Spread Needles ... refilled up to what you had when you entered the floor or lit a
                                lantern, whichever is more (nothing you picked up since is taken away).
+        Unbubbling Perfume ... refilled to what you had, and the bottles picked up on that floor are back.
         Spirit Potions, Cleansing Springs ... the ones used on that floor are back where they were.
       (When all your Flames go out and you start over, you get the starting items.)
     - Walk up to a "Warding Lantern" (a small flame on a stone pedestal) to light it; it also restores your Spirit.
@@ -103,6 +107,15 @@ The layout of the dungeon changes every time you play.
     - There is one on Floor 1 and two each on Floors 2 and 3. They show as teal dots on the map (grey once dry).
       Restarting the floor (R), or restarting from a lantern after being defeated, refills them.
 
+  ◇ Unbubbling Perfume
+    - A little purple bottle. The number you have shows at the top right (you can carry 3).
+    - Press R to loosen a random number (from one to all) of the bubbles on you: limb bubbles and status
+      effects. You won't know which, or how many, until you use it.
+    - It works while you're trapped too, but it doesn't pop the bubble that's holding you.
+    - It isn't used up if there's nothing to loosen. Floor anomalies can't be loosened.
+    - It's never used automatically, so you can hang on to it if you'd rather keep your bubbles.
+    - Found around the dungeon (1 each on Floors 1 and 2, 2 on Floor 3) and in treasure chests.
+
   ◇ Needles
     - You can throw up to 4 in a row. Once they're used up, they come back one at a time about every 0.8 seconds.
       ("Needles ◆◆◆◆" at the top left shows how many you have left)
@@ -110,7 +123,7 @@ The layout of the dungeon changes every time you play.
 
   ◇ Reading the screen
     Top left    Spirit gauge / Flames (lives) / Flame Shards / needles left / current status effects and time left
-    Top right   Current floor name / Rainbow Drops / Bubbleward Charms / map / floor anomaly
+    Top right   Current floor name / Rainbow Drops / Bubbleward Charms (and perfume) / map / floor anomaly
     Center      Messages (explanations of traps and enemies appear here too)
 
   ◇ Tips for first-timers
@@ -200,12 +213,16 @@ The layout of the dungeon changes every time you play.
         Spirit (the default) / Oxygen. With "Oxygen", the gauge at the top left (it turns light blue), the messages
         and the potion's name (Oxygen Bottle) talk about oxygen. Only the words change; the difficulty is the same.
         Running out is never painful: you gently doze off and restart from a lantern.
+    Game Over
+        Go to its room (the default) / Off (restart at once). What happens when every Flame is out
+        (see "Game over").
     Water bubble look (with Oxygen)
         Up to the head (the default) / Waist high / Off. With "Oxygen", water fills a bubble you're trapped in,
         its surface sloshes, and little bubbles rise from your mouth. It's only a look.
         Orange Return bubbles and Allure bubbles keep their own colors so you can tell them apart.
-    Motion settings / Edit text
-        Each opens its own screen (see "Motion settings" and "Edit text"). ESC returns to Options.
+    Motion settings / Expressions / Edit text
+        Each opens its own screen (see "Motion settings", "Facial expressions" and "Edit text").
+        ESC returns to Options.
 
   ◇ Other
     Change character / Language
@@ -217,10 +234,21 @@ The layout of the dungeon changes every time you play.
   - The tower is filled with foamy water, and the surface slowly goes down. Hop across the platforms that appear.
   - You can jump up through a platform from below, but you can't drop through it from above. Go around the edge
     of the big landings to get under them. You can also jump back up one step.
+  - A "bubble ceiling" slowly comes down from above. If it catches you, it wraps you up (you lose a little
+    Spirit and pick up one bubble effect) and floats you down to a lower platform. No more waiting at the top.
+    Returning to the lantern pushes the ceiling back up. Once it has reached the bottom it stops catching you.
+  - There are different platforms:
+      Stone              Ordinary. Vanishes if you stay on it for long (about 7 s)
+      Pink               Fragile. Vanishes after about 2 s. Move on when it starts to shake
+      Bubble, gold rings Bouncy. It bounces you (hold SPACE as you bounce to go a bit higher)
+      The big landings and the top platform never vanish
+    Vanished platforms come back after a little while.
   - "Rising bubbles" (bright blue with a white ring) float up from the water. If one catches you, it carries you
     gently back up about 3 steps. You can pop them with needles.
   - Fall into the water and a bubble carries you back to the platform you were last standing on. There's no
     struggling for air and nothing flings you around.
+  - When a bubble carries you, it drifts and sways softly, like a soap bubble (this goes for other places that
+    carry you back too. Being rolled down slopes and corridors is unchanged).
   - There's a lantern on the middle landing.
   - Your height and the water level are shown under the map at the top right.
   - You can also try it from the "To the Bubble Tower" light in the Gallery's first room (no game over;
@@ -228,7 +256,8 @@ The layout of the dungeon changes every time you play.
 
 
 ■ Squeezed between bubble films
-  Bubble film closes in around you. Your body keeps its shape; the film is what dents and hugs you.
+  Bubble film presses snugly around you. Your body keeps its shape; the film is what dents and hugs you.
+  It's close from the very start, and mashing makes the film around you wobble and squish.
   - MASH SPACE / click / the move keys to push the film back. Push it all the way and you slip out.
   - The gauge shows how closed the film is. Do nothing and it closes; when it's full you're wrapped in a bubble
     (then mash as usual to break out).
@@ -253,7 +282,7 @@ The layout of the dungeon changes every time you play.
     Slime surround     3 slimes (default) / 2 slimes / 4 slimes / Off
     Wall passage controls  Mash (default) / Key prompts (QTE): press 4 shown keys (W A S D SPACE) in order.
                        2 wrong keys or time-outs and you're taken in. The time limit follows "Squeeze length"
-    Closing walls hold (sec)  How long you're held in the Closing Walls before being sent back (1-60, default 8)
+    Closing bubbles hold (sec)  How long you're held in the Closing Bubbles before being sent back (1-60, default 8)
 
 
 ■ Motion settings
@@ -290,6 +319,28 @@ The layout of the dungeon changes every time you play.
     - MMD motion files (.vmd) are not supported.
 
 
+■ Facial expressions
+  Options -> "Looks & words" -> "Expressions...". Give your loaded character a face for each situation.
+  A face preview is on the left (drag to turn, wheel to zoom, "Full body" to pull back) and the list of
+  expressions on the right. Numbers are strength (0-100) and you can combine any number. Changes apply at once
+  and are saved automatically for each character.
+
+  Situations
+    Normal / Bubbles on (limb bubbles or a status effect) / In a bubble / Squeeze / Swallowed / Asleep /
+    Game Over
+    - At first, every situation except Normal uses the face of a similar one (the bottom of the screen says
+      which). Tick "Own face for this situation" to change just that one.
+    - Faces blend smoothly when the situation changes.
+  Blinking
+    Models with a blink expression ("まばたき" or blink) blink now and then. Untick "Blink" to stop it.
+  What works
+    MMD (.pmx)    Vertex morphs, material morphs (blushing and so on) and group morphs. Bone and UV morphs don't move
+    VRM           VRM expressions
+    glb / gltf    Shape keys
+    - Filter by Eyes / Brows / Mouth / Other / In use, or search by name.
+    - Not available for the standard body or models without expressions.
+
+
 ■ Edit text
   Options -> "Looks & words" -> "Edit text...". Rewrite the game's text, or give your character lines to say.
   Pick a category on the left and a line in the middle, then rewrite it in the box on the right. It saves
@@ -299,7 +350,8 @@ The layout of the dungeon changes every time you play.
     Silent by default. Write something for a moment and it appears in a speech bubble above your head
     (near the bottom of the screen in first person, or when your head is off screen).
     Moments: trapped / struggling / broke free / a bubble stuck to a limb / got a status effect /
-             swallowed by a slime / spat out / used a Cleansing Spring / woke up at a lantern
+             swallowed by a slime / spat out / used a Cleansing Spring / woke up at a lantern /
+             in the Game Over room
   Rewriting game text
     Categories: Bubble Witch / Midbosses / Trapped & escaping / Bubble effects / Traps & enemies /
                 Items & objects / Floors & progress / Other text (screen text) / Changed text (marked with a dot)
@@ -317,6 +369,53 @@ The layout of the dungeon changes every time you play.
     - If you can't type in a box (for example Japanese input), use "Type in popup" next to it.
     - The browser version uses a bundled font, so rare kanji and emoji may show as empty boxes.
     - Export downloads a file; import is by drag & drop.
+
+
+■ Game over
+  When every Flame is out, the bubble dungeon gently catches you and takes you to the "Game Over room".
+  At first it's the "Bubble Nest", where you float in a big bubble.
+    Enter     Start a new run (a brand-new dungeon)
+    ESC       Pause (new run / back to title and so on)
+    Mouse     Look around (wheel to zoom, V for first person)
+    Mashing   Struggle (you squish about, but you can't get out. Charms and perfume don't work)
+    H         Hide the text (the Photo mode keys work too)
+  You can rebuild this room in the Room Maker, and choose your state there (floating in a big bubble / dozing /
+  bubbles on hands and feet and able to walk / squished between films / inside a medium slime / inside a
+  jellyfish's bell).
+  If you don't want it, set Options -> "Looks & words" -> "Game Over" to "Off" to restart at once, as before.
+
+
+■ Room Maker
+  [Room Maker] on the title screen. Place ground, traps, enemies and more on a top-down grid to build rooms.
+
+  Your rooms
+    + New room / Edit / Play this room / Duplicate / Delete (press twice) / Copy share code
+    Rooms are saved automatically (up to 60).
+  Editing
+    Pick something from the categories on the left (Ground / Traps / Enemies / Items / Decor), then left click
+    (or drag) on the grid to place it. Right click puts floor back. Ctrl+Z or "Undo" goes back a step.
+    - Outer walls are automatic. You can change the name, size (width 5-28, height 5-24) and look (5 kinds).
+    - There is always exactly one Start (placing it elsewhere moves it).
+    - Cannons and fans turn their square into a wall and fire (or blow) in the arrow's direction.
+    - Up to 30 enemies, 1 midboss per room (Bubble Golem, Giant Bubble Slime, Bubble Dragon, Jellyfish Queen),
+      12 bubble lamps and 220 things in total.
+    - The large special rooms (slopes, the tower, the Chase Chamber and so on) and the Bubble Witch can't be placed.
+    - Decorations (bubble clusters, big bubbles, bubble lamps, bubble cushions) have no collision or effect.
+  Playing
+    "Test play" and "Play this room" take you inside. You can't be defeated there (your Spirit refills), and as in
+    the Gallery you can use C (clear bubbles), X / Z (doubles) and the photo number keys.
+    Reaching the exit circle says "Clear!" and resets the room.
+    ESC -> "Back to Room Maker" returns to the list.
+  The Game Over room
+    "Edit this room" on the list screen rebuilds it, and the editor lets you choose "Your state".
+    "Preview" shows what it really looks like (Enter returns to the Room Maker).
+    "Restore default" brings back the Bubble Nest.
+  Share codes
+    "Copy share code" turns a room into a short string. To add a room someone sent you, paste the code into the
+    box and press "Import".
+    - A code holds only the room's name, shape, contents and look (no characters or settings).
+    - If copying fails in the browser version, select the text shown in the box and copy it.
+      If pasting fails, check your browser's clipboard permission.
 
 
 ■ Photo mode
@@ -355,12 +454,12 @@ The layout of the dungeon changes every time you play.
   To return to the title, press ESC -> T.
 
   Each exhibit has a sign floating in the air above it.
-    Top row          Sample bubbles (15 colors; touch one to get its effect) / Chests, a mimic and a Cleansing Spring /
+    Top row          Sample bubbles (15 colors; touch one to get its effect) / Chests, a mimic, a Cleansing Spring and perfume /
                      Floor traps / Overhead and midair traps / Terrain and wind /
                      Photo Corner (an empty room) / Squeeze samples (gathering and ceiling bubbles; far east)
     2nd & 3rd rows   Rolling slope / Obstacle course / Bouncy bubbles / Chase Chamber / Forked path /
                      Narrow bridge / Windy walkway / Narrow corridor / Bubble Grove /
-                     Patrol Cloister / Foam Bath Room / Bubble Wall Passage / Closing Walls
+                     Patrol Cloister / Foam Bath Room / Bubble Wall Passage / Closing Bubbles
     Bottom row       Enemy Room / Boss Hall
 
   Just south of the starting point are two purple lights. Touch them to jump straight to the "Enemy Room" or the "Boss Hall".
@@ -415,7 +514,7 @@ The layout of the dungeon changes every time you play.
     .vrm         VRM models made with VRoid and the like
     .glb .gltf   glTF models
   Height and facing are adjusted automatically. The arms and legs move along with walking, struggling and jumping
-  (facial expressions, hair/clothes physics and fingers don't move).
+  (hair/clothes physics and fingers don't move). Faces can be set in "Facial expressions".
   For details, see "How to add models.txt" in the skins folder.
   * Please check each model's terms of use yourself (whether it may be used / modified in a game, etc.).
   * In the browser version, drag & drop models onto the game screen instead of using the skins folder (see "Browser version").
@@ -588,12 +687,12 @@ The layout of the dungeon changes every time you play.
                         both sides: mash (or QTE) to push it back. Fail and a wall bubble takes you in and carries
                         you back to the entrance. Break out and try again; after repeated failures the film closes
                         a little more slowly.
-  Closing Walls         Walls studded with half-sunk bubbles close in from both sides (Floor 3). There are 3 pairs,
-                        opening and closing at different times. Glowing floor lines mean a pair is about to close.
-                        The strips between pairs are safe, so cross to the next strip while it's open. Under the
-                        middle pair is a bubble pool: jump across the stepping stone. If you're caught, the bubbles
-                        press snugly around you and you can't move for a while (mashing doesn't help), then you're
-                        wrapped in a bubble and carried back to the entrance you came from.
+  Closing Bubbles       Swarms of big and small bubbles drift in from both sides (Floor 3). There are 3 pairs,
+                        closing in and drifting apart at different times. Glowing floor lines mean a pair is about to
+                        close in. The strips between pairs are safe, so cross to the next strip while they're apart.
+                        Under the middle pair is a bubble pool: jump across the stepping stone. If you're caught, the
+                        bubbles press snugly around you and you can't move for a while (mashing makes them squish, but
+                        won't free you), then you're wrapped in a bubble and carried back to the entrance you came from.
 
 
 ■ Enemies
@@ -608,6 +707,11 @@ The layout of the dungeon changes every time you play.
   Bubble Crab           Sidesteps to keep its distance and sprays colorful bubbles in a fan from its mouth.
                         Get close and it smears bubbles on you with its claws.
   Bubble Jelly          Drifts overhead toward you and rains colored bubbles from directly above.
+                        While you're Shrunk, it spreads its bell, sinks slowly over you and swallows you whole (the
+                        Jellyfish Queen midboss does too). Its bell swelling and shivering is the warning, and you can
+                        run out from under it. After a few seconds it spits you out wrapped in a bubble. You stay
+                        shrunk while inside. Mash to get out a little sooner; a charm gets you out at once, and the
+                        Bubble Shield stops the swallow. With "Slime lets you go" off, you have to struggle out.
   Bubble Bat            Hangs from the ceiling; when you get close, it swoops down and hits you with a bubble.
   Bubble Tornado        A swirl of colorful bubbles. Stay close and you're pulled hard sideways;
                         get drawn into the center and you're trapped.
@@ -623,6 +727,7 @@ The layout of the dungeon changes every time you play.
   Bubbleward Charm      Press Q to escape instantly when trapped.
   Spread Needles        For 30 seconds, throw 3 needles at a time.
   Bubble Shield         Deflects bubbles twice (you can see a golden film around your body).
+  Unbubbling Perfume    Press R to loosen a random number of the bubbles on you, from one to all.
   Flame Shard           Collect 3 to gain one Flame (life). Also found lying around the dungeon.
 
 

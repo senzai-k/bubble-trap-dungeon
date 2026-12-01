@@ -18,9 +18,11 @@ Put a 3D model of your favorite character into this folder to use it as the play
 ■ How it works / notes
   - Height is adjusted automatically (about 1.6 m). The facing direction is matched automatically too.
   - Only the body's bones (arms, legs, etc.) are animated (walking, struggling, jumping and so on).
-    Facial expressions, hair/clothes physics and fingers don't move.
+    Hair/clothes physics and fingers don't move.
+  - Faces can be set per situation in Options -> "Looks & words" -> "Expressions...".
+    MMD vertex, material and group morphs, VRM expressions and glb shape keys work.
   - MMD material colors, textures, double-sided drawing and outlines are loaded.
-    Sphere maps, toon textures, morphs and physics are not used.
+    Sphere maps, toon textures, bone morphs, UV morphs and physics are not used.
   - VRM's MToon look isn't reproduced; models get an ordinary material look instead.
   - Please check each model's terms of use yourself (whether it may be used / modified in a game, etc.).
 

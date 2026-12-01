@@ -4159,6 +4159,7 @@ func _test_item_keep() -> void:
 	await _wait(0.4)
 	_report("after defeat the spring is full again", not f.used)
 	# 灯がすべて消えたら、いちばん最初の持ち物から
+	opts["gameover"] = 1     # ここでは、ゲームオーバーの部屋を出さない流れで確かめる (部屋は batch16)
 	player.charms = 3
 	keep_items()
 	lives = 1
@@ -6098,7 +6099,7 @@ func _pt_jump(press: bool) -> Vector2:
 func _playtest_batch6() -> void:
 	print("[playtest] batch6 start  seed=%d" % run_seed)
 	await _wait(0.8)
-	_report("home screen shown", state == TITLE and (hud.screens["title"] as Control).visible and hud.menu_buttons.size() == 3)
+	_report("home screen shown", state == TITLE and (hud.screens["title"] as Control).visible and hud.menu_buttons.size() == 4)
 	await _pt_shot("b6_00_home")
 	# Enter や クリック ではもう始まらない (ボタンで選ぶ)
 	await _tap_key(KEY_G)
@@ -6274,7 +6275,7 @@ func _playtest_batch5() -> void:
 	var GalleryScript = load("res://scripts/gallery.gd")
 	_report("gallery has an enemy room", not level.enemy_room.is_empty(), str(level.enemy_room))
 	_report("enemy room buttons", level.spawned.get("gb", []).size() == GalleryScript.ENEMY_BUTTONS.size() + 1, "n=%d" % level.spawned.get("gb", []).size())
-	_report("gallery warp lights", level.spawned.get("gw", []).size() == 10, "n=%d" % level.spawned.get("gw", []).size())
+	_report("gallery warp lights", level.spawned.get("gw", []).size() == 11, "n=%d" % level.spawned.get("gw", []).size())
 	_report("enemy room starts empty", get_tree().get_nodes_in_group("gallery_enemy").is_empty() and get_tree().get_nodes_in_group("enemy").is_empty(),
 		"enemies=%d" % get_tree().get_nodes_in_group("enemy").size())
 	# ---- 送風機: 風の泡が風下へ流れ、壁の手前で消える ----
@@ -7494,7 +7495,8 @@ func _playtest() -> void:
 	retry()
 	_report("retry", state == PLAY and player.hp == player.max_hp and not player.captured)
 	_report("defeat costs a life", lives == lv0 and lv0 == START_LIVES - 1, "lives=%d" % lives)
-	# 灯がすべて消える → 新しい迷宮の入口から
+	# 灯がすべて消える → 新しい迷宮の入口から (ゲームオーバーの部屋を出さない設定。部屋は batch16)
+	opts["gameover"] = 1
 	lives = 1
 	player.hp = 0.5
 	player.invuln = 0.0
@@ -7993,6 +7995,7 @@ func _test16_remedy() -> void:
 	_report("remedy: picking it up", player.remedies == 1)
 	player.place(at, 0.0)
 	player.invuln = 0.0
+	await _wait(0.4)
 	await _tap_key(KEY_R)
 	await _wait(0.2)
 	_report("remedy: not used up when there is nothing to remove", player.remedies == 1)
@@ -8033,6 +8036,15 @@ func _test16_remedy() -> void:
 	player.global_position = item2.position + Vector3(0, 0.05, 0)
 	await _wait(0.5)
 	_report("remedy: you can hold at most 3", player.remedies == 3 and is_instance_valid(item2) and item2.vis.visible)
+	# ポーズの R (やり直し) で、香水まで使われない
+	player.clear_effects()
+	player.remedies = 1
+	state = PLAY
+	set_pause(true)
+	await _wait(0.3)
+	await _tap_key(KEY_R)
+	await _wait(0.6)
+	_report("remedy: R on the pause screen restarts without using the perfume", state == PLAY and player.remedies == 1 and not hud.msg_label.text.contains("香水"), hud.msg_label.text)
 	# 敗北して戻ると、使った分も戻る
 	_pt_title()
 	await _wait(0.4)
@@ -8406,6 +8418,14 @@ func _test16_rooms() -> void:
 	ed.theme_pick.item_selected.emit(1)
 	await _wait(0.4)
 	await _shot_if("b16_room_edit")
+	var zoom0: float = player.cam_dist
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel.pressed = true
+	wheel.position = Vector2(100, 100)
+	Input.parse_input_event(wheel)
+	await _wait(0.2)
+	_report("rooms: the mouse wheel doesn't zoom the hidden camera", is_equal_approx(player.cam_dist, zoom0), "%.2f -> %.2f" % [zoom0, player.cam_dist])
 	await _tap_key(KEY_ESCAPE)
 	await _wait(0.4)
 	_report("rooms: ESC saves and goes back to the list", rooms_open and ed.list_view.visible and RoomBook.rooms[0]["name"] == "テスト部屋" and int(RoomBook.rooms[0]["w"]) == 16)

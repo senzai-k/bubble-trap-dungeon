@@ -89,6 +89,7 @@ var max_hp := 100.0
 var keys := 0
 var charms := 1
 var remedies := 0                # 持っている「泡ほどきの香水」の数
+var remedy_wait := 0.0           # 置き直された直後は香水を受けつけない (ポーズの R が、そのまま伝わらないように)
 var invuln := 0.0
 var frozen := false
 
@@ -499,7 +500,7 @@ func _photo_cam() -> bool:
 func _input(event: InputEvent) -> void:
 	if game != null and game.get("photo") != null and game.photo.takes_mouse():
 		return
-	if game != null and (game.get("options_open") or game.get("list_open")):
+	if game != null and (game.get("options_open") or game.get("list_open") or game.get("rooms_open")):
 		return
 	# マウスホイール: 三人称のとき、プレイヤーを中心にカメラを寄せる / 引く
 	if event is InputEventMouseButton and event.pressed and not first_person:
@@ -964,7 +965,8 @@ func _tick(delta: float) -> void:
 	throw_t = maxf(0.0, throw_t - delta)
 	spread_t = maxf(0.0, spread_t - delta)
 	ramp_msg_cd = maxf(0.0, ramp_msg_cd - delta)
-	if not frozen and _just("remedy"):
+	remedy_wait = maxf(0.0, remedy_wait - delta)
+	if not frozen and remedy_wait <= 0.0 and _just("remedy"):
 		use_remedy()
 	for k in status.keys():
 		status[k] -= delta
@@ -2093,6 +2095,7 @@ func place(pos: Vector3, new_yaw: float) -> void:
 	pitch = -0.3
 	invuln = 1.5
 	needle_cd = 0.5
+	remedy_wait = 0.25
 	needles = NEEDLE_MAX
 	cam_pivot.global_position = global_position + Vector3(0, 1.5, 0)
 	update_camera(1.0)

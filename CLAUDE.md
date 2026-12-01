@@ -41,11 +41,21 @@ Godot 4.7 (GDScript, Forward+) の 3D アクションゲーム。シャボン玉
 - 水の泡の見た目は `water_look.gd` + `shaders/water.gdshader` (酸素のときだけ。水の高さは頭まで / 腰まで。苦しがる・溺れる表現はしない)。
 - 丸呑み (巨大泡スライム `giant_slime.gd`) は `player.swallow()` → `spit_out()`。中にいる間は `captured` と `swallowed` が両方 true (ほかの泡は効かない)。抜けるのは `escape()` でもよく、そのとき `exit_point()` に出る。
 - 膜に挟まれる状態は `squeeze.gd` (`Squeeze.make(game, 形, 場所, 設定)` → `player.start_squeeze()`)。挟まれている間は `player.squeeze` があり `captured` も true (ほかの泡は効かない)。終わりは `on_end("free" / "wrapped" / "released")`、包むのを自分でやる場合は `wrap = false`。**体は変形させず、膜のほうをへこませる** (`shaders/squeeze.gdshader`。部屋の泡は `Squeeze.membrane_mat` と `set_body` を使えば同じようにへこむ)。
-- 泡の大塔 (`tower.gd`) は `levels.gd` の "tower" のある層。足場は「下からすり抜け、上には乗れる」(足が上にある間だけ当たりを有効にする。当たりの層は 4)。高さのある層では `level.floor_h` が `level.tower.floor_at` を使う。魔法陣や灯火 (`pickup.gd`) は高さが離れていると届かない。
+- 泡の大塔 (`tower.gd`) は `levels.gd` の "tower" のある層。上から泡の天井が下りる / 足場は種類 (solid / stone / fragile / bounce) で消えたり弾んだりする。戻す先は `_pad_for` (水面より上・消えていない・天井の下)。足場は「下からすり抜け、上には乗れる」(足が上にある間だけ当たりを有効にする。当たりの層は 4)。高さのある層では `level.floor_h` が `level.tower.floor_at` を使う。魔法陣や灯火 (`pickup.gd`) は高さが離れていると届かない。
 - 層を進む順番は `levels.gd` の `ORDER` (`FLOORS` の番号)。層を足すときは番号がずれないように `FLOORS` の後ろに置いて `ORDER` に入れる。
 - ランダムの層の出口の部屋はいつも「封印の間」(`dungeon_gen.gd` の "seal" テンプレート)。出口の魔法陣は `pickup.sealed` の間は使えない (テストは `sg.open_now()`)。
 - 出禁の泡 (`main.bans`): 泡の一覧は `bubble_kinds` が抜き、種類を直接決める所は `level.shoot` / `spawn_*` / `_allow` と `game.sub_kind()` が置きかえる。最後の確認は `player.hit_by_bubble` / `apply_status` / `add_bind` (自分で選んでつける泡は `player.ban_free`)。新しい泡の出し方を足したら、このどれかを通す。
 - ギャラリーの分身は `doll.gd` (`main.place_doll` / `remove_doll`)。体につく見た目を足したら `copy_from` にも足す。
+- 「力尽きない見学の部屋」(ギャラリー / 部屋づくりの部屋) の判定は `main.sandbox()`。`gallery_mode` はギャラリーそのものの話だけに使う。
+- 部屋づくり: 置けるものは `room_book.gd` の `PALETTE` (新しい罠・敵はここにも足し、英訳とマス目の略字も足す)。部屋は `make_def` で層の設定 (`"custom_room": true`) になり、`level.gd` がそのまま組み立てる。
+  共有コードと保存ファイルは人から受け取れるので、必ず `RoomBook.clean()` を通す (数の上限もここ)。
+- ゲームオーバー: 灯が 0 で `main.enter_game_over()` → ゲームオーバーの部屋 (`ending` が true、`room_play` が "over")。主人公のようすは `_apply_ending`。
+  `player.ending_hold` の間は抜け出せない (`held_forever()`)。新しい脱出のしかたを足したら、ここで止まるか確かめる。この部屋では `main.message` は出ない。
+- 表情: `face_rig.gd` (PMX の頂点・材質・グループモーフはブレンドシェイプと材質の色で、VRM / glb はシェイプキーで動かす)。場面の一覧は `face_book.gd`、場面の判定は `player.face_situation()`。
+- 泡に運ばれる移動 (`carry` で `roll` なし) は、道の角を丸めてふわふわ漂う (`player.smooth_path` / `_drift_carry`)。瞬間移動や直線の移動にしない。
+- 挟まれの膜は、はじめから体に密着させる (`squeeze.gd` の near / far)。連打の手ざわりは `kick()` のばねの揺れで出し、膜を体から遠ざけない。
+- クラゲの丸呑みは `jelly_gulp.gd` (相手が「縮小」のときだけ)。呑む側はグループ `jelly` で、`belly_pos()` / `spit()` / `exit_point()` / `on_player_left()` を持つ。
+- 泡ほどきの香水 (記号 `l`、ランダムの層の数は "remedies") は R で使う持ち物。勝手には使わない。敗北で戻る分は `keep_items` と `level.taken_remedies`。
 - 撮影モードは `photo.gd` (main の子。ALWAYS)。時間停止は `get_tree().paused`。カメラを借りている間は `player.locked()` / `player.view_fp()` を使う (`Input.is_action_just_pressed` や `first_person` を直接見ない → `player._just()`)。`H` で隠す 3D の案内板はグループ `sign3d`。層の移動などでは `photo.reset_camera()`。
 - 巡回の回廊で転がされている間は `player.ride` が回廊 (`bubble_loop.gd`) を指し、`captured` も true (転がりながら、もがける)。やめるときは `escape()` / `clear_effects()` が `release()` を呼ぶ。通路の当たりは距離ではなく「通路のマスの中で、道のり上の近さ」で見る (壁ぎわでもすり抜けない)。
 - 天井の高さが違うマスの境目の「段差の壁」は、見た目だけでなく当たり判定も必要 (ないと天井の上に出られる)。
@@ -64,6 +74,7 @@ Godot 4.7 (GDScript, Forward+) の 3D アクションゲーム。シャボン玉
 - テストの書き方は `scripts/main.gd` の `_playtest_*` 関数を参照。`--shotdir=DIR` でスクリーンショットを保存できる。
   - 追加のたびに `_playtest_batchN` を作り、`--playtest=new` をそれに向ける。それまでのものは `prev` / `prev2` / … に 1 つずつずらす (`main.gd` の `_ready` の分岐。`開発メモ.txt` の説明も合わせる)。
   - タイマーなどから `Input.action_press` しても `is_action_just_pressed` は反応しない。`Input.parse_input_event` で送る (キーは `_tap_key(KEY_x)`、画面のボタンは `button.pressed.emit()`)。
+  - 表情 (faces.json) と部屋 (rooms.json) も、自動テスト中は読み書きしない (`persist` が false のまま)。
   - 自動テスト中は settings.cfg を読み書きしない (オプションは既定値、言語は日本語、キャラクターは標準の体)。
 
 ## 配布・公開 (作者向け。改変するだけなら不要)

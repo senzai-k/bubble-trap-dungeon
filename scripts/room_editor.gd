@@ -178,6 +178,12 @@ func _line(placeholder: String) -> LineEdit:
 	return e
 
 
+# ブラウザの入力欄 (ブラウザ版だけ)。取り消したら ""
+func _web_prompt(title: String, value: String) -> String:
+	var got = JavaScriptBridge.eval("window.prompt(%s, %s)" % [JSON.stringify(tr(title)), JSON.stringify(value)], true)
+	return String(got) if got is String else ""
+
+
 # ---- 一覧 ----
 
 func _build_list() -> void:
@@ -216,6 +222,18 @@ func _build_list() -> void:
 	code_out = _line("「共有コードをコピー」を押すと、ここにも出ます")
 	code_out.editable = false
 	_place(v, code_out, 740, 580, 784, 42)
+	if OS.has_feature("web"):
+		# ブラウザ版は欄に貼りつけられないことがあるので、ブラウザの入力欄も使えるようにする
+		_place(v, code_in, 740, 526, 460, 42)
+		_btn(v, "入力欄を開く", 18, func() -> void:
+			var got := _web_prompt("もらった共有コードを、ここに貼りつけてください", "")
+			if got != "":
+				code_in.text = got
+				import_code(), 1210, 526, 154, 42)
+		_place(v, code_out, 740, 580, 620, 42)
+		_btn(v, "入力欄を開く", 18, func() -> void:
+			if code_out.text != "":
+				_web_prompt("この文字を、ぜんぶ選んでコピーしてください", code_out.text), 1374, 580, 150, 42)
 	list_note = _text(v, "", 19, Color(0.75, 1.0, 0.9))
 	_place(v, list_note, 740, 636, 780, 140)
 	list_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -234,6 +252,13 @@ func _build_edit() -> void:
 	name_edit.text_changed.connect(func(s: String) -> void:
 		if not syncing:
 			room["name"] = s)
+	if OS.has_feature("web"):
+		_place(v, name_edit, 24, 106, 230, 40)
+		_btn(v, "入力", 16, func() -> void:
+			var got := _web_prompt("部屋の名前を入力してください", name_edit.text)
+			if got != "":
+				name_edit.text = got.substr(0, RoomBook.NAME_MAX)
+				room["name"] = name_edit.text, 260, 106, 84, 40)
 	_place(v, _text(v, "横", 20), 362, 112, 30, 30)
 	w_spin = _size_spin(RoomBook.MAX_W)
 	_place(v, w_spin, 394, 106, 96, 40)
