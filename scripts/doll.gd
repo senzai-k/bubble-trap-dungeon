@@ -31,6 +31,8 @@ func copy_from(p) -> String:
 		view.make_current()
 	var err: String = body.apply_skin(p.skin_path) if p.skin_path != "" else ""
 	body.motion = p.motion.duplicate(true)
+	# 置いたときの表情のまま
+	body.set_face_now(p.face_now)
 	bubbled = p.captured and not p.swallowed and p.squeeze == null
 	# 向きと姿勢
 	body.tilt.transform = p.tilt.transform

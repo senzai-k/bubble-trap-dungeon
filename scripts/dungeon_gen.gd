@@ -147,7 +147,7 @@ const TEMPLATES := {
 		"###.###",
 		"#.....#",
 	]},
-	# 迫る泡壁の部屋: 両側から泡の壁が迫る。まん中の組の下は泡だまりで、足場を渡る (crusher.gd)
+	# 迫るシャボン玉の部屋: 両側から泡の群れが寄ってくる。まん中の組の下は泡だまりで、足場を渡る (crusher.gd)
 	"crusher": {"open": [0, 2], "set": "crusher", "w": 0, "rows": [
 		"#..g..#",
 		"##...##",
@@ -884,6 +884,15 @@ static func _try(cfg: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 			continue
 		if place.call(info, "R", false):
 			fountain_left -= 1
+	# 泡ほどきの香水: 泉と同じく、別々の部屋に
+	var remedy_left: int = cfg.get("remedies", 0)
+	for info in _shuffled(room_info, rng):
+		if remedy_left <= 0:
+			break
+		if info["rooms"].has(start_r) or info["set"] != "":
+			continue
+		if place.call(info, "l", false):
+			remedy_left -= 1
 
 	# ---- 追加の敵と、壁の泡大砲・送風機 ----
 	var extra_e: float = cfg.get("extra_enemies", 0.0)

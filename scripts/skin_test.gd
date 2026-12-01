@@ -2,6 +2,7 @@ extends RefCounted
 # 開発用: キャラクターモデル読み込みのテスト用に、小さな PMX ファイル (箱でできた人形) を書き出す
 #  MMD と同じく左手系・顔は -Z 向き・身長およそ 20 (MMD の単位)。腕は A ポーズ (35 度開く)。
 #  鼻 (赤い箱) が顔の前についているので、向きが正しいか画面で確かめられる。
+#  with_face にすると、目・口・ふだんは見えない頬と、表情 (頂点・グループ・材質・ボーンのモーフ) がつく。
 
 
 class W:
@@ -40,7 +41,7 @@ static func _box(verts: Array, faces: Array, c: Vector3, e: Vector3, bs: Basis, 
 		faces.append_array([base, base + 1, base + 2, base, base + 2, base + 3])
 
 
-static func write_test_pmx(path: String, tex_rel: String) -> void:
+static func write_test_pmx(path: String, tex_rel: String, with_face: bool = false) -> void:
 	var verts_a: Array = []   # 材質0 (体: テクスチャつき)
 	var faces_a: Array = []
 	var verts_b: Array = []   # 材質1 (手足と頭)
@@ -74,6 +75,16 @@ static func write_test_pmx(path: String, tex_rel: String) -> void:
 	_box(verts_b, faces_b, Vector3(-1.2, 4, 0), Vector3(0.9, 4, 0.9), Basis(), 7)
 	_box(verts_b, faces_b, Vector3(1.2, 4, 0), Vector3(0.9, 4, 0.9), Basis(), 9)
 
+	var verts_c: Array = []   # 材質2 (目と口)
+	var faces_c: Array = []
+	var verts_d: Array = []   # 材質3 (頬: ふだんは見えない)
+	var faces_d: Array = []
+	if with_face:
+		for sx in [-1.0, 1.0]:
+			_box(verts_c, faces_c, Vector3(0.9 * sx, 18.9, -2.08), Vector3(0.38, 0.38, 0.06), Basis(), 2)
+			_box(verts_d, faces_d, Vector3(1.35 * sx, 17.9, -2.06), Vector3(0.45, 0.24, 0.04), Basis(), 2)
+		_box(verts_c, faces_c, Vector3(0, 17.1, -2.08), Vector3(0.6, 0.12, 0.06), Basis(), 2)
+
 	var w := W.new()
 	w.b.put_data("PMX ".to_ascii_buffer())
 	w.b.put_float(2.0)
@@ -84,7 +95,7 @@ static func write_test_pmx(path: String, tex_rel: String) -> void:
 	w.text("test doll")
 	w.text("")
 	w.text("")
-	var all_v := verts_a + verts_b
+	var all_v := verts_a + verts_b + verts_c + verts_d
 	w.b.put_32(all_v.size())
 	for v in all_v:
 		w.v3(v[0])
@@ -95,18 +106,27 @@ static func write_test_pmx(path: String, tex_rel: String) -> void:
 		w.b.put_8(v[3])
 		w.b.put_float(1.0)
 	var off := verts_a.size()
-	w.b.put_32(faces_a.size() + faces_b.size())
+	var off_c := off + verts_b.size()
+	var off_d := off_c + verts_c.size()
+	w.b.put_32(faces_a.size() + faces_b.size() + faces_c.size() + faces_d.size())
 	for f in faces_a:
 		w.b.put_u16(f)
 	for f in faces_b:
 		w.b.put_u16(off + int(f))
+	for f in faces_c:
+		w.b.put_u16(off_c + int(f))
+	for f in faces_d:
+		w.b.put_u16(off_d + int(f))
 	w.b.put_32(1)
 	w.text(tex_rel)
-	w.b.put_32(2)
-	for mi in 2:
+	var colors := [Color(1, 1, 1, 1), Color(0.95, 0.75, 0.7, 1), Color(0.12, 0.08, 0.2, 1), Color(1.0, 0.25, 0.4, 0.0)]
+	var counts := [faces_a.size(), faces_b.size(), faces_c.size(), faces_d.size()]
+	var nmat := 4 if with_face else 2
+	w.b.put_32(nmat)
+	for mi in nmat:
 		w.text("材質%d" % mi)
 		w.text("")
-		w.v4(Color(1, 1, 1, 1) if mi == 0 else Color(0.95, 0.75, 0.7, 1))
+		w.v4(colors[mi])
 		w.v3(Vector3.ZERO)
 		w.b.put_float(5.0)
 		w.v3(Vector3(0.5, 0.5, 0.5))
@@ -119,7 +139,7 @@ static func write_test_pmx(path: String, tex_rel: String) -> void:
 		w.b.put_u8(1)
 		w.b.put_u8(0)
 		w.text("")
-		w.b.put_32(faces_a.size() if mi == 0 else faces_b.size())
+		w.b.put_32(counts[mi])
 	w.b.put_32(bones.size())
 	for bn in bones:
 		w.text(bn[0])
@@ -129,10 +149,73 @@ static func write_test_pmx(path: String, tex_rel: String) -> void:
 		w.b.put_32(0)
 		w.b.put_u16(0x0002 | 0x0008 | 0x0010)
 		w.v3(Vector3(0, 1, 0))
-	w.b.put_32(0)   # モーフ
+	if not with_face:
+		w.b.put_32(0)   # モーフ
+	else:
+		w.b.put_32(5)
+		# まばたき (頂点): 目の上下を、まん中へ寄せる
+		var blink: Array = []
+		for i in verts_c.size():
+			var v: Vector3 = verts_c[i][0]
+			if v.y > 18.0:
+				blink.append([off_c + i, Vector3(0, (18.9 - v.y) * 0.9, 0)])
+		_vertex_morph(w, "まばたき", 2, blink)
+		# あ (頂点): 口の下側を下げる
+		var open: Array = []
+		for i in verts_c.size():
+			var v: Vector3 = verts_c[i][0]
+			if v.y < 17.15:
+				open.append([off_c + i, Vector3(0, -0.55, 0)])
+		_vertex_morph(w, "あ", 3, open)
+		# 笑い (グループ): まばたき 0.8 + あ 0.4
+		w.text("笑い")
+		w.text("")
+		w.b.put_u8(2)
+		w.b.put_u8(0)
+		w.b.put_32(2)
+		w.b.put_8(0)
+		w.b.put_float(0.8)
+		w.b.put_8(1)
+		w.b.put_float(0.4)
+		# 頬染め (材質): 頬の材質の濃さを足す
+		w.text("頬染め")
+		w.text("")
+		w.b.put_u8(4)
+		w.b.put_u8(8)
+		w.b.put_32(1)
+		w.b.put_8(3)
+		w.b.put_u8(1)                       # 足し算
+		w.v4(Color(0, 0, 0, 1))
+		w.v3(Vector3.ZERO)
+		w.b.put_float(0.0)
+		w.v3(Vector3.ZERO)
+		w.v4(Color(0, 0, 0, 0))
+		w.b.put_float(0.0)
+		for k in 3:
+			w.v4(Color(0, 0, 0, 0))
+		# 首かしげ (ボーン): 動かせない種類 (一覧に出ない)
+		w.text("首かしげ")
+		w.text("")
+		w.b.put_u8(4)
+		w.b.put_u8(2)
+		w.b.put_32(1)
+		w.b.put_8(2)
+		w.v3(Vector3.ZERO)
+		w.v4(Color(0, 0, 0, 1))
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	f.store_buffer(w.b.data_array)
 	f.close()
+
+
+static func _vertex_morph(w: W, name: String, panel: int, list: Array) -> void:
+	w.text(name)
+	w.text("")
+	w.b.put_u8(panel)
+	w.b.put_u8(1)
+	w.b.put_32(list.size())
+	for e in list:
+		w.b.put_u16(e[0])
+		w.v3(e[1])
 
 
 static func write_test_texture(path: String) -> void:

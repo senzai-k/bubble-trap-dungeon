@@ -3,7 +3,7 @@ extends Node3D
 #  連打 (か QTE) で膜を押し返すと、包まれずに抜け出せる。抜け出せなかったときは泡の中 (膜の効果もうつる)。
 #  使い方: Squeeze.make(game, style, anchor, 設定) → player.start_squeeze(…)。
 #    style  "sides" 両側から / "converge" いろいろな向きから集まる / "above" 上から押し倒される /
-#           "walls" 迫る壁に挟まれる (膜は壁の側が描く。抜け出せず、決まった時間で終わる)
+#           "walls" 迫る泡の群れに挟まれる (泡は部屋の側が描く。抜け出せず、決まった時間で終わる)
 #    mode   "mash" 連打 / "qte" 出たキーを順に押す / "pinned" 抵抗できない (wait 秒)
 #  体は変形させず、膜のほうがへこむ (shaders/squeeze.gdshader)。
 #  終わると on_end(結果) を呼ぶ: "free" 抜け出した / "wrapped" 包まれた / "released" ほかの理由で終わった (護符・C・やり直し)。
@@ -21,6 +21,11 @@ const QTE_MISS := 2                      # この回数まちがえる (間に�
 const QTE_T := [1.7, 2.4, 3.4, 999.0]    # 1 つのキーの制限時間
 const QTE_KEYS := ["move_f", "move_l", "move_b", "move_r", "jump"]
 const QTE_NAMES := {"move_f": "W", "move_l": "A", "move_b": "S", "move_r": "D", "jump": "SPACE"}
+# むにゅむにゅ: 連打に合わせて膜がばねのように揺れる
+const JIG_KICK := 2.0        # 1 回の連打で加える勢い
+const JIG_K := 190.0         # ばねの強さ (大きいほど、こまかく揺れる)
+const JIG_DAMP := 7.5        # 揺れのおさまりやすさ
+const JIG_MAX := 0.16        # 揺れの大きさの上限 (m)。体から離れすぎないように
 
 var game
 var style := "sides"
@@ -49,6 +54,11 @@ var done := false
 var t := 0.0
 var squeak_t := 0.0
 var membranes: Array = []      # {node, mat, dir, radius, scale, near, far, y, wob}
+var jig := 0.0                 # むにゅむにゅの揺れ (押し返すと +、はね返って -)
+var jig_v := 0.0
+var sway := 0.0                # 左右 (向かい合う膜) が交互にむにゅっとする揺れ
+var sway_v := 0.0
+var sway_side := 1.0
 
 
 static func make(g, st: String, at: Vector3, props: Dictionary = {}) -> Node3D:
@@ -145,37 +155,67 @@ func _build() -> void:
 	match style:
 		"sides":
 			var a := Vector3(axis.x, 0, axis.z).normalized()
-			_add_membrane(a, Vector3(0.85, 1.4, 1.25), 0.72, 1.45, 0.98, _color(0))
-			_add_membrane(-a, Vector3(0.85, 1.4, 1.25), 0.72, 1.45, 0.98, _color(1))
+			_add_membrane(a, Vector3(0.85, 1.4, 1.25), 0.9, 1.17, 0.98, _color(0))
+			_add_membrane(-a, Vector3(0.85, 1.4, 1.25), 0.9, 1.17, 0.98, _color(1))
 		"converge":
 			var n := 6
 			for i in n:
 				var ang := TAU * i / float(n) + yaw
 				var d := Vector3(cos(ang), 0.0, sin(ang))
 				var h := 0.65 if i % 2 == 0 else 1.35
-				_add_membrane(d, Vector3(0.62, 0.68, 0.68), 0.66, 1.75, h, _color(i))
-			_add_membrane(Vector3.UP, Vector3(0.6, 0.8, 0.8), 0.62, 1.7, 1.5, _color(2))
+				_add_membrane(d, Vector3(0.62, 0.68, 0.68), 0.7, 0.96, h, _color(i))
+			_add_membrane(Vector3.UP, Vector3(0.6, 0.8, 0.8), 0.82, 1.08, 1.5, _color(2))
 		"above":
-			_add_membrane(Vector3.UP, Vector3(1.05, 1.5, 1.5), 1.2, 2.5, 0.3, _color(0))
+			_add_membrane(Vector3.UP, Vector3(1.05, 1.5, 1.5), 1.1, 1.4, 0.3, _color(0))
 
 
 func _update_membranes(delta: float) -> void:
 	var p = game.player
 	var cap: Array = body_capsule(p)
 	var shake: float = p.cap_pulse if p.squeeze == self else 0.0
-	for m in membranes:
+	for i in membranes.size():
+		var m: Dictionary = membranes[i]
 		var d: Vector3 = m["dir"]
+		var wob: float = m["wob"]
+		# 向かい合う膜が交互に押しつけてくる向き (+1 / -1)
+		var turn := 1.0 if i % 2 == 0 else -1.0
 		var off: float = lerpf(float(m["far"]), float(m["near"]), clampf(press, 0.0, 1.0))
-		off += sin(t * 3.1 + float(m["wob"])) * 0.035 + shake * 0.16
+		# 何もしていなくても、ゆっくり押したりゆるめたりする
+		off += sin(t * 2.3 + (0.0 if i % 2 == 0 else PI)) * 0.025 + sin(t * 3.1 + wob) * 0.015
+		off += jig * 0.7 + sway * turn
 		var node: MeshInstance3D = m["node"]
-		var at: Vector3 = anchor + Vector3(0, float(m["y"]), 0) + d * off
+		# 体の表面をこするように、上下にもむにっと動く
+		var lift := Vector3(0, sway * turn * 0.7 + sin(t * 1.9 + wob) * 0.03, 0) if absf(d.y) < 0.5 else Vector3.ZERO
+		var at: Vector3 = anchor + Vector3(0, float(m["y"]), 0) + d * off + lift
 		node.global_position = at
 		var sc: Vector3 = m["scale"]
-		var squash := 1.0 + sin(t * 5.3 + float(m["wob"])) * 0.025
-		node.scale = Vector3(sc.x, sc.y * squash, sc.z * (2.0 - squash))
+		# ぷるんと形も変わる (押しつけた向きにつぶれると、まわりへ広がる)
+		var squash := 1.0 + sin(t * 5.3 + wob) * 0.02 - jig * 0.55 - sway * turn * 0.4
+		var along := clampf(1.0 + jig * 0.45 + sway * turn * 0.35, 0.85, 1.15)
+		node.scale = Vector3(sc.x * along, sc.y * squash, sc.z * (2.0 - squash))
 		var mat: ShaderMaterial = m["mat"]
 		set_body(mat, cap[0], cap[1], cap[2])
 		mat.set_shader_parameter("pulse", shake)
+
+
+# 連打に合わせて、むにゅっと揺らす (膜の閉じぐあいは変えない)
+func kick(amount: float = 1.0) -> void:
+	var k := JIG_KICK * clampf(amount, 0.0, 2.0)
+	jig_v += k * 0.6
+	sway_side = -sway_side
+	sway_v += k * sway_side
+
+
+func _jiggle(delta: float) -> void:
+	# 処理が重いコマでも、ばねが暴れないように刻んで計算する
+	var left := minf(delta, 0.1)
+	while left > 0.0:
+		var step := minf(left, 1.0 / 120.0)
+		left -= step
+		jig_v += (-JIG_K * jig - JIG_DAMP * jig_v) * step
+		jig = clampf(jig + jig_v * step, -JIG_MAX, JIG_MAX)
+		sway_v += (-JIG_K * 0.7 * sway - JIG_DAMP * sway_v) * step
+		sway = clampf(sway + sway_v * step, -JIG_MAX, JIG_MAX)
 
 
 # ---- プレイヤーから呼ぶ ----
@@ -189,6 +229,13 @@ func player_tick(delta: float) -> void:
 	p.velocity = Vector3.ZERO
 	p.cap_pulse = move_toward(p.cap_pulse, 0.0, delta * 4.0)
 	if mode == "pinned":
+		# 抜け出せないけれど、もがけば泡はむにゅむにゅ動く
+		var tried := 0
+		for a in p.STRUGGLE_ACTIONS:
+			if p._just(a):
+				tried += 1
+		if tried > 0:
+			wriggle()
 		press = move_toward(press, 1.0, delta * 3.0)
 		left_t -= delta
 		if left_t <= 0.0:
@@ -224,15 +271,34 @@ func _tick_mash(delta: float) -> void:
 		finish("wrapped")
 
 
+# もがく (抜け出せない挟まれ方でも、むにゅむにゅ揺れる)
+func wriggle() -> void:
+	if done:
+		return
+	var p = game.player
+	kick()
+	p.cap_pulse = 1.0
+	p._say("struggle")
+	if squeak_t <= 0.0:
+		squeak_t = 0.07
+		game.sfx.play("squeak", -8.0, randf_range(0.75, 1.05))
+
+
 # 膜を押し返す (連打 1 回ぶん = 1.0)
 func push_back(amount: float) -> void:
-	if done or mode != "mash":
+	if done:
+		return
+	if mode == "pinned":
+		wriggle()
+		return
+	if mode != "mash":
 		return
 	var p = game.player
 	var step: float = PRESS_STEP / p.film_mult()
 	if p.has_status("hypno"):
 		step *= 0.6
 	press -= step * amount
+	kick(amount)
 	p.cap_pulse = 1.0
 	p._say("struggle")
 	if squeak_t <= 0.0:
@@ -281,6 +347,7 @@ func qte_input(action: String) -> void:
 	var p = game.player
 	if action == qte_key:
 		qte_done += 1
+		kick(1.5)
 		p.cap_pulse = 1.0
 		p._say("struggle")
 		game.sfx.play("squeak", -5.0, 0.9 + 0.12 * qte_done)
@@ -296,6 +363,7 @@ func qte_input(action: String) -> void:
 
 func _qte_fail() -> void:
 	qte_miss += 1
+	kick(0.6)
 	game.sfx.play("blub", -4.0, 0.7)
 	if qte_miss >= QTE_MISS and not endless():
 		press = 1.0
@@ -340,4 +408,5 @@ func _process(delta: float) -> void:
 	var p = game.player
 	if p.squeeze != self:
 		return
+	_jiggle(delta)
 	_update_membranes(delta)

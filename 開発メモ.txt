@@ -74,7 +74,7 @@
   scripts/photo.gd        撮影モード (H P F G F2 などのキー)
   scripts/bubble_loop.gd  巡回の回廊 (回るシャボン玉)。床のくぼみは hollow.gd
   scripts/squeeze.gd      膜に挟まれる状態 (連打 / QTE)。膜がへこむのは shaders/squeeze.gdshader
-  scripts/squeeze_way.gd  泡壁の細道。迫る泡壁の部屋は crusher.gd
+  scripts/squeeze_way.gd  泡壁の細道。迫るシャボン玉の部屋は crusher.gd
   scripts/converge_trap.gd 寄せ集まる泡の罠。スライム包囲は slime_ring.gd
   scripts/tower.gd        泡の大塔 (下がる水面・下からは抜けられる足場・上昇する泡)
   scripts/seal_gate.gd    封印の間 (出口の魔法陣の封印)。封印の泡は seal_orb.gd

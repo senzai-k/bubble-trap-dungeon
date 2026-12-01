@@ -97,12 +97,17 @@ func _open(p) -> void:
 			opts.append("charm")
 			opts.append("charm")
 		opts.append("ember")
+		if p.remedies < p.REMEDY_MAX:
+			opts.append("remedy")
 		match opts[randi() % opts.size()]:
 			"charm":
 				p.charms += 1
 				game.message("「泡除けの護符」を手に入れた! (Q: 閉じ込められたとき即脱出)")
 			"ember":
 				game.add_ember()
+			"remedy":
+				p.remedies += 1
+				game.message("「泡ほどきの香水」を手に入れた! (R: 体についた泡が、ランダムに 1 つ〜全部ほどける)", 4.0)
 			"spread":
 				p.spread_t = 30.0
 				game.message("「散弾針」を手に入れた! 30秒間、針を3本ずつ投げられる!")

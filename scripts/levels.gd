@@ -7,6 +7,7 @@ extends RefCounted
 #   # 壁          . 床          S スタート      E 次の層への魔法陣
 #   D 虹の膜の扉 (虹のしずく1つで開く)          k 虹のしずく (鍵)
 #   h 気力の薬    c 泡除けの灯火 (復活地点)     T 宝箱   M ミミック
+#   l 泡ほどきの香水 (R で使う。体の泡がランダムに 1 つ〜全部ほどける。ランダムの層の数は "remedies")
 #   ^ 泡噴出孔    P 感圧板      x 隠しスイッチ  t 落とし穴
 #   ~ 石けん床    f 泡沼        p 穴 (泡だまり) b 細い橋
 #   : 泡風呂 (腰までの泡。歩くと遅く、泡がくっつく)
@@ -86,7 +87,7 @@ const FLOORS := [
 		"patrol_kinds": ["capture"],
 		"turret_modes": ["track"],
 		"gen": {
-			"w": 4, "h": 2, "keys": 1, "checkpoints": 1, "potions": 1, "fountains": 1, "loops": 0.2,
+			"w": 4, "h": 2, "keys": 1, "checkpoints": 1, "potions": 1, "fountains": 1, "remedies": 1, "loops": 0.2,
 			"set_pieces": ["slope", "fork"],
 			"traps": {"^": 3, "v": 1, "P": 3, "x": 3, "t": 2, "C": 3, "n": 1, "&": 2, ".": 3},
 			"enemies": {"s": 4, "K": 3, "Z": 2, ".": 1},
@@ -118,7 +119,7 @@ const FLOORS := [
 		"patrol_kinds": ["capture", "return"],
 		"turret_modes": ["track", "track", "spin", "lob"],
 		"gen": {
-			"w": 6, "h": 3, "keys": 1, "checkpoints": 2, "potions": 2, "fountains": 2, "loops": 0.2,
+			"w": 6, "h": 3, "keys": 1, "checkpoints": 2, "potions": 2, "fountains": 2, "remedies": 1, "loops": 0.2,
 			"set_pieces": ["athletic", "chase", "wind", "bubblemaze", "trail", "fork", "loop", "squeeze"],
 			"traps": {"^": 3, "v": 2, "P": 3, "x": 2, "t": 2, "C": 3, "O": 2, "n": 2, "&": 3, "@": 2, "{": 2, ".": 3},
 			"enemies": {"s": 3, "m": 2, "K": 3, "J": 2, "Z": 2, "r": 1, "L": 2, "d": 1, ".": 1},
@@ -341,7 +342,7 @@ const FLOORS := [
 		"patrol_kinds": ["capture", "return", "return"],
 		"turret_modes": ["track", "spin", "lob", "lob"],
 		"gen": {
-			"w": 7, "h": 3, "keys": 2, "checkpoints": 3, "potions": 2, "fountains": 2, "loops": 0.2,
+			"w": 7, "h": 3, "keys": 2, "checkpoints": 3, "potions": 2, "fountains": 2, "remedies": 2, "loops": 0.2,
 			"set_pieces": ["bridge", "slope", "chase", "athletic", "wind", "bubblemaze", "trail", "fork", "loop", "squeeze", "crusher"],
 			"traps": {"^": 3, "v": 2, "P": 3, "x": 3, "t": 3, "C": 3, "O": 2, "n": 3, "&": 3, "@": 3, "{": 3, ".": 2},
 			"enemies": {"s": 3, "m": 3, "K": 3, "J": 3, "Z": 3, "r": 2, "L": 3, "d": 2, ".": 1},

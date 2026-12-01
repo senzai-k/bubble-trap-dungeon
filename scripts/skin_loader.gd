@@ -4,7 +4,9 @@ extends RefCounted
 #  置き場所: プロジェクトフォルダ (またはゲームの exe と同じ場所) の skins フォルダ。
 #            MMD モデルはテクスチャ画像ごとフォルダのまま入れてよい (2階層下まで探す)。
 #  手足は「右腕・左腕・右足・左足」(VRM は humanoid の情報、glb はボーン名から推測) を動かす。
+#  表情 (MMD のモーフ / VRM の表情 / シェイプキー) は face_rig.gd で動かす。
 
+const FaceRig = preload("res://scripts/face_rig.gd")
 const TARGET_H := 1.62      # 読み込んだモデルをこの身長 (m) にそろえる
 const EXTS := ["pmx", "vrm", "glb", "gltf"]
 const LIMBS := ["arm_r", "arm_l", "leg_r", "leg_l"]
@@ -173,7 +175,7 @@ static func display_name(path: String) -> String:
 
 
 # ---- 読み込み ----
-# 戻り値: {"root": Node3D, "skeleton": Skeleton3D or null, "bones": {limb: bone index}, "error": String}
+# 戻り値: {"root": Node3D, "skeleton": Skeleton3D or null, "bones": {limb: bone index}, "face": FaceRig or null, "error": String}
 static func load_skin(path: String) -> Dictionary:
 	var ext := path.get_extension().to_lower()
 	var res: Dictionary
@@ -223,7 +225,13 @@ static func _aabb(n: Node, xf: Transform3D) -> AABB:
 	var t := xf
 	if n is Node3D:
 		t = xf * (n as Node3D).transform
-	if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
+	if n is MeshInstance3D and n.has_meta("fit_aabb"):
+		# 表情のメッシュ: 普段は見えない材質を、身長の計算に入れない
+		var fit: AABB = n.get_meta("fit_aabb")
+		if fit.size != Vector3.ZERO:
+			out = t * fit
+			first = false
+	elif n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
 		var a: AABB = t * (n as MeshInstance3D).mesh.get_aabb()
 		out = a
 		first = false
@@ -273,7 +281,8 @@ static func _load_gltf(path: String) -> Dictionary:
 	# アニメーション再生機は止めておく (手足はこちらで動かす)
 	for ap in scene.find_children("*", "AnimationPlayer", true, false):
 		(ap as AnimationPlayer).stop()
-	return {"root": root, "skeleton": sk, "bones": bones, "error": ""}
+	var face: RefCounted = FaceRig.from_gltf(scene, st.json)
+	return {"root": root, "skeleton": sk, "bones": bones, "face": null if face.is_empty() else face, "error": ""}
 
 
 static func _find_skeleton(n: Node) -> Skeleton3D:
@@ -640,6 +649,21 @@ static func _load_pmx(path: String) -> Dictionary:
 	for i in nb:
 		skin.add_bind(i, Transform3D(Basis(), -(bpos[i] as Vector3)))
 
+	# 表情 (モーフ)。ボーンの後ろに並んでいる。読めなければ、表情なしで続ける
+	var rig: RefCounted = FaceRig.new()
+	rig.pmx_morphs = _pmx_morphs(r, vs)
+	var moved := {}        # 頂点モーフで動く頂点
+	var tinted := {}       # 材質モーフで変わる材質
+	for mo in rig.pmx_morphs:
+		for v in mo.get("ids", PackedInt32Array()):
+			moved[v] = true
+		for e in mo.get("mats", []):
+			if int(e["mat"]) >= 0:
+				tinted[int(e["mat"])] = true
+	var face_mesh_surfaces: Array = []
+	var fit := AABB()
+	var fit_any := false
+
 	# 材質ごとにメッシュの面を作る
 	var mesh := ArrayMesh.new()
 	var remap := PackedInt32Array()
@@ -648,12 +672,21 @@ static func _load_pmx(path: String) -> Dictionary:
 	var start := 0
 	var base := path.get_base_dir()
 	var tex_cache := {}
-	for m in mats:
+	for mat_i in mats.size():
+		var m: Dictionary = mats[mat_i]
 		var cnt: int = m["count"]
 		var dif: Color = m["diffuse"]
-		if dif.a < 0.01 or cnt < 3:
+		# 普段は見えない材質 (頬染めなど) は、材質モーフで出せるものだけ作る
+		if cnt < 3 or (dif.a < 0.01 and not tinted.has(mat_i)) or start + cnt > ni:
 			start += cnt
 			continue
+		var is_face := tinted.has(mat_i)
+		if not is_face and not moved.is_empty():
+			for k in cnt:
+				if moved.has(ind[start + k]):
+					is_face = true
+					break
+		var local_ids := {}
 		var sp := PackedVector3Array()
 		var sn := PackedVector3Array()
 		var su := PackedVector2Array()
@@ -674,6 +707,9 @@ static func _load_pmx(path: String) -> Dictionary:
 					sb.append(bi[v * 4 + q])
 					sw.append(bw[v * 4 + q])
 			si[k] = remap[v]
+		if is_face:
+			for v in touched:
+				local_ids[v] = remap[v]
 		for v in touched:
 			remap[v] = -1
 		if flip:
@@ -691,23 +727,136 @@ static func _load_pmx(path: String) -> Dictionary:
 		arr[Mesh.ARRAY_BONES] = sb
 		arr[Mesh.ARRAY_WEIGHTS] = sw
 		arr[Mesh.ARRAY_INDEX] = si
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-		mesh.surface_set_material(mesh.get_surface_count() - 1, _pmx_material(m, tex_paths, base, tex_cache))
+		var made: StandardMaterial3D = _pmx_material(m, tex_paths, base, tex_cache)
+		if is_face:
+			var outline: Material = made.next_pass
+			if tinted.has(mat_i):
+				if made.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
+					made.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
+				if dif.a <= 0.5:
+					made.next_pass = null
+			face_mesh_surfaces.append({"arrays": arr, "ids": local_ids, "material": made, "mat_index": mat_i,
+				"base": made.albedo_color, "outline": outline})
+			if dif.a >= 0.01:
+				for q in sp:
+					if fit_any:
+						fit = fit.expand(q)
+					else:
+						fit = AABB(q, Vector3.ZERO)
+						fit_any = true
+		else:
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+			mesh.surface_set_material(mesh.get_surface_count() - 1, made)
 		start += cnt
-	if mesh.get_surface_count() == 0:
+	if mesh.get_surface_count() == 0 and face_mesh_surfaces.is_empty():
 		return {"error": "表示できる面がありませんでした"}
 	var mi := MeshInstance3D.new()
 	mi.name = "Body"
 	mi.mesh = mesh
 	mi.skin = skin
-	sk.add_child(mi)
-	mi.skeleton = NodePath("..")
+	if mesh.get_surface_count() > 0:
+		sk.add_child(mi)
+		mi.skeleton = NodePath("..")
+	else:
+		mi.free()
+	var face: RefCounted = null
+	if not face_mesh_surfaces.is_empty():
+		var fm := MeshInstance3D.new()
+		fm.name = "Face"
+		fm.skin = skin
+		fm.set_meta("fit_aabb", fit)
+		sk.add_child(fm)
+		fm.skeleton = NodePath("..")
+		rig.face_mi = fm
+		rig.surfaces = face_mesh_surfaces
+		rig.finish_pmx()
+		rig.prepare([])
+		if not rig.is_empty():
+			face = rig
 	var inner := Node3D.new()
 	inner.add_child(sk)
 	var root := Node3D.new()
 	root.add_child(inner)
 	var bones: Dictionary = _guess_bones(sk)
-	return {"root": root, "skeleton": sk, "bones": bones, "error": ""}
+	return {"root": root, "skeleton": sk, "bones": bones, "face": face, "error": ""}
+
+
+# PMX のモーフを読む (r はボーンの直後を指していること)。途中でおかしくなったら、そこまでで打ち切る
+static func _pmx_morphs(r: Pmx, vs: int) -> Array:
+	var out: Array = []
+	var total := r.b.get_size()
+	if r.b.get_position() + 4 > total:
+		return out
+	var ms: int = r.sz[3]    # 材質の番号の大きさ
+	var bs: int = r.sz[4]    # ボーン
+	var os_: int = r.sz[5]   # モーフ
+	var rs: int = r.sz[6]    # 剛体
+	var count := r.b.get_32()
+	if count < 0 or count > 4000:
+		return out
+	for n in count:
+		if r.b.get_position() + 10 > total:
+			break
+		var name := r.text()
+		r.text()
+		var panel := r.b.get_u8()
+		var type := r.b.get_u8()
+		var num := r.b.get_32()
+		var size := _pmx_offset_size(type, vs, ms, bs, os_, rs)
+		if size <= 0 or num < 0 or r.b.get_position() + num * size > total:
+			break
+		var mo := {"name": name, "group": panel, "type": "other"}
+		match type:
+			0:
+				var subs: Array = []
+				for i in num:
+					var k := r.idx(os_)
+					subs.append([k, r.b.get_float()])
+				mo["type"] = "group"
+				mo["subs"] = subs
+			1:
+				var ids := PackedInt32Array()
+				var offs := PackedVector3Array()
+				ids.resize(num)
+				offs.resize(num)
+				for i in num:
+					ids[i] = r.vidx(vs)
+					offs[i] = _cv(r.v3())
+				mo["type"] = "vertex"
+				mo["ids"] = ids
+				mo["offs"] = offs
+			8:
+				var list: Array = []
+				for i in num:
+					var mat := r.idx(ms)
+					var op := r.b.get_u8()
+					var dif := r.v4()
+					r.b.seek(r.b.get_position() + size - ms - 1 - 16)
+					list.append({"mat": mat, "op": op, "color": dif})
+				mo["type"] = "material"
+				mo["mats"] = list
+			_:
+				r.b.seek(r.b.get_position() + num * size)
+		out.append(mo)
+	return out
+
+
+# モーフのずれ 1 つぶんの大きさ (バイト)。知らない種類は -1
+static func _pmx_offset_size(type: int, vs: int, ms: int, bs: int, os_: int, rs: int) -> int:
+	match type:
+		0, 9:
+			return os_ + 4
+		1:
+			return vs + 12
+		2:
+			return bs + 28
+		3, 4, 5, 6, 7:
+			return vs + 16
+		8:
+			return ms + 1 + 16 + 12 + 4 + 12 + 16 + 4 + 16 + 16 + 16
+		10:
+			return rs + 1 + 24
+	return -1
 
 
 static func _pmx_material(m: Dictionary, tex_paths: Array, base: String, cache: Dictionary) -> StandardMaterial3D:

@@ -4,6 +4,10 @@ extends Node3D
 #  ・足場は「下からはすり抜けて乗れるが、上からは抜けられない」。大きな踊り場は、ふちを回りこんで降りる。
 #  ・水面から、上昇するシャボン玉がのぼってくる (針で割れる)。当たると包まれて、何段か上の足場までゆっくり戻される。
 #    水に落ちたときも、泡に包まれて、直前に立っていた足場まで戻される。勢いよく打ち上げることはしない。
+#  ・上からは泡の天井がゆっくり下りてくる。追いつかれると泡に包み込まれて、下の足場へ運ばれる (上で待ってはいられない)。
+#  ・ピンク色の「もろい足場」は、乗っているとすぐ消える。ふつうの足場も、長く乗っていると消える (しばらくすると戻る)。
+#    踊り場といちばん上の足場は消えない。
+#  ・「跳ねる泡の足場」は、乗るとぽよんと弾む。
 
 const FX = preload("res://scripts/fx.gd")
 const CELL := 4.0
@@ -29,6 +33,25 @@ const RISE_GAP := [2.2, 3.6] # 出てくる間隔
 const RISE_MAX := 6
 const BACK_STEPS := 3        # 上昇するシャボン玉に当たると戻される段数
 const CARRY_SPEED := 3.2     # 運び戻される速さ (ゆっくり)
+
+const FRAGILE_AT := [3, 6, 10, 14]   # もろい足場になる段
+const BOUNCE_AT := [2, 7, 13]        # 跳ねる泡の足場になる段
+const FRAGILE_HOLD := 2.2            # もろい足場は、合わせてこの秒数乗ると消える
+const STALE_HOLD := 7.0              # ふつうの足場が消えるまでの秒数
+const PAD_BACK := 4.5                # 消えた足場が戻るまでの秒数
+const PAD_COOL := 0.5                # 降りている間は、この速さで乗っていた時間が戻る (秒 / 秒)
+const BOUNCE_V := 9.0                # 跳ねる足場の跳ね上がり (およそ 1.9m。段ひとつぶんは上がれる)
+const BOUNCE_V_JUMP := 10.4          # 弾む瞬間に SPACE を押していると、少し高く
+
+const CEIL_START := TOP_H + 6.6      # 泡の天井のはじめの高さ
+const CEIL_WAIT := 12.0              # 下りはじめるまで
+const CEIL_SPEED := 0.4              # 下りる速さ (m/秒)。水面より少し遅い
+const CEIL_MIN := 4.4                # ここより下へは下りない (下りきったら、もう包まれない)
+const CEIL_LIFT := 2.6               # 誰かを包んだあと、いったん上がる高さ
+const CEIL_REST := 3.0               # そのあと、また下りはじめるまで
+const CEIL_ROOM := 3.3               # 足場の上に、これだけ空いていれば立てる
+const CEIL_HURT := 6.0               # 包まれたときに減る気力
+const CEIL_N := 196                  # 天井の泡の数 (14 × 14)
 
 # 一方通行の足場の当たりは、カメラがすり抜ける別の層に置く
 const PLATFORM_LAYER := 4
@@ -78,7 +101,18 @@ class Riser extends Node3D:
 
 
 var game
-var pads: Array = []        # {at: Vector3 (上の面のまん中), half: Vector2, body, col, step}
+var pads: Array = []        # {at: Vector3 (上の面のまん中), half: Vector2, body, col, step, kind, look, skin, held, gone, squash}
+var ceil_y := CEIL_START
+var ceil_wait := CEIL_WAIT
+var ceil_warned := false
+var ceil_on := true         # テスト用: false で泡の天井を止める
+var fade_on := true         # テスト用: false で足場が消えない
+var bounce_on := true       # テスト用: false で跳ねない
+var lid: MultiMeshInstance3D
+var lid_base: Array = []
+var lid_film: MeshInstance3D
+var bounce_cd := 0.0
+var last_pos := Vector3.INF
 var water_y := WATER_START
 var wait := WATER_WAIT
 var rise_cd := 4.0
@@ -124,6 +158,7 @@ func _ready() -> void:
 		_add_pad(step_pos(i), Vector2(size, size) * 0.5, deck_mat if deck else stone, i)
 	_build_walls()
 	_build_water()
+	_build_lid()
 	# てっぺんが出発点、まん中の踊り場に灯火
 	lv.start_pos = axis_pos() + step_pos(0)
 	lv.spawn_pickup("checkpoint", axis_pos() + step_pos(CHECK_AT))
@@ -131,10 +166,21 @@ func _ready() -> void:
 		var back: Node3D = lv._add(lv.PickupScript, axis_pos() + step_pos(0) + Vector3(1.5, 0, 0.9), {"kind": "warp", "arena": ""})
 		back.set("warp_cd", 3.0)
 		lv._make_sign(back.position + Vector3(0, 3.0, 0), "ギャラリーへ戻る", 0.5)
-	lv._make_sign(axis_pos() + step_pos(0) + Vector3(0, 3.2, 0), "泡の大塔\n水面が下がると足場が出てくる。いちばん下の魔法陣を目指そう", 0.62)
+	lv._make_sign(axis_pos() + step_pos(0) + Vector3(0, 3.2, 0), "泡の大塔\n下がる水面、下りてくる泡の天井。\nいちばん下の魔法陣を目指そう", 0.62)
+
+
+func _kind_of(step: int) -> String:
+	if FRAGILE_AT.has(step):
+		return "fragile"
+	if BOUNCE_AT.has(step):
+		return "bounce"
+	if step == 0 or DECK_AT.has(step):
+		return "solid"
+	return "stone"
 
 
 func _add_pad(at: Vector3, half: Vector2, mat: Material, step: int) -> void:
+	var kind := _kind_of(step)
 	var body := StaticBody3D.new()
 	body.collision_layer = PLATFORM_LAYER
 	body.collision_mask = 0
@@ -146,17 +192,42 @@ func _add_pad(at: Vector3, half: Vector2, mat: Material, step: int) -> void:
 	col.shape = box
 	col.position.y = -0.15
 	body.add_child(col)
-	FX.mesh(body, FX.box(box.size), mat, Vector3(0, -0.15, 0))
-	# ふちの金の線と、下についた泡 (下からは抜けられる、薄い足場の目印)
-	var trim := FX.mat(Color(1.0, 0.85, 0.5), 0.4, 0.6, 0.5)
-	for s in [-1.0, 1.0]:
-		FX.mesh(body, FX.box(Vector3(half.x * 2.0, 0.06, 0.07)), trim, Vector3(0, 0.0, half.y * s))
-		FX.mesh(body, FX.box(Vector3(0.07, 0.06, half.y * 2.0)), trim, Vector3(half.x * s, 0.0, 0))
+	var look := Node3D.new()
+	body.add_child(look)
+	var skin: StandardMaterial3D = null
+	match kind:
+		"fragile":
+			# もろい足場: 向こうが透ける、うすいピンクの泡の板
+			skin = FX.mat(Color(1.0, 0.62, 0.86, 0.5), 0.2, 0.0, 0.7)
+			FX.mesh(look, FX.box(Vector3(half.x * 2.0, 0.14, half.y * 2.0)), skin, Vector3(0, -0.08, 0))
+			for k in 16:
+				var b := FX.bubble(randf_range(0.18, 0.34), Color(1.0, 0.7, 0.9), 0.55, 0.06)
+				b.position = Vector3(-half.x + 0.42 + (k % 4) * (half.x * 2.0 - 0.84) / 3.0, -0.24, -half.y + 0.42 + (k / 4) * (half.y * 2.0 - 0.84) / 3.0)
+				look.add_child(b)
+		"bounce":
+			# 跳ねる泡の足場: 上が平たい、大きなむにむにのシャボン玉と金の輪
+			var dome := FX.bubble(1.0, Color(1.0, 0.88, 0.4), 0.55, 0.05)
+			(dome.material_override as ShaderMaterial).set_shader_parameter("glow", 1.4)
+			dome.scale = Vector3(half.x * 1.12, 0.46, half.y * 1.12)
+			dome.position.y = -0.42
+			look.add_child(dome)
+			var gold := FX.mat(Color(1.0, 0.82, 0.4), 0.3, 0.6, 1.2)
+			FX.mesh(look, FX.torus(0.62, 0.74), gold, Vector3(0, 0.02, 0), Vector3.ZERO, Vector3(1, 0.3, 1))
+			FX.mesh(look, FX.torus(half.x - 0.12, half.x), gold, Vector3(0, -0.04, 0), Vector3.ZERO, Vector3(1, 0.3, 1))
+		_:
+			FX.mesh(look, FX.box(box.size), mat, Vector3(0, -0.15, 0))
+	if kind != "bounce":
+		# ふちの線と、下についた泡 (下からは抜けられる、薄い足場の目印)
+		var trim := FX.mat(Color(1.0, 0.55, 0.8) if kind == "fragile" else Color(1.0, 0.85, 0.5), 0.4, 0.6, 0.5)
+		for s in [-1.0, 1.0]:
+			FX.mesh(look, FX.box(Vector3(half.x * 2.0, 0.06, 0.07)), trim, Vector3(0, 0.0, half.y * s))
+			FX.mesh(look, FX.box(Vector3(0.07, 0.06, half.y * 2.0)), trim, Vector3(half.x * s, 0.0, 0))
 	for k in (10 if half.x > 2.5 else 4):
 		var b := FX.bubble(randf_range(0.22, 0.45), Color(0.75, 0.9, 1.0), 0.3, 0.04)
 		b.position = Vector3(randf_range(-half.x * 0.75, half.x * 0.75), -0.45, randf_range(-half.y * 0.75, half.y * 0.75))
-		body.add_child(b)
-	pads.append({"at": axis_pos() + at, "half": half, "body": body, "col": col, "step": step})
+		look.add_child(b)
+	pads.append({"at": axis_pos() + at, "half": half, "body": body, "col": col, "step": step,
+		"kind": kind, "look": look, "skin": skin, "held": 0.0, "gone": 0.0, "squash": 0.0})
 
 
 # 層の壁より上の、塔の高い壁と灯り
@@ -247,7 +318,194 @@ func _place_water() -> void:
 		mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(r, r * 0.6, r)), Vector3(off.x, y, off.z)))
 
 
+# ---- 上から下りてくる泡の天井 ----
+
+func _build_lid() -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = FX.unit_sphere()
+	mm.instance_count = CEIL_N
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7117
+	var tints := [Color(1.0, 0.75, 0.93), Color(0.72, 0.88, 1.0), Color(0.86, 0.78, 1.0), Color.WHITE]
+	for i in CEIL_N:
+		var r := rng.randf_range(0.5, 1.05)
+		# 14 × 14 の格子にばらけて並べる (大きなすき間ができないように)
+		var gx := -9.3 + (i % 14) * 1.43 + rng.randf_range(-0.45, 0.45)
+		var gz := -9.3 + (i / 14) * 1.43 + rng.randf_range(-0.45, 0.45)
+		var up := rng.randf_range(0.0, 0.8)
+		lid_base.append([Vector3(gx, r + up, gz), r, rng.randf() * TAU])
+		mm.set_instance_color(i, tints[rng.randi() % tints.size()])
+	lid = MultiMeshInstance3D.new()
+	lid.multimesh = mm
+	var mat := FX.bubble_mat(Color.WHITE, 0.42, 0.05)
+	mat.set_shader_parameter("alpha_mul", 0.62)
+	lid.material_override = mat
+	lid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	lid.extra_cull_margin = 40.0
+	add_child(lid)
+	var film := FX.mat(Color(0.92, 0.82, 1.0, 0.16), 0.15, 0.0, 0.5)
+	film.cull_mode = BaseMaterial3D.CULL_DISABLED
+	lid_film = FX.mesh(self, FX.box(Vector3(HALF * 2.0 - 0.1, 0.05, HALF * 2.0 - 0.1)), film, Vector3.ZERO)
+	_place_lid()
+
+
+func _place_lid() -> void:
+	var mm := lid.multimesh
+	for i in lid_base.size():
+		var at: Vector3 = lid_base[i][0]
+		var r: float = lid_base[i][1]
+		var ph: float = lid_base[i][2]
+		var w := 1.0 + sin(t * 1.9 + ph) * 0.07
+		var pos := Vector3(at.x + sin(t * 0.7 + ph) * 0.18, ceil_y + at.y + sin(t * 1.4 + ph * 2.0) * 0.14, at.z + cos(t * 0.6 + ph) * 0.18)
+		mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(r * w, r * (2.0 - w), r * w)), pos))
+	lid_film.position = Vector3(0, ceil_y + 1.5, 0)
+
+
+# 灯火へ戻ったときなど: 天井を頭の上まで引き上げて、消えた足場も戻す
+func relax(pos: Vector3) -> void:
+	ceil_y = maxf(ceil_y, minf(pos.y + CEIL_START - TOP_H, CEIL_START))
+	ceil_wait = maxf(ceil_wait, 6.0)
+	ceil_warned = false
+	for i in pads.size():
+		_restore_pad(i)
+
+
+func _tick_lid(delta: float, p) -> void:
+	if not ceil_on:
+		return
+	if ceil_wait > 0.0:
+		ceil_wait -= delta
+	elif ceil_y > CEIL_MIN:
+		ceil_y = maxf(CEIL_MIN, ceil_y - CEIL_SPEED * delta)
+	if ceil_y <= CEIL_MIN + 0.05:
+		return
+	var head: float = p.global_position.y + 1.6 * p.size_scale
+	var gap := ceil_y - head
+	if gap < 2.6 and not ceil_warned and not p.captured:
+		ceil_warned = true
+		game.message("上から泡の天井が下りてきた! のんびりしていると包み込まれてしまう!", 3.5)
+		game.sfx.play("blub", -4.0, 0.6)
+	elif gap > 5.0:
+		ceil_warned = false
+	if gap < 0.15 and not p.is_carried() and p.squeeze == null and p.invuln <= 0.0:
+		_ceiling_catch(p)
+
+
+# 天井の泡に包み込まれて、下の足場へ運ばれる。泡の効果もひとつうつる
+func _ceiling_catch(p) -> void:
+	var from: Vector3 = p.global_position
+	var i := _pad_for(_current_step(from) + 2)
+	if (pads[i]["at"] as Vector3).y > from.y - 0.4:
+		# 下に出ている足場がまだない: 水面のすぐ上の、いちばん低い足場へ
+		i = _lowest_dry()
+	var goal: Vector3 = pads[i]["at"]
+	var mid := from.lerp(goal, 0.5)
+	mid.y = maxf(minf(from.y - 0.3, ceil_y - 2.4), goal.y + 0.8)
+	if p.captured:
+		p.escape()
+	p.invuln = 0.0
+	var pool: Array = game.bubble_kinds("trap", game.level.def.get("debuffs", ["bind"])).filter(
+		func(k: String) -> bool: return not (k in ["capture", "return", "bounce", "rainbow", "sleep"]))
+	var kind: String = "" if pool.is_empty() else pool[randi() % pool.size()]
+	var tint: Color = p.CAP_TINT if kind == "" else FX.kind_color(kind)
+	p.hp -= CEIL_HURT
+	p.capture(13.0, "もこもこ… 下りてきた泡の天井に包み込まれた! 泡の中をゆっくりと、下の足場へ運ばれていく…",
+		{"force": true, "carry": [mid, goal + Vector3(0, 0.5, 0)], "speed": CARRY_SPEED, "after": 9.0, "tint": tint})
+	if kind == "bind":
+		var free: Array = [0, 1, 2, 3]
+		free.shuffle()
+		for n in 2:
+			p.limb_t[free[n]] = p.stick_dur(p.BIND_DUR)
+	elif kind != "" and p.STATUS_DUR.has(kind):
+		p.status[kind] = maxf(float(p.status.get(kind, 0.0)), p.stick_dur(float(p.STATUS_DUR[kind])))
+	last_pad = i
+	ceil_y += CEIL_LIFT
+	ceil_wait = CEIL_REST
+	ceil_warned = false
+	rise_cd = maxf(rise_cd, 3.0)
+
+
 # ---- 足場 ----
+
+# その足場に乗れるか (消えていないか)
+func pad_here(i: int) -> bool:
+	return float(pads[i]["gone"]) <= 0.0
+
+
+func _restore_pad(i: int) -> void:
+	var pad: Dictionary = pads[i]
+	pad["held"] = 0.0
+	var look: Node3D = pad["look"]
+	look.position = Vector3.ZERO
+	if float(pad["gone"]) <= 0.0:
+		return
+	pad["gone"] = 0.0
+	look.visible = true
+	look.scale = Vector3.ONE * 0.2
+	var tw := look.create_tween()
+	tw.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(look, "scale", Vector3.ONE, 0.4)
+
+
+func vanish_pad(i: int) -> void:
+	var pad: Dictionary = pads[i]
+	pad["gone"] = PAD_BACK
+	pad["held"] = 0.0
+	(pad["look"] as Node3D).visible = false
+	(pad["look"] as Node3D).position = Vector3.ZERO
+	(pad["col"] as CollisionShape3D).disabled = true
+	var at: Vector3 = pad["at"]
+	var half: Vector2 = pad["half"]
+	var col := Color(1.0, 0.7, 0.9) if pad["kind"] == "fragile" else Color(0.8, 0.9, 1.0)
+	for k in 6:
+		FX.pop(game.level, at + Vector3(randf_range(-half.x, half.x) * 0.8, -0.1, randf_range(-half.y, half.y) * 0.8), col, 0.45)
+	game.sfx.play_at("bigpop", at, -8.0)
+
+
+# 乗っていた時間を数えて、消したり戻したりする。跳ねる足場もここで
+func _tick_pads(delta: float, p, on: int) -> void:
+	bounce_cd = maxf(0.0, bounce_cd - delta)
+	for i in pads.size():
+		var pad: Dictionary = pads[i]
+		var look: Node3D = pad["look"]
+		if float(pad["gone"]) > 0.0:
+			pad["gone"] = maxf(0.01, float(pad["gone"]) - delta)
+			# 体に重なっている間は、戻るのを待つ
+			var inside: bool = _over(pad, p.global_position, 0.3) and absf(p.global_position.y - (pad["at"] as Vector3).y + 0.8) < 1.1
+			if float(pad["gone"]) <= 0.011 and not inside:
+				_restore_pad(i)
+			continue
+		var kind: String = pad["kind"]
+		if kind == "bounce":
+			pad["squash"] = move_toward(float(pad["squash"]), 0.0, delta * 4.0)
+			var w: float = 1.0 + float(pad["squash"]) * 0.2
+			look.scale = Vector3(w, 2.0 - w, w)
+			if i == on and bounce_on and bounce_cd <= 0.0 and not p.captured and not p.frozen:
+				bounce_cd = 0.25
+				pad["squash"] = 1.0
+				var v := BOUNCE_V_JUMP if Input.is_action_pressed("jump") and not p.locked() else BOUNCE_V
+				p.bounce_up(v * p._jump_scale())
+				game.sfx.play_at("boing", pad["at"], -2.0)
+			continue
+		if kind == "solid" or not fade_on:
+			continue
+		var hold := FRAGILE_HOLD if kind == "fragile" else STALE_HOLD
+		if i == on:
+			pad["held"] = float(pad["held"]) + delta
+		else:
+			pad["held"] = maxf(0.0, float(pad["held"]) - delta * PAD_COOL)
+		var k := float(pad["held"]) / hold
+		# 消えそうになると、ぷるぷる震える (ふつうの足場は、長く乗ったときだけ)
+		var warn := clampf((k - (0.15 if kind == "fragile" else 0.55)) / 0.45, 0.0, 1.0)
+		look.position = Vector3(sin(t * 47.0) * 0.05, sin(t * 31.0) * 0.03, cos(t * 41.0) * 0.05) * warn
+		if pad["skin"] != null:
+			(pad["skin"] as StandardMaterial3D).albedo_color.a = 0.5 - 0.3 * warn * absf(sin(t * 14.0))
+		if k >= 1.0:
+			vanish_pad(i)
+
+
 
 func _over(pad: Dictionary, pos: Vector3, margin: float = 0.0) -> bool:
 	var at: Vector3 = pad["at"]
@@ -260,7 +518,7 @@ func floor_at(pos: Vector3) -> float:
 	var best := 0.0
 	for pad in pads:
 		var y: float = (pad["at"] as Vector3).y
-		if y <= pos.y + 0.35 and y > best and _over(pad, pos):
+		if y <= pos.y + 0.35 and y > best and float(pad["gone"]) <= 0.0 and _over(pad, pos):
 			best = y
 	return best
 
@@ -271,7 +529,7 @@ func standing_pad(p) -> int:
 		return -1
 	var pos: Vector3 = p.global_position
 	for i in pads.size():
-		if absf(pos.y - (pads[i]["at"] as Vector3).y) < 0.25 and _over(pads[i], pos, 0.35):
+		if pad_here(i) and absf(pos.y - (pads[i]["at"] as Vector3).y) < 0.25 and _over(pads[i], pos, 0.35):
 			return i
 	return -1
 
@@ -283,7 +541,7 @@ func _physics_process(_delta: float) -> void:
 	var falling: bool = p.velocity.y <= 0.05
 	for pad in pads:
 		var top: float = (pad["at"] as Vector3).y
-		var solid: bool = pos.y >= top - (0.22 if falling else 0.03)
+		var solid: bool = float(pad["gone"]) <= 0.0 and pos.y >= top - (0.22 if falling else 0.03)
 		var col: CollisionShape3D = pad["col"]
 		if col.disabled == solid:
 			col.disabled = not solid
@@ -308,9 +566,16 @@ func _process(delta: float) -> void:
 		drained = true
 		game.message("泡の水が引ききった! 底の魔法陣へ降りよう", 3.5)
 	_place_water()
+	# 灯火へ戻されたなど、急に場所が変わった: 天井と足場を落ち着かせる
+	if last_pos != Vector3.INF and last_pos.distance_to(pos) > 4.0 and not p.captured:
+		relax(pos)
+	last_pos = pos
 	var on := standing_pad(p)
 	if on >= 0 and not p.captured:
 		last_pad = on
+	_tick_pads(delta, p, -1 if p.captured else on)
+	_tick_lid(delta, p)
+	_place_lid()
 	# 水に落ちた
 	if water_y > 0.05 and pos.y < water_y - 0.3 and not p.captured and p.squeeze == null:
 		_fall_in(p)
@@ -368,12 +633,29 @@ func _move_riser(r: Riser, delta: float) -> void:
 		_lift(p)
 
 
-# 戻す先の足場: step 段より上で、水面から出ているもの
+# その足場へ戻してよいか: 水面から出ていて、消えておらず、泡の天井の下に立てる
+func _pad_ok(i: int) -> bool:
+	var y: float = (pads[i]["at"] as Vector3).y
+	var under: bool = not ceil_on or ceil_y <= CEIL_MIN + 0.05 or y + CEIL_ROOM < ceil_y
+	return pad_here(i) and y >= water_y + 0.6 and under
+
+
+# 水面の上にある、いちばん低い足場
+func _lowest_dry() -> int:
+	for i in range(pads.size() - 1, -1, -1):
+		if pad_here(i) and (pads[i]["at"] as Vector3).y >= water_y + 0.6:
+			return i
+	return 0
+
+
+# 戻す先の足場: step 段にいちばん近い (同じ近さなら上の) 、戻してよい足場
 func _pad_for(step: int) -> int:
-	var i := clampi(step, 0, pads.size() - 1)
-	while i > 0 and (pads[i]["at"] as Vector3).y < water_y + 0.6:
-		i -= 1
-	return i
+	var want := clampi(step, 0, pads.size() - 1)
+	for d in pads.size():
+		for i in [want - d, want + d]:
+			if i >= 0 and i < pads.size() and _pad_ok(i):
+				return i
+	return _lowest_dry()
 
 
 func _current_step(pos: Vector3) -> int:

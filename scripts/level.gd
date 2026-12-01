@@ -97,6 +97,7 @@ var wind_safe: Array = []       # 風よけの泡の位置 (送風機の風を�
 var enemy_room: Array = []      # ギャラリーの敵の部屋 [org, size] (ボタンで呼んだ敵が出てくる所)
 var tower = null                # 泡の大塔 (tower.gd)。足場の高さは floor_h がここに聞く
 var drunk_potions: Array = []   # この層で飲んだ薬の場所 (敗北して戻されたら、また置く)
+var taken_remedies: Array = []  # この層で拾った香水の場所 (同じく、また置く。手持ちは敗北前の数に戻る)
 var floor_mat: ShaderMaterial
 var floor_mat_alt: ShaderMaterial
 var floor_mat_dark: ShaderMaterial
@@ -862,6 +863,8 @@ func _spawn(s: String, c: Vector2i) -> void:
 			_track("h", _add(PickupScript, pos, {"kind": "potion"}))
 		"c":
 			_track("c", _add(PickupScript, pos, {"kind": "checkpoint"}))
+		"l":
+			_track("l", _add(PickupScript, pos, {"kind": "remedy"}))
 		"T":
 			_track("T", _add(ChestScript, pos, {"mimic": false}))
 		"M":
@@ -1041,7 +1044,7 @@ func _spawn_set_piece(sp: Dictionary) -> void:
 			for c in sp.get("safe", []):
 				_make_wind_safe(c)
 		"squeeze", "crusher":
-			# 泡壁の細道 / 迫る泡壁の部屋
+			# 泡壁の細道 / 迫るシャボン玉の部屋
 			var sw := _add(SqueezeWayScript if sp["type"] == "squeeze" else CrusherScript, Vector3.ZERO,
 				{"room_org": sp["org"], "a_cell": sp["a"], "b_cell": sp["b"]})
 			_track("sq" if sp["type"] == "squeeze" else "cr", sw)
@@ -1342,6 +1345,10 @@ func restore_supplies() -> bool:
 	for at in drunk_potions:
 		spawn_pickup("potion", at)
 	drunk_potions.clear()
+	back = back or not taken_remedies.is_empty()
+	for at in taken_remedies:
+		spawn_pickup("remedy", at)
+	taken_remedies.clear()
 	for f in get_tree().get_nodes_in_group("fountain"):
 		if not f.is_queued_for_deletion() and f.used:
 			f.refill()

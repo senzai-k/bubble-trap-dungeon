@@ -14,6 +14,7 @@ const Lang = preload("res://scripts/lang.gd")
 const Rates = preload("res://scripts/rates.gd")
 const PhotoScript = preload("res://scripts/photo.gd")
 const Motion = preload("res://scripts/motion.gd")
+const FaceBook = preload("res://scripts/face_book.gd")
 const LineBook = preload("res://scripts/line_book.gd")
 const GalleryScript = preload("res://scripts/gallery.gd")
 const TowerScript = preload("res://scripts/tower.gd")
@@ -92,6 +93,7 @@ var item_keep: Dictionary = {}   # 敗北して戻されるときに戻すアイ
 var options_open := false
 var rates_open := false       # オプションの中の「出現率の高度な設定」の画面
 var motion_open := false      # オプションの中の「モーションの設定」の画面
+var face_open := false        # オプションの中の「表情の設定」の画面
 var lines_open := false       # オプションの中の「セリフの変更」の画面
 var say_next: Dictionary = {}   # ひとりごと: 場面ごとの、次に言えるようになる時刻
 
@@ -127,9 +129,11 @@ func _ready() -> void:
 	if mode == "":
 		LineBook.load_file(Lang.EN)
 		Motion.load_book()
+		FaceBook.load_book()
 	else:
 		LineBook.clear_all()
 		Motion.book.clear()
+		FaceBook.book.clear()
 	# 言語 (自動テストでは日本語。--lang=en で英語にできる)
 	Lang.setup(mode == "")
 	for a in OS.get_cmdline_user_args():
@@ -174,32 +178,34 @@ func _ready() -> void:
 		if mode_arg == "quick":
 			_playtest_quick()
 		elif mode_arg == "new":
-			_playtest_batch15()
+			_playtest_batch16()
 		elif mode_arg == "prev":
-			_playtest_batch14()
+			_playtest_batch15()
 		elif mode_arg == "prev2":
-			_playtest_batch13()
+			_playtest_batch14()
 		elif mode_arg == "prev3":
-			_playtest_batch12()
+			_playtest_batch13()
 		elif mode_arg == "prev4":
-			_playtest_batch11()
+			_playtest_batch12()
 		elif mode_arg == "prev5":
-			_playtest_batch10()
+			_playtest_batch11()
 		elif mode_arg == "prev6":
-			_playtest_batch9()
+			_playtest_batch10()
 		elif mode_arg == "prev7":
-			_playtest_batch8()
+			_playtest_batch9()
 		elif mode_arg == "prev8":
-			_playtest_batch7()
+			_playtest_batch8()
 		elif mode_arg == "prev9":
-			_playtest_batch6()
+			_playtest_batch7()
 		elif mode_arg == "prev10":
-			_playtest_batch5()
+			_playtest_batch6()
 		elif mode_arg == "prev11":
-			_playtest_batch4()
+			_playtest_batch5()
 		elif mode_arg == "prev12":
-			_playtest_batch3()
+			_playtest_batch4()
 		elif mode_arg == "prev13":
+			_playtest_batch3()
+		elif mode_arg == "prev14":
 			_playtest_new()
 		elif mode_arg == "lang":
 			_playtest_lang()
@@ -381,6 +387,7 @@ func _setup_input() -> void:
 	_bind("dash", [KEY_SHIFT])
 	_bind("interact", [KEY_E])
 	_bind("charm", [KEY_Q])
+	_bind("remedy", [KEY_R])
 	_bind("pause", [KEY_ESCAPE])
 	_bind("mute", [KEY_M])
 	_bind("fullscreen", [KEY_F11])
@@ -674,6 +681,17 @@ func open_motion(on: bool) -> void:
 	hud.show_screen("motion" if on else "options")
 
 
+func open_face(on: bool) -> void:
+	if not options_open or on == face_open:
+		return
+	face_open = on
+	if not on:
+		hud.face_editor.close()
+		player.face_ready()
+	sfx.play("click")
+	hud.show_screen("face" if on else "options")
+
+
 # 変えた動きを覚えて保存する (自動テスト中は保存しない)
 func save_motion() -> void:
 	Motion.remember(Motion.key_of(player.skin_path), player.motion, OS.get_cmdline_user_args().is_empty())
@@ -869,7 +887,7 @@ func set_favorite(key: String, on: bool) -> void:
 
 # ホーム画面・ポーズ・オプションから開く。閉じると元の画面へ
 func open_skin_list(on: bool) -> void:
-	if on == list_open or (state != TITLE and state != PAUSE) or motion_open or lines_open or rates_open or bans_open:
+	if on == list_open or (state != TITLE and state != PAUSE) or motion_open or face_open or lines_open or rates_open or bans_open:
 		return
 	list_open = on
 	sfx.play("click")
@@ -1070,6 +1088,7 @@ func set_respawn(pos: Vector3, _source: Node) -> void:
 #  (そのあと手に入れた分は減らさない)。この層で飲んだ薬と、使った清めの泉も元に戻る。
 func keep_items() -> void:
 	item_keep["charms"] = maxi(int(item_keep.get("charms", 0)), player.charms)
+	item_keep["remedies"] = maxi(int(item_keep.get("remedies", 0)), player.remedies)
 	item_keep["shield"] = maxi(int(item_keep.get("shield", 0)), player.shield)
 	item_keep["spread"] = maxf(float(item_keep.get("spread", 0.0)), player.spread_t)
 
@@ -1079,8 +1098,10 @@ func restore_items() -> bool:
 	var c := maxi(player.charms, int(item_keep.get("charms", 0)))
 	var sh := maxi(player.shield, int(item_keep.get("shield", 0)))
 	var sp := maxf(player.spread_t, float(item_keep.get("spread", 0.0)))
-	var back: bool = c > player.charms or sh > player.shield or sp > player.spread_t + 0.01
+	var rem := maxi(player.remedies, int(item_keep.get("remedies", 0)))
+	var back: bool = c > player.charms or rem > player.remedies or sh > player.shield or sp > player.spread_t + 0.01
 	player.charms = c
+	player.remedies = rem
 	player.shield = sh
 	player.spread_t = sp
 	return back
@@ -1161,6 +1182,7 @@ func restart_run() -> void:
 	stat_kills = 0
 	stat_defeats = 0
 	player.charms = 1
+	player.remedies = 0
 	player.shield = 0
 	player.spread_t = 0.0
 	player.hp = player.max_hp
@@ -1346,6 +1368,8 @@ func _input(event: InputEvent) -> void:
 		if event.is_action_pressed("pause"):
 			if motion_open:
 				open_motion(false)
+			elif face_open:
+				open_face(false)
 			elif lines_open:
 				open_lines(false)
 			elif rates_open:
@@ -2242,6 +2266,9 @@ func _test_tower() -> void:
 	_report("tower: platforms are built", tw != null and tw.pads.size() == tw.STEPS)
 	if tw == null:
 		return
+	tw.ceil_on = false
+	tw.fade_on = false
+	tw.bounce_on = false
 	await _wait(0.6)
 	var top: Vector3 = _pt_pad(tw, 0)
 	_report("tower: you start on the top platform", player.global_position.distance_to(top) < 0.8, "y=%.2f" % player.global_position.y)
@@ -7390,3 +7417,686 @@ func _autotest(dir: String) -> void:
 	print("[autotest] done")
 	get_tree().paused = false
 	get_tree().quit()
+
+
+# 第16弾の確認 (--playtest=new): 密着してむにゅむにゅする膜 / ふわふわ運ばれる / 迫るシャボン玉の部屋 /
+#  塔の仕掛け (泡の天井・消える足場・跳ねる足場) / 泡ほどきの香水 / クラゲの丸呑み
+#  表情
+#  --only=sq,drift,crush,tower,remedy,jelly,face で一部だけ
+func _playtest_batch16() -> void:
+	print("[playtest] batch16 start  seed=%d" % run_seed)
+	await _wait(0.8)
+	var parts := [["sq", _test16_squeeze], ["drift", _test16_drift], ["crush", _test16_crusher],
+		["tower", _test16_tower], ["remedy", _test16_remedy], ["jelly", _test16_jelly], ["face", _test16_face]]
+	for pair in parts:
+		if shot_only.is_empty() or shot_only.has(pair[0]):
+			await (pair[1] as Callable).call()
+	print("[playtest] done")
+	get_tree().quit()
+
+
+# ギャラリーの敵の部屋 (広くて何もない) へ
+func _pt16_hall() -> Vector3:
+	if not gallery_mode or gallery_arena != "":
+		_pt_title()
+		await _wait(0.4)
+		start_gallery()
+		await _wait(1.0)
+	level.gallery_clear()
+	player.clear_effects()
+	var org: Vector2i = level.enemy_room[0]
+	var a: Vector3 = level.center(org + Vector2i(8, 3))
+	player.place(a, 0.0)
+	player.invuln = 0.0
+	await _wait(0.5)
+	return a
+
+
+# 膜の内側の面が、体の軸からどれだけ離れているか (いちばん近い膜)
+func _pt16_gap(sq: Node3D) -> float:
+	var best := 99.0
+	for m in sq.membranes:
+		var node: MeshInstance3D = m["node"]
+		var d: Vector3 = m["dir"]
+		var off: Vector3 = node.global_position - sq.anchor
+		var along: float = off.dot(d)
+		if d.y > 0.5:
+			# 上の膜は、体のてっぺん (寝ているときは体の上の面) との距離
+			var top := 0.62 if sq.style == "above" else 1.92
+			best = minf(best, along - node.scale.x - top)
+		else:
+			best = minf(best, along - node.scale.x - 0.34)
+	return best
+
+
+func _test16_squeeze() -> void:
+	var at := await _pt16_hall()
+	for style in ["sides", "converge", "above"]:
+		player.clear_effects()
+		player.place(at, 0.0)
+		player.invuln = 0.0
+		await _wait(0.4)
+		var s := _pt_sq(at, {}, style)
+		await _wait(0.5)
+		if s == null:
+			_report("squeeze %s: starts" % style, false)
+			continue
+		var gap := _pt16_gap(s)
+		_report("squeeze %s: the film already touches the body at the start" % style, gap < 0.06, "gap=%.2f press=%.2f" % [gap, s.press])
+		player.pitch = -0.2
+		await _shot_if("b16_squeeze_%s" % style)
+		var big := 0.0
+		var swing := 0.0
+		var worst := gap
+		var p0: float = s.press
+		var min_press := p0
+		for i in 14:
+			if not is_instance_valid(s) or s.done:
+				break
+			# 実際の連打 1 回ぶんの揺れで確かめる (押し返しきらないように、膜は閉じなおしておく)
+			s.press = maxf(s.press, 0.3)
+			s.push_back(1.0)
+			for f in 5:
+				await get_tree().process_frame
+				if not is_instance_valid(s) or s.done:
+					break
+				big = maxf(big, absf(s.jig))
+				swing = maxf(swing, absf(s.sway))
+				worst = maxf(worst, _pt16_gap(s))
+				min_press = minf(min_press, s.press)
+			if i == 5:
+				await _shot_if("b16_squeeze_%s_mash" % style)
+		_report("squeeze %s: mashing makes the film wobble" % style, big > 0.035 and swing > 0.05, "jig=%.3f sway=%.3f" % [big, swing])
+		_report("squeeze %s: and it stays close to the body" % style, worst < 0.55, "farthest gap=%.2f" % worst)
+		_report("squeeze %s: mashing still pushes it back" % style, min_press < p0 - 0.1, "%.2f -> %.2f" % [p0, min_press])
+		if is_instance_valid(s) and not s.done:
+			s.finish("released")
+	player.clear_effects()
+
+
+func _test16_drift() -> void:
+	var at := await _pt16_hall()
+	var goal: Vector3 = at + Vector3(-5.0, 0.9, -3.0)
+	var path: Array = [at + Vector3(0, 2.6, 0), at + Vector3(-5.0, 2.6, -3.0), goal]
+	player.capture(14.0, "テスト", {"force": true, "carry": path, "speed": 3.2, "after": 6.0})
+	var prev: Vector3 = player.global_position
+	var prev_v := Vector3.ZERO
+	var max_turn := 0.0
+	var max_speed := 0.0
+	var first_speed := -1.0
+	var off_line := 0.0
+	var tt := 0.0
+	var frames := 0
+	while player.is_carried() and tt < 14.0:
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		var dt := 6.0 * get_physics_process_delta_time()
+		tt += dt
+		frames += 1
+		var v: Vector3 = (player.global_position - prev) / dt
+		prev = player.global_position
+		if frames == 2:
+			first_speed = v.length()
+		max_speed = maxf(max_speed, v.length())
+		if v.length() > 1.2 and prev_v.length() > 1.2:
+			max_turn = maxf(max_turn, rad_to_deg(v.angle_to(prev_v)))
+		prev_v = v
+		off_line = maxf(off_line, player.carry_base.distance_to(player.global_position))
+		if frames == 14:
+			await _shot_if("b16_drift")
+	_report("drift: it arrives", not player.is_carried() and player.global_position.distance_to(goal) < 0.12 and player.captured, "d=%.2f t=%.1f" % [player.global_position.distance_to(goal), tt])
+	_report("drift: no sharp corners", max_turn < 28.0, "max turn per 0.1s = %.1f deg" % max_turn)
+	_report("drift: starts gently and never rushes", first_speed >= 0.0 and first_speed < 2.0 and max_speed < 6.0, "first=%.1f max=%.1f" % [first_speed, max_speed])
+	_report("drift: it sways like a bubble", off_line > 0.12, "%.2f" % off_line)
+	player.clear_effects()
+
+
+func _test16_crusher() -> void:
+	_pt_title()
+	await _wait(0.4)
+	gallery_mode = false
+	gallery_arena = ""
+	await _goto_floor(3)
+	hud.show_screen("")
+	var cr: Node3D = null
+	for n in level.get_children():
+		if n.get_script() == level.CrusherScript:
+			cr = n
+	_report("crusher: floor 3 has the room", cr != null)
+	if cr == null:
+		return
+	var boxes := 0
+	var balls := 0
+	for r in cr.rows:
+		for w in r["walls"]:
+			for c in w.get_children():
+				if c is MeshInstance3D:
+					if (c as MeshInstance3D).mesh is BoxMesh:
+						boxes += 1
+					else:
+						balls += 1
+	_report("crusher: it is made of bubbles only (no slab walls)", boxes == 0 and balls > 150, "boxes=%d bubbles=%d" % [boxes, balls])
+	for r in cr.rows:
+		r["clock"] = 0.0
+	player.place(cr.center - cr.axis * 12.0 + Vector3(0, 0.05, 0), atan2(-cr.axis.x, -cr.axis.z))
+	player.invuln = 999.0
+	player.pitch = -0.28
+	await _wait(0.6)
+	await _shot_if("b16_crusher_open")
+	for r in cr.rows:
+		r["clock"] = cr.T_OPEN + cr.T_WARN + cr.T_SHUT * 0.6
+	await _wait(0.15)
+	await _shot_if("b16_crusher_closing")
+	var row: Dictionary = cr.rows[0]
+	row["clock"] = cr.T_OPEN + cr.T_WARN + cr.T_SHUT * 0.55
+	player.clear_effects()
+	player.global_position = cr.center + cr.axis * float(row["s"]) + Vector3(0, 0.05, 0)
+	player.invuln = 0.0
+	var pinned: bool = await _wait_until(func() -> bool: return player.squeeze != null, 3.0)
+	_report("crusher: the bubbles still catch you", pinned)
+	if pinned:
+		await _wait(0.8)
+		player.pitch = -0.35
+		await _shot_if("b16_crusher_pinned")
+		var sq: Node3D = player.squeeze
+		var node: MeshInstance3D = null
+		for e in row["bubbles"]:
+			if e["front"]:
+				node = e["node"]
+				break
+		var big := 0.0
+		var moved := 0.0
+		var y0: Vector3 = node.position
+		var left0: float = sq.left_t
+		for i in 8:
+			await _tap_action("jump")
+			big = maxf(big, absf(sq.jig) + absf(sq.sway))
+			moved = maxf(moved, node.position.distance_to(y0))
+			await _wait(0.07)
+		_report("crusher: mashing makes the bubbles squish around you", big > 0.03 and moved > 0.03, "jig=%.3f moved=%.3f" % [big, moved])
+		_report("crusher: but doesn't shorten the hold", player.squeeze == sq and left0 - sq.left_t < 3.0, "%.1f -> %.1f" % [left0, sq.left_t])
+	player.clear_effects()
+	player.invuln = 0.0
+
+
+func _test16_tower() -> void:
+	_pt_title()
+	await _wait(0.4)
+	gallery_mode = false
+	gallery_arena = ""
+	lives = START_LIVES
+	await _goto_floor(Levels.TOWER)
+	hud.show_screen("")
+	var tw: Node3D = level.tower
+	if tw == null:
+		_report("tower2: built", false)
+		return
+	tw.risers_on = false
+	tw.drain_on = false
+	tw.water_y = 1.0
+	var kinds := {"fragile": 0, "bounce": 0, "stone": 0, "solid": 0}
+	for pad in tw.pads:
+		kinds[pad["kind"]] += 1
+	_report("tower2: there are fragile, bouncy and ordinary platforms", kinds["fragile"] >= 3 and kinds["bounce"] >= 2 and kinds["stone"] >= 3, str(kinds))
+	_report("tower2: the bubble ceiling starts above you", tw.ceil_y > tw.TOP_H + 5.0, "%.1f" % tw.ceil_y)
+	# 待っていると、天井が下りてきて包まれる
+	await _pt_put(tw, 0)
+	tw.ceil_wait = 0.0
+	tw.ceil_y = tw.TOP_H + 4.2
+	var y0: float = tw.ceil_y
+	await _wait(2.0)
+	_report("tower2: the ceiling slowly comes down", tw.ceil_y < y0 - 0.5 and tw.ceil_y > y0 - 1.4, "%.2f -> %.2f" % [y0, tw.ceil_y])
+	player.pitch = 0.15
+	await _wait(0.3)
+	await _shot_if("b16_tower_ceiling")
+	player.pitch = -0.3
+	var hp0: float = player.hp
+	var caught: bool = await _wait_until(func() -> bool: return player.captured, 9.0)
+	_report("tower2: waiting at the top gets you wrapped up", caught and player.hp < hp0, "ceil=%.2f" % tw.ceil_y)
+	await _wait(1.2)
+	await _shot_if("b16_tower_caught")
+	var arrived: bool = await _wait_until(func() -> bool: return not player.is_carried(), 14.0)
+	await _wait(1.0)
+	_report("tower2: and you are carried to a lower platform, under the ceiling", arrived and player.global_position.y < tw.TOP_H - 0.4 and player.global_position.y + 1.6 < tw.ceil_y + 0.3,
+		"y=%.2f ceil=%.2f bubbles=%d status=%s" % [player.global_position.y, tw.ceil_y, player.bind_count(), str(player.status.keys())])
+	_report("tower2: with a bubble effect stuck on you", player.bind_count() > 0 or not player.status.is_empty())
+	tw.ceil_on = false
+	tw.ceil_y = 60.0
+	player.clear_effects()
+	# もろい足場
+	var fr: int = tw.FRAGILE_AT[0]
+	await _pt_put(tw, fr)
+	player.pitch = -0.7
+	await _wait(0.9)
+	await _shot_if("b16_tower_fragile")
+	player.pitch = -0.3
+	var gone: bool = await _wait_until(func() -> bool: return not tw.pad_here(fr), 3.0)
+	_report("tower2: a fragile platform disappears under you", gone)
+	await _wait(0.7)
+	_report("tower2: and you drop", player.global_position.y < _pt_pad(tw, fr).y - 0.4, "y=%.2f" % player.global_position.y)
+	player.clear_effects()
+	player.global_position = _pt_pad(tw, 0) + Vector3(0, 0.1, 0)
+	var back: bool = await _wait_until(func() -> bool: return tw.pad_here(fr), 7.0)
+	_report("tower2: it comes back after a while", back)
+	# ふつうの足場は、長く乗ると消える / 踊り場は消えない
+	await _pt_put(tw, 5)
+	await _wait(4.0)
+	var still: bool = tw.pad_here(5)
+	var late: bool = await _wait_until(func() -> bool: return not tw.pad_here(5), 5.0)
+	_report("tower2: ordinary platforms disappear only if you stay long", still and late)
+	await _pt_put(tw, 8)
+	await _wait(8.5)
+	_report("tower2: landings never disappear", tw.pad_here(8) and absf(player.global_position.y - _pt_pad(tw, 8).y) < 0.2)
+	# 跳ねる足場
+	var bp: int = tw.BOUNCE_AT[1]
+	player.clear_effects()
+	player.global_position = _pt_pad(tw, bp) + Vector3(0, 0.3, 0)
+	player.velocity = Vector3.ZERO
+	var top_y := 0.0
+	var bt := 0.0
+	while bt < 2.2:
+		await get_tree().physics_frame
+		bt += get_physics_process_delta_time()
+		top_y = maxf(top_y, player.global_position.y - _pt_pad(tw, bp).y)
+		if bt > 0.55 and bt < 0.6:
+			await _shot_if("b16_tower_bounce")
+	_report("tower2: a bubble platform bounces you", top_y > 1.4 and top_y < 3.2, "height=%.2f" % top_y)
+	# 灯火へ戻ると、天井はまた上がる
+	player.clear_effects()
+	tw.ceil_on = true
+	tw.ceil_y = 8.0
+	tw.water_y = 3.0
+	respawn_pos = _pt_pad(tw, tw.CHECK_AT)
+	player.global_position = _pt_pad(tw, 14) + Vector3(0, 0.1, 0)
+	await _wait(0.3)
+	player.clear_effects()
+	tw.vanish_pad(10)
+	player.place(respawn_pos, 0.0)
+	await _wait(0.5)
+	_report("tower2: coming back to the lantern lifts the ceiling and restores platforms", tw.ceil_y > _pt_pad(tw, tw.CHECK_AT).y + 5.0 and tw.pad_here(10) and not player.captured, "ceil=%.2f" % tw.ceil_y)
+	# 天井が低いときは、上昇する泡も天井より下の足場へ戻す
+	tw.ceil_wait = 99.0
+	tw.water_y = 1.0
+	await _pt_put(tw, 11)
+	tw.ceil_y = _pt_pad(tw, 10).y + 3.8
+	var i: int = tw._pad_for(8)
+	_report("tower2: you are never carried up into the ceiling", _pt_pad(tw, i).y + tw.CEIL_ROOM < tw.ceil_y, "pad=%d y=%.1f ceil=%.1f" % [i, _pt_pad(tw, i).y, tw.ceil_y])
+	# 下りきった天井は、底では包まない
+	tw.water_y = 0.0
+	tw.ceil_wait = 0.0
+	tw.ceil_y = tw.CEIL_MIN
+	player.clear_effects()
+	player.global_position = Vector3(tw.global_position.x, 0.06, tw.global_position.z + 3.0)
+	await _wait(0.3)     # 瞬間移動すると天井はいったん上がるので、そのあとで下ろす
+	tw.ceil_wait = 0.0
+	tw.ceil_y = tw.CEIL_MIN
+	player.clear_effects()
+	player.invuln = 0.0
+	await _wait(1.5)
+	_report("tower2: at the bottom the ceiling stops and leaves you alone", not player.captured and absf(tw.ceil_y - tw.CEIL_MIN) < 0.01)
+
+
+func _test16_remedy() -> void:
+	var at := await _pt16_hall()
+	var item: Node3D = level.spawn_pickup("remedy", at + Vector3(2.5, 0, 0))
+	await _wait(0.4)
+	await _shot_if("b16_remedy_item")
+	player.remedies = 0
+	player.global_position = item.position + Vector3(0, 0.05, 0)
+	await _wait(0.5)
+	_report("remedy: picking it up", player.remedies == 1)
+	player.place(at, 0.0)
+	player.invuln = 0.0
+	await _tap_key(KEY_R)
+	await _wait(0.2)
+	_report("remedy: not used up when there is nothing to remove", player.remedies == 1)
+	player.apply_status("heavy", 60.0)
+	player.apply_status("confuse", 60.0)
+	player.apply_status("blind", 60.0)
+	player.limb_t[0] = 60.0
+	player.limb_t[2] = 60.0
+	await _wait(0.2)
+	var n0: int = player.removable_list().size()
+	await _tap_key(KEY_R)
+	await _wait(0.4)
+	var n1: int = player.removable_list().size()
+	_report("remedy: R removes between one and all of them", n0 == 5 and n1 < n0 and player.remedies == 0, "%d -> %d" % [n0, n1])
+	await _shot_if("b16_remedy_used")
+	# ランダムの幅
+	var seen := {}
+	for k in 60:
+		player.clear_effects()
+		for st in ["heavy", "confuse", "blind"]:
+			player.status[st] = 60.0
+		player.remedies = 1
+		player.use_remedy()
+		seen[3 - player.removable_list().size()] = true
+	_report("remedy: the number removed is random (1 to all)", seen.has(1) and seen.has(2) and seen.has(3) and not seen.has(0), str(seen.keys()))
+	player.clear_effects()
+	player.invuln = 0.0
+	player.capture(30.0)
+	player.status["hypno"] = 60.0
+	player.remedies = 2
+	await _wait(0.2)
+	var used: bool = player.use_remedy(1)
+	_report("remedy: works inside a bubble but doesn't pop the bubble", used and player.captured and not player.has_status("hypno"))
+	player.clear_effects()
+	player.remedies = 3
+	var item2: Node3D = level.spawn_pickup("remedy", at + Vector3(-2.5, 0, 0))
+	await _wait(0.3)
+	player.global_position = item2.position + Vector3(0, 0.05, 0)
+	await _wait(0.5)
+	_report("remedy: you can hold at most 3", player.remedies == 3 and is_instance_valid(item2) and item2.vis.visible)
+	# 敗北して戻ると、使った分も戻る
+	_pt_title()
+	await _wait(0.4)
+	gallery_mode = false
+	gallery_arena = ""
+	lives = START_LIVES
+	await _goto_floor(0)
+	hud.show_screen("")
+	var found: Node3D = _first("l")
+	_report("remedy: random floors have one", found != null)
+	player.remedies = 1
+	item_keep.clear()
+	keep_items()
+	if found != null:
+		player.place(found.position, 0.0)
+		await _wait(0.5)
+	var got: int = player.remedies
+	player.status["heavy"] = 60.0
+	player.use_remedy(1)
+	player.use_remedy(1)
+	player.invuln = 0.0
+	player.hp = 0.0
+	var over: bool = await _wait_until(func() -> bool: return state == GAMEOVER, 3.0)
+	if over:
+		retry()
+		await _wait(0.8)
+	var left: int = level.get_children().filter(func(c: Node) -> bool: return c.get_script() == level.PickupScript and c.kind == "remedy" and not c.is_queued_for_deletion()).size()
+	_report("remedy: after a defeat you get your bottles back and the floor refills", over and got == 2 and player.remedies == 1 and left >= 1, "got=%d now=%d on floor=%d" % [got, player.remedies, left])
+	player.clear_effects()
+	player.remedies = 0
+
+
+func _test16_jelly() -> void:
+	var at := await _pt16_hall()
+	var j: Node3D = level._add(level.JellyScript, at + Vector3(0, 0, -3.0))
+	j.drop_t = 999.0
+	await _wait(2.5)
+	_report("jelly: a normal-sized player is not swallowed", not player.swallowed and not j.gulp.busy() and j.bell.position.y > 2.4)
+	player.apply_status("shrink", 30.0)
+	var started: bool = await _wait_until(func() -> bool: j.drop_t = 999.0; return j.gulp.mode == "ready" or j.gulp.mode == "down", 6.0)
+	_report("jelly: it comes for a shrunk player", started, j.gulp.mode)
+	await _wait_until(func() -> bool: return j.gulp.mode == "down" and j.bell.position.y < 2.0, 4.0)
+	player.pitch = -0.15
+	await _shot_if("b16_jelly_down")
+	# 走って逃げると、かわせる
+	player.global_position = at + Vector3(4.5, 0.05, 1.0)
+	await _wait(1.6)
+	_report("jelly: you can run out from under it", not player.swallowed and not player.captured, j.gulp.mode)
+	j.gulp.cool = 0.0
+	player.status["shrink"] = 30.0
+	var ate: bool = await _wait_until(func() -> bool: j.drop_t = 999.0; return player.swallowed, 10.0)
+	_report("jelly: standing under it gets you swallowed", ate and player.swallower == j, j.gulp.mode)
+	if not ate:
+		return
+	player.status["shrink"] = 0.3
+	await _wait(2.2)
+	_report("jelly: you stay small and inside while swallowed", player.swallowed and player.has_status("shrink") and player.size_scale < 0.6)
+	var rel: float = j.aim_point().y - player.global_position.y
+	_report("jelly: you float inside the bell", Vector2(player.global_position.x - j.global_position.x, player.global_position.z - j.global_position.z).length() < 0.3 and rel > 0.15 and rel < 0.8, "rel=%.2f" % rel)
+	player.pitch = -0.1
+	await _shot_if("b16_jelly_inside")
+	var spat: bool = await _wait_until(func() -> bool: return not player.swallowed, 8.0)
+	await _wait(0.5)
+	_report("jelly: it spits you out wrapped in a bubble", spat and player.captured and player.cap_bubble.visible and player.squeeze == null)
+	await _shot_if("b16_jelly_spat")
+	player.escape()
+	await _wait(0.3)
+	# 護符で抜ける
+	player.place(at, 0.0)
+	player.invuln = 0.0
+	player.apply_status("shrink", 30.0)
+	j.gulp.cool = 0.0
+	ate = await _wait_until(func() -> bool: j.drop_t = 999.0; return player.swallowed, 12.0)
+	player.charms = 1
+	await _wait(0.4)
+	await _tap_action("charm")
+	await _wait(0.5)
+	_report("jelly: a charm gets you out", ate and not player.swallowed and not player.captured and player.charms == 0)
+	# 呑んでいる間に倒されても残らない
+	player.place(at, 0.0)
+	player.invuln = 0.0
+	player.apply_status("shrink", 30.0)
+	j.gulp.cool = 0.0
+	ate = await _wait_until(func() -> bool: j.drop_t = 999.0; return player.swallowed, 12.0)
+	j.on_needle(Vector3.UP)
+	j.on_needle(Vector3.UP)
+	await _wait(0.5)
+	_report("jelly: if it pops while holding you, you are freed", ate and not player.swallowed and not is_instance_valid(j))
+	level.gallery_clear()
+	player.clear_effects()
+	# 女王も、縮んだ相手は丸呑みする
+	_pt_title()
+	await _wait(0.4)
+	gallery_mode = false
+	gallery_arena = ""
+	force_variant = 1
+	await _goto_floor(2)
+	hud.show_screen("")
+	var q = boss
+	force_variant = -1
+	if q == null or q.get_script() != level.QueenScript:
+		_report("queen: on the midboss floor", false)
+		return
+	q.active = true
+	q.phase_t = 999.0
+	player.place(level.safe_point_near(q.global_position + Vector3(0, 0, 2.0)), 0.0)
+	player.invuln = 0.0
+	player.apply_status("shrink", 40.0)
+	var qate: bool = await _wait_until(func() -> bool: q.phase_t = 999.0; q.queue.clear(); player.hp = player.max_hp; return player.swallowed, 14.0)
+	_report("queen: she swallows a shrunk player too", qate and player.swallower == q, q.gulp.mode)
+	if qate:
+		await _wait(2.0)
+		await _shot_if("b16_queen_inside")
+		var out: bool = await _wait_until(func() -> bool: player.hp = player.max_hp; return not player.swallowed, 8.0)
+		await _wait(0.4)
+		_report("queen: and spits you out in a bubble", out and player.captured and not player.swallowed)
+	player.clear_effects()
+
+
+func _test16_face() -> void:
+	const SkinTest = preload("res://scripts/skin_test.gd")
+	var dir := OS.get_cache_dir().path_join("bubble_pt_face")
+	DirAccess.make_dir_recursive_absolute(dir.path_join("tex"))
+	var pmx := dir.path_join("表情テスト人形.pmx")
+	SkinTest.write_test_texture(dir.path_join("tex/body.png"))
+	SkinTest.write_test_pmx(pmx, "tex\\body.png", true)
+	await _wait16_hall_face()
+	var err: String = player.apply_skin(pmx)
+	var face: RefCounted = player.face
+	_report("face: a PMX with morphs gets expressions", err == "" and face != null, err)
+	if face == null:
+		return
+	var names: Array = face.names()
+	_report("face: vertex, group and material morphs are listed (bone morphs are not)", names.size() == 4 and names.has("まばたき") and names.has("あ") and names.has("笑い") and names.has("頬染め"), str(names))
+	_report("face: they are sorted into eyes / mouth / other", face.group_of("まばたき") == 2 and face.group_of("あ") == 3 and face.group_of("頬染め") == 4)
+	var h: float = player.SkinLoader._aabb(player.skin_root, Transform3D.IDENTITY).size.y
+	_report("face: the height is still normalized", absf(h - player.SkinLoader.TARGET_H) < 0.06, "%.2f" % h)
+	var blush: StandardMaterial3D = null
+	for s in face.surfaces:
+		if s["mat_index"] == 3:
+			blush = s["material"]
+	_report("face: the hidden cheek starts invisible", blush != null and blush.albedo_color.a < 0.01 and blush.next_pass == null)
+	face.set_weights({"頬染め": 1.0})
+	var on: float = blush.albedo_color.a if blush != null else 0.0
+	face.set_weights({})
+	_report("face: a material morph shows and hides it", on > 0.99 and blush.albedo_color.a < 0.01)
+	face.set_weights({"笑い": 1.0})
+	var vals: Array = []
+	for i in face.face_mi.get_blend_shape_count():
+		vals.append(snappedf(face.face_mi.get_blend_shape_value(i), 0.01))
+	_report("face: a group morph drives its parts", vals.has(0.8) and vals.has(0.4), str(vals))
+	face.set_weights({})
+	# 場面ごとの表情
+	player.face_set["sets"] = {"normal": {"笑い": 0.5}, "bubble": {"あ": 1.0, "頬染め": 1.0}, "squeeze": {"まばたき": 1.0}}
+	player.face_set["blink"] = false
+	player.face_ready()
+	player.face_yaw = player.yaw + PI
+	await _wait(0.6)
+	_report("face: the usual expression is applied", absf(float(player.face_now.get("笑い", 0.0)) - 0.5) < 0.01, str(player.face_now))
+	player.invuln = 0.0
+	player.capture(99.0, "", {"force": true})
+	await _wait(0.7)
+	_report("face: it changes inside a bubble", float(player.face_now.get("あ", 0.0)) > 0.99 and not player.face_now.has("笑い") and blush.albedo_color.a > 0.99, str(player.face_now))
+	player.clear_effects()
+	await _wait(0.6)
+	_report("face: and goes back afterwards", not player.face_now.has("あ") and blush.albedo_color.a < 0.01, str(player.face_now))
+	player.apply_status("heavy", 30.0)
+	_report("face: situations without their own list borrow another one", player.face_situation() == "status" and player.face_target().has("笑い"))
+	player.clear_effects()
+	var sq := _pt_sq(player.global_position)
+	await _wait(0.5)
+	_report("face: squeezed uses the squeeze face", sq != null and player.face_situation() == "squeeze" and float(player.face_now.get("まばたき", 0.0)) > 0.9)
+	player.clear_effects()
+	player.face_set["sets"] = {}
+	player.face_set["blink"] = true
+	await _wait(0.4)
+	player.blink_wait = 0.02
+	var peak := 0.0
+	for i in 20:
+		await get_tree().process_frame
+		peak = maxf(peak, float(face.weights.get("まばたき", 0.0)))
+	await _wait(0.4)
+	_report("face: it blinks now and then", peak > 0.3 and float(face.weights.get("まばたき", 0.0)) < 0.01, "peak=%.2f" % peak)
+	# 分身は置いたときの表情のまま
+	player.face_set["sets"] = {"normal": {"笑い": 1.0}}
+	player.face_ready()
+	await _wait(0.5)
+	place_doll()
+	await _wait(0.3)
+	player.face_set["sets"] = {}
+	await _wait(0.5)
+	var d: Node3D = dolls()[0] if not dolls().is_empty() else null
+	_report("face: a gallery double keeps the expression it had", d != null and d.body.face != null and float(d.body.face.weights.get("笑い", 0.0)) > 0.99)
+	remove_doll()
+	# 設定の画面
+	state = PAUSE
+	get_tree().paused = true
+	hud.show_screen("pause")
+	open_options(true)
+	await _wait(0.4)
+	open_face(true)
+	await _wait(0.6)
+	var ed: Control = hud.face_editor
+	_report("face: the settings screen lists the morphs", face_open and ed.rows.size() == 4, str(ed.rows.size()))
+	ed.set_value("笑い", 0.7)
+	_report("face: moving a slider changes the usual face", is_equal_approx(float(player.face_set["sets"]["normal"]["笑い"]), 0.7))
+	ed.show_situation("bubble")
+	_report("face: other situations start as copies of nothing of their own", not ed.has_own() and ed.current().has("笑い") and not ed.rows[0]["slider"].editable)
+	ed.own_box.button_pressed = true
+	await _wait(0.2)
+	ed.set_value("頬染め", 1.0)
+	ed.set_value("あ", 0.8)
+	_report("face: a situation can have its own face", ed.has_own() and player.face_set["sets"]["bubble"].has("あ") and not player.face_set["sets"]["normal"].has("あ"))
+	ed.refresh()
+	await _wait(0.5)
+	_report("face: the preview doll shows it", ed.doll.face != null and float(ed.doll.face.weights.get("あ", 0.0)) > 0.75)
+	await _shot_if("b16_face_editor")
+	ed.show_filter(3)
+	var shown: int = ed.rows.filter(func(r: Dictionary) -> bool: return r["box"].visible).size()
+	ed.show_filter(0)
+	ed.search.text = "頬"
+	ed.search.text_changed.emit("頬")
+	var found: int = ed.rows.filter(func(r: Dictionary) -> bool: return r["box"].visible).size()
+	ed.search.text = ""
+	ed.search.text_changed.emit("")
+	_report("face: filter by group and search by name", shown == 1 and found == 1, "mouth=%d search=%d" % [shown, found])
+	await _tap_key(KEY_ESCAPE)
+	await _wait(0.3)
+	_report("face: ESC goes back to the options", not face_open and options_open)
+	open_face(true)
+	await _wait(0.3)
+	ed.reset_all()
+	_report("face: reset", player.face_set["sets"].is_empty())
+	player.apply_skin("")
+	ed.refresh()
+	await _wait(0.4)
+	_report("face: the standard body explains it has no expressions", player.face == null and ed.empty_label.visible and not ed.scroll.visible)
+	await _shot_if("b16_face_none")
+	open_face(false)
+	open_options(false)
+	set_pause(false)
+	_report("face: nothing is saved during tests", not preload("res://scripts/face_book.gd").persist)
+	_test16_face_gltf(dir)
+
+
+# glb のシェイプキーと、VRM の表情の指定
+func _test16_face_gltf(dir: String) -> void:
+	var tri := PackedVector3Array([Vector3(-0.5, 0, 0), Vector3(0.5, 0, 0), Vector3(0, 1.6, 0)])
+	var nrm := PackedVector3Array([Vector3.BACK, Vector3.BACK, Vector3.BACK])
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = tri
+	arrays[Mesh.ARRAY_NORMAL] = nrm
+	var shapes: Array = []
+	for k in 2:
+		var moved := tri.duplicate()
+		moved[2] += Vector3(0.2 * (k + 1), 0, 0)
+		var one: Array = []
+		one.resize(Mesh.ARRAY_MAX)
+		one[Mesh.ARRAY_VERTEX] = moved
+		one[Mesh.ARRAY_NORMAL] = nrm
+		shapes.append(one)
+	var mesh := ArrayMesh.new()
+	mesh.blend_shape_mode = Mesh.BLEND_SHAPE_MODE_NORMALIZED
+	mesh.add_blend_shape("blink")
+	mesh.add_blend_shape("mouth_a")
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, shapes)
+	var scene := Node3D.new()
+	var mi := MeshInstance3D.new()
+	mi.name = "FaceMesh"
+	mi.mesh = mesh
+	scene.add_child(mi)
+	mi.owner = scene
+	var doc := GLTFDocument.new()
+	var st := GLTFState.new()
+	var path := dir.path_join("shapes.glb")
+	var ok := doc.append_from_scene(scene, st) == OK and doc.write_to_filesystem(st, path) == OK
+	scene.free()
+	var res: Dictionary = SkinLoader.load_skin(path) if ok else {"error": "write failed"}
+	var face: RefCounted = res.get("face")
+	_report("face: a glb with shape keys gets expressions", res.get("error", "") == "" and face != null and face.entries.size() == 2, "%s %s" % [res.get("error", ""), str(face.names()) if face != null else ""])
+	if face != null:
+		var found: Array = (res["root"] as Node).find_children("*", "MeshInstance3D", true, false)
+		face.set_weights({"mouth_a": 0.6})
+		var got: float = (found[0] as MeshInstance3D).get_blend_shape_value(1)
+		face.set_weights({})
+		_report("face: and moves them", absf(got - 0.6) < 0.01 and (found[0] as MeshInstance3D).get_blend_shape_value(1) < 0.01 and face.blink_name() == "blink", "%.2f" % got)
+		# VRM の表情の指定 (1.0 / 0.x) があれば、その名前でまとめて動かす
+		var node_name := String((found[0] as Node).name)
+		var js1 := {"nodes": [{"name": node_name, "mesh": 0}], "extensions": {"VRMC_vrm": {"expressions": {
+			"preset": {"happy": {"morphTargetBinds": [{"node": 0, "index": 0, "weight": 0.5}, {"node": 0, "index": 1, "weight": 1.0}]}}, "custom": {}}}}}
+		var js0 := {"nodes": [{"name": node_name, "mesh": 3}], "extensions": {"VRM": {"blendShapeMaster": {"blendShapeGroups": [
+			{"name": "Joy", "presetName": "joy", "binds": [{"mesh": 3, "index": 1, "weight": 80}]}]}}}}
+		var v1: RefCounted = preload("res://scripts/face_rig.gd").from_gltf(res["root"], js1)
+		v1.set_weights({"happy": 1.0})
+		var a: float = (found[0] as MeshInstance3D).get_blend_shape_value(0)
+		var b: float = (found[0] as MeshInstance3D).get_blend_shape_value(1)
+		v1.set_weights({})
+		var v0: RefCounted = preload("res://scripts/face_rig.gd").from_gltf(res["root"], js0)
+		v0.set_weights({"Joy": 1.0})
+		var c: float = (found[0] as MeshInstance3D).get_blend_shape_value(1)
+		_report("face: VRM 1.0 and 0.x expressions drive their shapes", v1.names() == ["happy"] and absf(a - 0.5) < 0.01 and b > 0.99 and v0.names() == ["Joy"] and absf(c - 0.8) < 0.01, "%.2f %.2f %.2f" % [a, b, c])
+	if res.get("root") != null:
+		(res["root"] as Node).free()
+
+
+func _wait16_hall_face() -> void:
+	await _pt16_hall()
+	player.pitch = -0.12

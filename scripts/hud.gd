@@ -6,11 +6,12 @@ const MinimapScript = preload("res://scripts/minimap.gd")
 const PlayerScript = preload("res://scripts/player.gd")
 const Lang = preload("res://scripts/lang.gd")
 const MotionEditor = preload("res://scripts/motion_editor.gd")
+const FaceEditor = preload("res://scripts/face_editor.gd")
 const LinesEditor = preload("res://scripts/lines_editor.gd")
 const SkinList = preload("res://scripts/skin_list.gd")
 
 # これらの画面の間は、遊びの表示 (ゲージ・地図など) を隠す
-const NO_PLAY_UI := ["title", "clear", "options", "rates", "motion", "lines", "bans", "skins"]
+const NO_PLAY_UI := ["title", "clear", "options", "rates", "motion", "face", "lines", "bans", "skins"]
 const Rates = preload("res://scripts/rates.gd")
 # 画面の文は日本語で書く。英語モードでは Label が scripts/lang.gd の表で自動的に英語にする
 #  (%d などで組み立てる文だけは、組み立てる前に tr() で訳す)
@@ -51,7 +52,7 @@ void fragment() {
 
 const COLORS_TEXT := "【シャボン玉の色】 透明:閉じ込め  水色:手錠・足かせ  青:鈍足  ピンク:混乱  緑:浮遊  白:泡視界  紫:縮小  クリーム:粘着  藤色:催眠\nオレンジ:帰還 (時間内に割らないと灯火へ戻される)  黄:弾力 (弾き飛ばす)  赤:しゃっくり  黒:暗闇  桜色:泡魅了 (包まれると気力の減りが速い)  虹:何かが起こる\n金の縞のシャボン玉は針で割れない!"
 
-const CONTROLS_TEXT := "W A S D : 移動      マウス : 視点      左クリック : 針を投げる (シャボン玉を割る)\nSPACE : ジャンプ      SHIFT : ダッシュ      E : 調べる      Q : 泡除けの護符\nV : 一人称 / 三人称      ホイール : ズーム      ESC : ポーズ      M : 音のON/OFF      F11 : フルスクリーン"
+const CONTROLS_TEXT := "W A S D : 移動      マウス : 視点      左クリック : 針を投げる (シャボン玉を割る)\nSPACE : ジャンプ      SHIFT : ダッシュ      E : 調べる      Q : 泡除けの護符      R : 香水\nV : 一人称 / 三人称      ホイール : ズーム      ESC : ポーズ      M : 音のON/OFF      F11 : フルスクリーン"
 
 # 巨大泡スライムの中: 画面ぜんたいが、ゆらゆら揺れるぬめりごしになる
 const GEL_CODE := """
@@ -121,6 +122,7 @@ var title_focus: Control
 var pause_focus: Control
 var options_focus: Control
 var motion_editor: Control
+var face_editor: Control
 var lines_editor: Control
 var speech_panel: PanelContainer      # 主人公のひとりごと (ふきだし)
 var speech_label: Label
@@ -408,7 +410,7 @@ func _build_play_ui() -> void:
 
 	gallery_hint = _center_label(play_ui, "C : 体についた泡をぜんぶ解除    X : いまの姿の分身を置く    Z : 近くの分身を片づける", 18, Color(0.75, 1.0, 0.9, 0.8), 1.0, -60.0)
 	gallery_hint.visible = false
-	var help := _center_label(play_ui, "WASD 移動 / マウス 視点 / クリック 針 / SPACE ジャンプ / SHIFT ダッシュ / E 調べる / Q 護符 / V 視点切替 / ホイール ズーム / ESC ポーズ / F1 撮影", 16, Color(1, 1, 1, 0.55), 1.0, -34.0)
+	var help := _center_label(play_ui, "WASD 移動 / マウス 視点 / クリック 針 / SPACE ジャンプ / SHIFT ダッシュ / E 調べる / Q 護符 / R 香水 / V 視点切替 / ホイール ズーム / ESC ポーズ / F1 撮影", 16, Color(1, 1, 1, 0.55), 1.0, -34.0)
 	help.add_theme_constant_override("outline_size", 4)
 
 
@@ -481,6 +483,12 @@ func _build_screens() -> void:
 	motion_editor.game = game
 	motion_editor.hud = self
 	ms.add_child(motion_editor)
+	var fs := _screen("face", Color(0.03, 0.02, 0.1, 0.93))
+	_center_label(fs, "表情の設定", 44, Color(1.0, 0.9, 1.0), 0.01, 0.0)
+	face_editor = FaceEditor.new()
+	face_editor.game = game
+	face_editor.hud = self
+	fs.add_child(face_editor)
 	var ls := _screen("lines", Color(0.03, 0.02, 0.1, 0.93))
 	_center_label(ls, "セリフの変更", 44, Color(1.0, 0.9, 1.0), 0.01, 0.0)
 	lines_editor = LinesEditor.new()
@@ -573,6 +581,7 @@ func _build_options() -> void:
 	_opt_choice(g2, "meter", "ゲージの呼び方", ["気力 (標準)", "酸素"], "「酸素」を選ぶと、ゲージやメッセージが酸素の言い方になる\n(ゲームの難しさは変わらない)")
 	_opt_choice(g2, "water_look", "水の泡の見た目 (酸素のとき)", ["頭まで", "腰まで", "オフ"], "閉じ込められた泡に水が入り、口もとから泡がのぼる\n(見た目だけ。水の高さを選べる)")
 	for item in [["キャラクターの動き", "モーションの設定…", func() -> void: game.open_motion(true), "待機・歩き・もがきの動きを、関節ごとに変える"],
+			["キャラクターの表情", "表情の設定…", func() -> void: game.open_face(true), "場面ごとの表情を変える (表情の入った MMD / VRM / glb のモデル)"],
 			["ゲームの文", "セリフの変更…", func() -> void: game.open_lines(true), "ゲームの文を書き換える / 主人公のひとりごとを足す"]]:
 		var sub_btn := _button(g2, item[1], 22, item[2])
 		sub_btn.custom_minimum_size = Vector2(240, 44)
@@ -587,7 +596,7 @@ func _build_options() -> void:
 	_opt_choice(g3, "squeeze_input", "泡壁の細道の抜け方", ["連打", "キー入力 (QTE)"], "QTE: 出たキー (W A S D SPACE) を順に 4 つ押す。2 回まちがえるか、時間切れで取り込まれる")
 	var wspin := _spin("wall_wait", 60)
 	wspin.min_value = 1
-	_opt_row(g3, "迫る壁に挟まれる時間 (秒)", wspin, "迫る泡壁の部屋で挟まれたとき、入口へ戻されるまでの秒数 (はじめは 8 秒)")
+	_opt_row(g3, "迫る泡に挟まれる時間 (秒)", wspin, "迫るシャボン玉の部屋で挟まれたとき、入口へ戻されるまでの秒数 (はじめは 8 秒)")
 	opt_controls["wall_wait"] = wspin
 
 	var row := HBoxContainer.new()
@@ -942,11 +951,13 @@ func show_screen(sname: String) -> void:
 		skin_list.open()
 	if sname == "motion":
 		motion_editor.open()
+	if sname == "face":
+		face_editor.open()
 	if sname == "lines":
 		lines_editor.open()
 	_update_photo_ui(0.0)
 	var f: Control = {"title": title_focus, "pause": pause_focus, "options": _options_focus(),
-		"rates": rates_focus, "bans": bans_focus, "motion": motion_editor.back_button, "lines": lines_editor.back_button}.get(sname, null)
+		"rates": rates_focus, "bans": bans_focus, "motion": motion_editor.back_button, "face": face_editor.back_button, "lines": lines_editor.back_button}.get(sname, null)
 	if f != null:
 		f.grab_focus.call_deferred()
 
@@ -971,12 +982,16 @@ func show_message(text: String, dur: float = 3.0) -> void:
 	msg_t = dur
 
 
-# 膜に挟まれている間のゲージ: 膜がどれだけ閉じたか (QTE は押すキーと残り時間、迫る壁は残り秒数)
+func _in_jelly(p) -> bool:
+	return p.swallower != null and is_instance_valid(p.swallower) and p.swallower.is_in_group("jelly")
+
+
+# 膜に挟まれている間のゲージ: 膜がどれだけ閉じたか (QTE は押すキーと残り時間、迫る泡は残り秒数)
 func _show_squeeze(sq) -> void:
 	var fill := clampf(sq.press, 0.0, 1.0)
 	var color := Color(0.75, 0.92, 1.0).lerp(Color(1.0, 0.55, 0.75), clampf(sq.press, 0.0, 1.0))
 	if sq.mode == "pinned":
-		struggle_label.text = tr("むぎゅうっ… 泡の壁に挟まれて動けない (あと %d 秒)") % ceili(maxf(sq.left_t, 0.0))
+		struggle_label.text = tr("むぎゅうっ… シャボン玉に挟まれて動けない (あと %d 秒)") % ceili(maxf(sq.left_t, 0.0))
 		fill = clampf(sq.left_t / maxf(sq.wait, 0.1), 0.0, 1.0)
 		color = Color(1.0, 0.75, 0.9)
 	elif sq.mode == "qte":
@@ -1126,7 +1141,10 @@ func _process(delta: float) -> void:
 	hp_fill.color = full_col if ratio > 0.3 else Color(1.0, 0.25, 0.3).lerp(Color.WHITE, 0.3 + 0.3 * sin(blink * 10.0))
 	hp_label.text = str(int(ceil(p.hp)))
 	key_label.text = tr("虹のしずく × %d") % p.keys
-	charm_label.text = tr("泡除けの護符 × %d  [Q]") % p.charms
+	if p.remedies > 0:
+		charm_label.text = tr("香水 × %d  [R]      泡除けの護符 × %d  [Q]") % [p.remedies, p.charms]
+	else:
+		charm_label.text = tr("泡除けの護符 × %d  [Q]") % p.charms
 	life_label.text = tr("灯") + " " + "●".repeat(maxi(game.lives, 0)) + "○".repeat(maxi(0, game.START_LIVES - game.lives)) + "   " + tr("かけら %d/3") % game.embers
 	needle_label.text = tr("針") + " " + "◆".repeat(p.needles) + "◇".repeat(p.NEEDLE_MAX - p.needles)
 	needle_label.modulate.a = 1.0 if p.needles < p.NEEDLE_MAX else 0.75
@@ -1137,7 +1155,9 @@ func _process(delta: float) -> void:
 		lines.append(["● 膜に挟まれている!", Color(0.75, 0.92, 1.0)])
 	elif p.captured:
 		var draining: bool = game.opt("drain_pct") > 0
-		if p.swallowed:
+		if p.swallowed and _in_jelly(p):
+			lines.append(["● クラゲのかさの中!  気力が減っていく…" if draining else "● クラゲのかさの中!", Color(1.0, 0.75, 0.95)])
+		elif p.swallowed:
 			lines.append(["● スライムの中!  気力が減っていく…" if draining else "● スライムの中!", Color(0.6, 1.0, 0.85)])
 		else:
 			lines.append(["● 閉じ込め中!  気力が減っていく…" if draining else "● 閉じ込め中!", Color(1.0, 0.6, 0.9)])
@@ -1184,10 +1204,10 @@ func _process(delta: float) -> void:
 		var sr: float = clampf(p.cap_progress / maxf(p.cap_strength, 1.0), 0.0, 1.0)
 		if p.swallowed:
 			if p.auto_release():
-				struggle_label.text = "スライムの中でぷかぷか… 連打すると、少し早く吐き出される"
+				struggle_label.text = "クラゲのかさの中でゆらゆら… 連打すると、少し早く吐き出される" if _in_jelly(p) else "スライムの中でぷかぷか… 連打すると、少し早く吐き出される"
 				sr = clampf(1.0 - p.swallow_t / maxf(p.swallow_total, 0.1), 0.0, 1.0)
 			else:
-				struggle_label.text = "スライムの中! 連打でゲージをためて、体の外へ抜け出せ!"
+				struggle_label.text = "クラゲのかさの中! 連打でゲージをためて、外へ抜け出せ!" if _in_jelly(p) else "スライムの中! 連打でゲージをためて、体の外へ抜け出せ!"
 		elif p.ride != null:
 			struggle_label.text = "ころころ… 回りつづける! 転がりながら連打で割れ!"
 		elif p.is_carried():

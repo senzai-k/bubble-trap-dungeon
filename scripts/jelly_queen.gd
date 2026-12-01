@@ -5,6 +5,8 @@ extends Node3D
 
 const FX = preload("res://scripts/fx.gd")
 
+const Gulp = preload("res://scripts/jelly_gulp.gd")
+
 const MAX_HP := 30
 const HOVER := 5.6
 const LOW := 1.7
@@ -28,12 +30,17 @@ var flash := 0.0
 var bell: Node3D
 var bell_mat: StandardMaterial3D
 var tentacles: Array = []
+var gulp: RefCounted         # 縮んだ相手の丸呑み (jelly_gulp.gd)
 
 
 func _ready() -> void:
 	add_to_group("target")
 	add_to_group("enemy")
+	add_to_group("jelly")
 	home = position
+	gulp = Gulp.new()
+	gulp.setup(self, {"hover": HOVER, "low": 0.7, "held": 1.9, "grow": 1.0, "reach": 1.5,
+		"hold": 5.5, "escape": 13.0, "power": 13.0, "name": "泡クラゲの女王", "color": Color(1.0, 0.6, 0.92)})
 	bell = Node3D.new()
 	bell.position.y = HOVER
 	add_child(bell)
@@ -73,6 +80,28 @@ func aim_point() -> Vector3:
 	return global_position + Vector3(0, height, 0)
 
 
+# ---- 丸呑み (player.gd が呼ぶ) ----
+
+func belly_pos() -> Vector3:
+	return gulp.belly_pos()
+
+
+func spit(broke: bool = false) -> void:
+	gulp.spit(broke)
+
+
+func on_player_left() -> void:
+	gulp.on_player_left()
+
+
+func exit_point() -> Vector3:
+	return gulp.exit_point()
+
+
+func holding() -> bool:
+	return gulp.mode == "hold"
+
+
 func enraged() -> bool:
 	return hp <= max_hp / 2
 
@@ -89,7 +118,7 @@ func _process(delta: float) -> void:
 	bell.scale = Vector3(pulse, 2.0 - pulse, pulse)
 	for i in tentacles.size():
 		var tp: Node3D = tentacles[i]
-		tp.rotation = Vector3(sin(t * 1.6 + i) * 0.3, 0, cos(t * 1.3 + i * 1.7) * 0.3)
+		tp.rotation = Vector3(sin(t * 1.6 + i) * 0.3, 0, cos(t * 1.3 + i * 1.7) * 0.3) + gulp.tentacle_tilt(tp)
 	if flash > 0.0:
 		flash -= delta
 		bell_mat.emission_energy_multiplier = 0.9 + flash * 10.0
@@ -110,6 +139,16 @@ func _process(delta: float) -> void:
 			var f: Callable = queue[i][1]
 			queue.remove_at(i)
 			f.call()
+
+	# 縮んでいる相手は、丸呑みをねらう。その間は、ほかの攻撃をしない
+	var was: bool = gulp.busy()
+	if gulp.mode != "none" or mode == "float":
+		if gulp.tick(delta, active):
+			height = bell.position.y
+			return
+		if was:
+			mode = "rise"
+			height = bell.position.y
 
 	var to := pp - global_position
 	to.y = 0.0

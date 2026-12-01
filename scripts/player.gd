@@ -5,6 +5,7 @@ const FX = preload("res://scripts/fx.gd")
 const NeedleScript = preload("res://scripts/needle.gd")
 const SkinLoader = preload("res://scripts/skin_loader.gd")
 const Motion = preload("res://scripts/motion.gd")
+const FaceBook = preload("res://scripts/face_book.gd")
 const Lang = preload("res://scripts/lang.gd")
 const WaterLook = preload("res://scripts/water_look.gd")
 
@@ -24,7 +25,11 @@ const ALLURE_DRAIN := 2.6      # 泡魅了中に閉じ込められると、気�
 const HYPNO_DECAY := 2.6       # 催眠中に閉じ込められると、連打ゲージの戻りがこの倍率で速くなる
 const PULL_IMMUNE := 3.5       # シャボン玉から抜け出したあと、竜巻や噴出孔に吸い込まれない時間
 const NEEDLE_MAX := 4          # 一度に連続で投げられる針の数
+const REMEDY_MAX := 3          # 「泡ほどきの香水」を持てる数
 const NEEDLE_REGEN := 0.8      # 針が1本戻るまでの秒数
+const FACE_SPEED := 4.5        # 表情が移り変わる速さ (1 秒あたり)
+const BLINK_GAP := [2.2, 5.0]  # まばたきの間隔 (秒)
+const BLINK_LEN := 0.16        # まばたき 1 回の長さ
 const STATUS_MSG := {
 	"heavy": "青い泡がまとわりつく… 体が重い!【鈍足】",
 	"confuse": "ピンクの泡がはじけた… 方向感覚がおかしい!【混乱】",
@@ -59,6 +64,14 @@ const FOREVER_T := 1.0e9
 const OPT_STD := {"stick_time": 0, "film": 1, "drain_pct": 100, "stack": 0, "slime_hold": 0, "meter": 0, "water_look": 0,
 	"squeeze_time": 0, "squeeze_input": 0, "drop_style": 0, "slime_ring": 0, "wall_wait": 8}
 const CRAMP_SPEED := 1.8         # 泡壁の細道を横歩きする速さ
+# ふわふわ運ばれる (転がされる以外で、泡に包まれて元の場所へ戻るとき)
+const DRIFT_START := 1.1         # この秒数をかけて、ふんわり動き出す
+const DRIFT_BRAKE := 2.2         # 着く場所のこれだけ手前から、そっと速さを落とす (m)
+const DRIFT_FADE := 1.6          # 出発と到着のこの距離の間は、揺れを小さくする (m)
+const DRIFT_SWAY := 0.24         # 左右の揺れ (m)
+const DRIFT_BOB := 0.22          # 上下の揺れ (m)
+const DRIFT_FOLLOW := 7.0        # 小さいほど、ゆったり遅れてついていく
+const DRIFT_SETTLE := 0.9        # 着いたあと、ふわっと落ち着くまでの長くても秒数
 const SWALLOW_POWER := 14.0      # 自動で吐き出さない設定のとき、中から抜け出すのに必要な連打の量 (膜のかたさで変わる)
 const CONFUSE_Y := 1.96            # 混乱の泡が回る高さ
 const CONFUSE_MARK_T := 2.4        # 「?」1 つぶんの周期 (秒)
@@ -75,6 +88,7 @@ var hp := 100.0
 var max_hp := 100.0
 var keys := 0
 var charms := 1
+var remedies := 0                # 持っている「泡ほどきの香水」の数
 var invuln := 0.0
 var frozen := false
 
@@ -92,6 +106,10 @@ var carry_path: Array = []
 var carry_speed := 6.0
 var carry_after := 10.0
 var carry_roll := false
+var carry_base := Vector3.ZERO    # ふわふわ運ばれるとき、揺れを足す前の位置 (道のりの上)
+var carry_t := 0.0                # 運ばれはじめてからの秒数
+var carry_gone := 0.0             # 進んだ道のり
+var carry_settle := 0.0
 var return_t := 0.0
 var return_max := 0.0
 
@@ -186,6 +204,13 @@ var skin_root: Node3D
 var skin_sk: Skeleton3D
 var skin_rig: Array = []
 var skin_path := ""
+var face: RefCounted = null     # 表情を動かすしくみ (face_rig.gd。表情のないモデルは null)
+var face_set: Dictionary = {}   # このキャラクターの表情の設定 (face_book.gd)
+var face_now: Dictionary = {}   # いま反映している表情
+var face_override = null        # 表情の設定画面のプレビュー用: これがあれば、場面に関係なくこの表情にする
+var situation_override := ""    # 場面を決め打ちする (ゲームオーバーの部屋・設定画面)
+var blink_wait := 3.0
+var blink_t := 0.0
 var motion: Dictionary = Motion.defaults()   # いまのキャラクターの動き (motion.gd)
 
 
@@ -676,6 +701,7 @@ func _physics_process(delta: float) -> void:
 func _process(delta: float) -> void:
 	_animate(delta)
 	_pose_skin()
+	_update_face(delta)
 	update_camera(delta)
 
 
@@ -683,6 +709,7 @@ func _process(delta: float) -> void:
 func refresh_pose(delta: float) -> void:
 	_animate(delta)
 	_pose_skin()
+	_update_face(delta)
 
 
 # ---- 好きなキャラクターのモデル ----
@@ -709,6 +736,91 @@ func _joint_node(j: String) -> Node3D:
 		"leg_l":
 			return leg_l
 	return joints.get(j)
+
+
+# ---- 表情 ----
+
+# 設定に出てくる表情 (とまばたき) を、先にメッシュへ用意しておく
+func face_ready() -> void:
+	if face == null:
+		return
+	var use: Array = FaceBook.used_names(face_set)
+	var b: String = face.blink_name()
+	if b != "":
+		use.append(b)
+	face.prepare(use)
+
+
+# いまの場面 (表情の設定の場面の名前)
+func face_situation() -> String:
+	if situation_override != "":
+		return situation_override
+	if swallowed:
+		return "swallow"
+	if squeeze != null:
+		return "squeeze"
+	if has_status("sleep"):
+		return "sleep"
+	if captured:
+		return "bubble"
+	if bind_count() > 0 or not status.is_empty():
+		return "status"
+	return "normal"
+
+
+# いま向かう表情 (まばたきは入れない)
+func face_target() -> Dictionary:
+	if face_override != null:
+		return face_override
+	return FaceBook.weights_for(face_set, face_situation())
+
+
+func _update_face(delta: float) -> void:
+	if face == null:
+		return
+	var want: Dictionary = face_target()
+	var step := delta * FACE_SPEED
+	var changed := false
+	var next: Dictionary = {}
+	for nm in want:
+		next[nm] = move_toward(float(face_now.get(nm, 0.0)), float(want[nm]), step)
+		changed = changed or absf(float(next[nm]) - float(face_now.get(nm, -1.0))) > 0.0005
+	for nm in face_now:
+		if not next.has(nm):
+			var v := move_toward(float(face_now[nm]), 0.0, step)
+			changed = true
+			if v > 0.0005:
+				next[nm] = v
+	face_now = next
+	# まばたき (目を閉じ気味の表情のときや、眠っているときはしない)
+	var lid := 0.0
+	var bn: String = face.blink_name()
+	if bn != "" and bool(face_set.get("blink", true)) and face_override == null and not has_status("sleep"):
+		if blink_t > 0.0:
+			blink_t = maxf(0.0, blink_t - delta)
+			lid = sin(PI * (1.0 - blink_t / BLINK_LEN))
+			changed = true
+		else:
+			blink_wait -= delta
+			if blink_wait <= 0.0:
+				blink_wait = randf_range(BLINK_GAP[0], BLINK_GAP[1])
+				blink_t = BLINK_LEN
+	if not changed and face.weights.size() > 0:
+		return
+	var out := face_now.duplicate()
+	if lid > 0.0:
+		out[bn] = maxf(float(out.get(bn, 0.0)), lid)
+	if out.is_empty() and face.weights.is_empty():
+		return
+	face.set_weights(out)
+
+
+# すぐにその表情にする (分身・撮影)
+func set_face_now(w: Dictionary) -> void:
+	if face == null:
+		return
+	face_now = w.duplicate()
+	face.set_weights(face_now)
 
 
 # ---- モーション設定のプレビュー用の人形 (motion_editor.gd) ----
@@ -746,6 +858,9 @@ func apply_skin(path: String) -> String:
 	skin_sk = null
 	skin_rig.clear()
 	skin_path = ""
+	face = null
+	face_set = {}
+	face_now = {}
 	motion = Motion.set_for(Motion.STANDARD_KEY)
 	ring_h = RING_Y
 	float_ring.position.y = ring_h
@@ -761,6 +876,10 @@ func apply_skin(path: String) -> String:
 	model.add_child(skin_root)
 	skin_path = path
 	motion = Motion.set_for(Motion.key_of(path))
+	face = res.get("face")
+	if face != null:
+		face_set = FaceBook.entry(Motion.key_of(path))
+		face_ready()
 	for m in body_meshes:
 		(m as Node3D).visible = false
 	for mi in skin_root.find_children("*", "GeometryInstance3D", true, false):
@@ -839,6 +958,8 @@ func _tick(delta: float) -> void:
 	throw_t = maxf(0.0, throw_t - delta)
 	spread_t = maxf(0.0, spread_t - delta)
 	ramp_msg_cd = maxf(0.0, ramp_msg_cd - delta)
+	if not frozen and _just("remedy"):
+		use_remedy()
 	for k in status.keys():
 		status[k] -= delta
 		if status[k] <= 0.0:
@@ -1064,6 +1185,9 @@ func _captured_move(delta: float) -> void:
 	# 運ばれている間はもがいても割れない
 	if not carry_path.is_empty():
 		hp -= DRAIN * 0.5 * delta * drain_mult()
+		if not carry_roll:
+			_drift_carry(delta)
+			return
 		var tgt: Vector3 = carry_path[0]
 		var to := tgt - global_position
 		var step := carry_speed * delta
@@ -1121,6 +1245,81 @@ func _captured_move(delta: float) -> void:
 	velocity.z = move_toward(velocity.z, cap_drift.z, delta * acc)
 	velocity.y = (target_y - global_position.y) * 3.0
 	move_and_slide()
+
+
+# 道のりの角を丸める (はじめと終わりの場所は変えない。丸めた道は、もとの角の内側を通る)
+static func smooth_path(from: Vector3, path: Array, times: int = 4) -> Array:
+	var pts: Array = [from]
+	pts.append_array(path)
+	for n in times:
+		if pts.size() < 3:
+			break
+		var out: Array = [pts[0]]
+		for i in pts.size() - 1:
+			var a: Vector3 = pts[i]
+			var b: Vector3 = pts[i + 1]
+			if i > 0:
+				out.append(a.lerp(b, 0.25))
+			if i < pts.size() - 2:
+				out.append(a.lerp(b, 0.75))
+		out.append(pts[pts.size() - 1])
+		pts = out
+	pts.remove_at(0)
+	return pts
+
+
+# 道のりの残りの長さ (carry_base から終わりまで)
+func _carry_left() -> float:
+	var left := 0.0
+	var at := carry_base
+	for q in carry_path:
+		left += at.distance_to(q)
+		at = q
+	return left
+
+
+# シャボン玉に包まれて、ぷかぷか漂いながら運ばれる
+func _drift_carry(delta: float) -> void:
+	carry_t += delta
+	var left := _carry_left()
+	# ふんわり動き出して、着く前にそっと速さを落とす。途中も、ふわっ、ふわっと速さがゆれる
+	var ease_in := lerpf(0.2, 1.0, smoothstep(0.0, DRIFT_START, carry_t))
+	var ease_out := lerpf(0.25, 1.0, smoothstep(0.0, DRIFT_BRAKE, left))
+	var puff := 1.0 + sin(carry_t * 2.4) * 0.22
+	var step := carry_speed * ease_in * ease_out * puff * delta
+	while step > 0.0 and not carry_path.is_empty():
+		var tgt: Vector3 = carry_path[0]
+		var d := carry_base.distance_to(tgt)
+		if d <= step:
+			step -= d
+			carry_gone += d
+			carry_base = tgt
+			if carry_path.size() == 1:
+				break
+			carry_path.pop_front()
+		else:
+			carry_base = carry_base.move_toward(tgt, step)
+			carry_gone += step
+			step = 0.0
+	left = _carry_left()
+	# 出発と到着のあたりは揺れを小さく (着く場所がずれないように)
+	var amp := smoothstep(0.0, DRIFT_FADE, minf(carry_gone, left))
+	var fwd: Vector3 = (carry_path[0] as Vector3) - carry_base
+	fwd.y = 0.0
+	var side := Vector3(-fwd.z, 0.0, fwd.x).normalized() if fwd.length() > 0.01 else Basis(Vector3.UP, face_yaw).x
+	var float_off := side * (sin(carry_t * 1.7) * DRIFT_SWAY) + Vector3(0, sin(carry_t * 2.7 + 0.6) * DRIFT_BOB, 0)
+	var want := carry_base + float_off * amp
+	global_position = global_position.lerp(want, 1.0 - exp(-delta * DRIFT_FOLLOW))
+	velocity = Vector3.ZERO
+	cap_pulse = move_toward(cap_pulse, 0.1 + 0.08 * sin(carry_t * 3.3), delta * 2.0)
+	cap_mat.set_shader_parameter("pulse", cap_pulse)
+	if left <= 0.01:
+		carry_settle += delta
+		var goal: Vector3 = carry_path[carry_path.size() - 1]
+		if global_position.distance_to(goal) < 0.07 or carry_settle >= DRIFT_SETTLE:
+			global_position = goal
+			carry_path.clear()
+			_carry_done()
 
 
 # もがく入力と護符。脱出できたら true
@@ -1189,6 +1388,7 @@ func _end_ride() -> void:
 
 func _carry_done() -> void:
 	carry_roll = false
+	cap_bubble.scale = Vector3.ONE * 1.3
 	cap_strength = carry_after * _opt_film()
 	cap_base = cap_strength
 	cap_progress = 0.0
@@ -1244,6 +1444,9 @@ func _swallowed_move(delta: float) -> void:
 	if swallower == null or not is_instance_valid(swallower):
 		escape()
 		return
+	# クラゲのかさの中は小さな体がちょうど収まる大きさ。呑まれている間は、縮小が切れない
+	if swallower.is_in_group("jelly") and has_status("shrink"):
+		status["shrink"] = maxf(float(status["shrink"]), 0.6)
 	hp -= DRAIN * delta * drain_mult()
 	var pressed := 0
 	for a in STRUGGLE_ACTIONS:
@@ -1257,7 +1460,10 @@ func _swallowed_move(delta: float) -> void:
 	if _just("charm"):
 		if charms > 0:
 			charms -= 1
-			game.message("泡除けの護符が輝いて、スライムの中から飛び出した!")
+			if swallower.is_in_group("jelly"):
+				game.message("泡除けの護符が輝いて、クラゲのかさの中から飛び出した!")
+			else:
+				game.message("泡除けの護符が輝いて、スライムの中から飛び出した!")
 			escape()
 			return
 		else:
@@ -1275,7 +1481,8 @@ func _swallowed_move(delta: float) -> void:
 
 
 # シャボン玉に包まれて吐き出される。drift の向きへふわりと流れ、kind の状態異常がついてくる
-func spit_out(drift: Vector3, kind: String, power: float, broke_out: bool = false) -> void:
+#  say: 吐き出したときの文 (訳したあとの文。空なら、スライムの文)
+func spit_out(drift: Vector3, kind: String, power: float, broke_out: bool = false, say: String = "") -> void:
 	if not swallowed:
 		return
 	swallowed = false
@@ -1287,6 +1494,8 @@ func spit_out(drift: Vector3, kind: String, power: float, broke_out: bool = fals
 		if kind == "capture" or kind == "bind":
 			kind = ""
 	var msg := tr("ずぼっ! もがいてスライムの体から抜け出した! …けれど、シャボン玉に包まれたままだ!") if broke_out else tr("ぷはっ… シャボン玉に包まれて吐き出された!")
+	if say != "":
+		msg = say
 	if kind != "":
 		apply_status(kind)
 		if not broke_out:
@@ -1545,6 +1754,12 @@ func capture(power: float, msg: String = "", opts: Dictionary = {}) -> void:
 	carry_speed = opts.get("speed", 6.0)
 	carry_after = opts.get("after", 10.0)
 	carry_roll = opts.get("roll", false)
+	if not carry_roll and not carry_path.is_empty():
+		carry_path = smooth_path(global_position, carry_path)
+		carry_base = global_position
+		carry_t = 0.0
+		carry_gone = 0.0
+		carry_settle = 0.0
 	return_t = opts.get("return_t", 0.0)
 	return_max = return_t
 	var tint: Color = opts.get("tint", CAP_TINT)
@@ -1763,6 +1978,54 @@ func clear_bubbles() -> bool:
 	return true
 
 
+# いま体についていて、香水でほどける泡 (状態異常の名前と、泡が付いた手足の番号)。層の異変の効果は数えない
+func removable_list() -> Array:
+	var out: Array = []
+	for k in status:
+		if k != gimmick():
+			out.append(k)
+	if land_stick > 0.0 and not out.has("sticky"):
+		out.append("sticky")
+	for i in 4:
+		if limb_t[i] > 0.0:
+			out.append(i)
+	return out
+
+
+# R: 泡ほどきの香水。体についた泡のうち、ランダムに 1 つ〜全部がほどける (閉じ込めている泡そのものは割れない)
+#  count: テスト用 (0 ならランダム)
+func use_remedy(count: int = 0) -> bool:
+	if remedies <= 0:
+		game.message("泡ほどきの香水を持っていない!", 1.8)
+		return false
+	var list := removable_list()
+	if list.is_empty():
+		game.message("体にほどける泡はついていない (香水は取っておこう)", 2.2)
+		return false
+	remedies -= 1
+	list.shuffle()
+	var n := clampi(count, 1, list.size()) if count > 0 else randi_range(1, list.size())
+	var gone: Array = []
+	for i in n:
+		var e = list[i]
+		if e is int:
+			limb_t[e] = 0.0
+			gone.append(tr("%sの泡") % tr(LIMB_NAMES[e]))
+		else:
+			status.erase(e)
+			if e == "sticky":
+				land_stick = 0.0
+			gone.append(tr(STATUS_NAMES.get(e, e)))
+	for i in 10:
+		FX.pop(game.level, global_position + Vector3(randf_range(-0.5, 0.5), randf_range(0.3, 1.7), randf_range(-0.5, 0.5)) * Vector3(1, size_scale, 1), Color(0.86, 0.74, 1.0), 0.22)
+	game.sfx.play("heal")
+	if n >= list.size():
+		game.message("ふわっといい香りが広がって… 体についていた泡が、ぜんぶほどけた!", 3.5)
+	else:
+		game.message(tr("ふわっといい香りが広がって… 【%s】がほどけた! (のこり %d)") % [Lang.join(gone), list.size() - n], 3.5)
+	return true
+
+
 func heal(v: float) -> void:
 	hp = minf(max_hp, hp + v)
 
@@ -1869,6 +2132,10 @@ func _animate(delta: float) -> void:
 	tilt.position.y = 0.95 * size_scale + float_y
 	shield_bubble.position.y = 0.95 + float_y
 	cap_bubble.position.y = 0.95 * size_scale
+	if captured and not carry_roll and not carry_path.is_empty() and carry_t > 0.4:
+		# 漂っている間、泡はゆったりと形がゆれる
+		var jelly := sin(carry_t * 3.6) * 0.045
+		cap_bubble.scale = Vector3(1.0 - jelly * 0.5, 1.0 + jelly, 1.0 - jelly * 0.5) * 1.3
 	_update_water(delta)
 	model.visible = captured or invuln <= 0.0 or int(invuln * 14.0) % 2 == 0
 
@@ -1998,8 +2265,9 @@ func _animate_squeeze(delta: float) -> void:
 	var lying: bool = squeeze.style == "above"
 	lie_blend = move_toward(lie_blend, 1.0 if lying else 0.0, delta * 3.5)
 	var s := cap_pulse
-	tilt.rotation = Vector3(lie_blend * PI * 0.5, face_yaw, sin(cap_time * 7.0) * 0.06 * s + sin(cap_time * 1.4) * 0.02)
-	tilt.position.y = lerpf(0.95 * size_scale, 0.3 * size_scale, lie_blend)
+	var sw: float = squeeze.sway
+	tilt.rotation = Vector3(lie_blend * PI * 0.5, face_yaw + sw * 0.35, sin(cap_time * 7.0) * 0.04 * s + sin(cap_time * 1.4) * 0.02 + sw * 0.4 * (1.0 - lie_blend))
+	tilt.position.y = lerpf(0.95 * size_scale + sw * 0.16, 0.3 * size_scale, lie_blend)
 	var pose := Motion.pose(motion, "squeeze", cap_time, s)
 	for jn in pose:
 		_joint_node(jn).rotation = pose[jn]
