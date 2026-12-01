@@ -109,7 +109,7 @@ func _process(delta: float) -> void:
 			active = true
 			_apply_difficulty()
 			phase_t = 2.5
-			game.message("泡の魔女「ようこそ、わたしのシャボンの間へ… わたしの泡は割れないわよ♪」", 4.5)
+			game.notice("泡の魔女「ようこそ、わたしのシャボンの間へ… わたしの泡は割れないわよ♪」", 4.5)
 			chaser_t = 4.0
 			_later(1.8, _walls.bind(3))
 		return
@@ -202,7 +202,7 @@ func _walls(n: int) -> void:
 		lv.spawn_bubble_wall(wp, 1.5, true, randf_range(14.0, 18.0), _kinds()[randi() % _kinds().size()], true)
 		made += 1
 	game.sfx.play_at("geyser", global_position, 2.0)
-	game.message("泡の魔女「泡の柱よ… 道をふさぎなさい。触れたら… ふふ」", 2.5)
+	game.notice("泡の魔女「泡の柱よ… 道をふさぎなさい。触れたら… ふふ」", 2.5)
 
 
 func _next_attack() -> void:
@@ -363,7 +363,7 @@ func _cage() -> void:
 		var vel := (c + Vector3(0, 0.9, 0) - pos).normalized() * 2.3
 		_shot(kinds[i % kinds.size()], pos, vel, 0.55, 3.1, 0.0, 16.0)
 	game.sfx.play_at("geyser", c, 2.0)
-	game.message("泡の魔女「泡の檻よ… 逃げられるかしら?」", 2.5)
+	game.notice("泡の魔女「泡の檻よ… 逃げられるかしら?」", 2.5)
 
 
 # 跳ね回る巨大シャボン
@@ -381,7 +381,7 @@ func _giant() -> void:
 		var d2 := dir.rotated(Vector3.UP, (float(i) - (n - 1) * 0.5) * 0.9 + randf_range(-0.2, 0.2))
 		_shot("capture" if i != 1 else "allure", o + d2 * 2.0 + Vector3(0, 0.2, 0), d2 * 8.2, 1.45, 11.0, 0.0, 24.0, {"bounces": 18})
 	game.sfx.play_at("bigpop", global_position, -2.0)
-	game.message("泡の魔女「大きな泡は好き? 壁で跳ねて、どこまでも追いかけるわよ」", 2.5)
+	game.notice("泡の魔女「大きな泡は好き? 壁で跳ねて、どこまでも追いかけるわよ」", 2.5)
 
 
 func _clones() -> void:
@@ -397,7 +397,7 @@ func _clones() -> void:
 		game.level.add_child(cl)
 		cl.add_to_group("summoned")
 		FX.pop(game.level, pos + Vector3(0, 2.0, 0), Color(1.0, 0.6, 0.9), 1.4)
-	game.message("泡の魔女「「「どれが本物か、わかるかしら?」」」", 3.0)
+	game.notice("泡の魔女「「「どれが本物か、わかるかしら?」」」", 3.0)
 
 
 # 第3段階の幻影: 針の効かない幻が3方向から取り囲み、順番に泡を撃ってくる
@@ -415,7 +415,7 @@ func _phantoms() -> void:
 		cl.position = Vector3(pp.x, 0, pp.z) + Vector3(sin(cl.orbit), 0, cos(cl.orbit)) * 3.0
 		game.level.add_child(cl)
 		FX.pop(game.level, cl.position + Vector3(0, 2.0, 0), Color(0.7, 0.4, 1.0), 1.4)
-	game.message("泡の魔女「「「逃げ場はないわ…!」」」  針の効かない幻影に取り囲まれた!", 3.0)
+	game.notice("泡の魔女「「「逃げ場はないわ…!」」」  針の効かない幻影に取り囲まれた!", 3.0)
 
 
 func _summon() -> void:
@@ -436,7 +436,7 @@ func _summon() -> void:
 		for i in stage - 1:
 			var pos: Vector3 = lv.random_free_near(game.player.global_position, 3, false, 3.0)
 			lv.spawn_bat(pos)
-	game.message("泡の魔女「おいで、わたしの可愛い泡たち」")
+	game.notice("泡の魔女「おいで、わたしの可愛い泡たち」")
 
 
 # 帰還の泡で吸い寄せた相手の気力を吸い取る
@@ -453,7 +453,7 @@ func absorb_player() -> void:
 	flash = 0.6
 	FX.pop(game.level, aim_point(), Color(1.0, 0.55, 0.15), 2.0)
 	game.sfx.play("gameover", -6.0)
-	game.message("泡の魔女「いただきまーす♪」  魔女に気力を吸い取られた! (魔女の体力が少し回復)", 3.5)
+	game.notice("泡の魔女「いただきまーす♪」  魔女に気力を吸い取られた! (魔女の体力が少し回復)", 3.5)
 
 
 func _teleport() -> void:
@@ -488,7 +488,7 @@ func _raise_barrier() -> void:
 		game.level.add_child(core)
 		cores.append(core)
 	game.sfx.play_at("door", global_position, 2.0)
-	game.message("泡の魔女「この泡の守りは破れないわ!」  (周りを回る泡の核を割ろう!)", 3.5)
+	game.notice("泡の魔女「この泡の守りは破れないわ!」  (周りを回る泡の核を割ろう!)", 3.5)
 
 
 func _update_cores(_delta: float) -> void:
@@ -530,9 +530,9 @@ func on_needle(_dir: Vector3) -> void:
 	if new_stage != stage:
 		stage = new_stage
 		if stage == 2:
-			game.message("泡の魔女「…やるじゃない。本気で包んであげる!」", 4.0)
+			game.notice("泡の魔女「…やるじゃない。本気で包んであげる!」", 4.0)
 		elif stage == 3:
-			game.message("泡の魔女「許さない… 泡の底に沈めてあげる!!」", 4.0)
+			game.notice("泡の魔女「許さない… 泡の底に沈めてあげる!!」", 4.0)
 			barrier_cd = 0.5
 	if hp <= 0:
 		_die()

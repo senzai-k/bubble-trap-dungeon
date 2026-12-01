@@ -51,7 +51,7 @@
   Godot --path . -- --playtest        罠・敵・ボスの動作を自動で確認 (約10分、ウィンドウが開く)
   Godot --path . -- --seed=12345      迷宮の種を指定して起動
   Godot --path . -- --playtest=new    最新の追加要素を自動で確認 (--shotdir=フォルダ でスクリーンショット)
-  Godot --path . -- --playtest=prev   ひとつ前の追加要素を確認 (prev2 〜 prev15 でさらに前)
+  Godot --path . -- --playtest=prev   ひとつ前の追加要素を確認 (prev2 〜 prev16 でさらに前)
   Godot --path . -- --skintest=フォルダ  テスト用の MMD 人形を作って読み込みを確認
   Godot --path . -- --gimmick=fog     層の異変を指定
   Godot --path . -- --lang=en         英語で起動
@@ -84,6 +84,7 @@
   scripts/face_rig.gd     読み込んだモデルの表情を動かす。場面ごとの設定は face_book.gd、画面は face_editor.gd
   scripts/room_book.gd    部屋づくりのデータ (置けるもの・上限・共有コード・保存)。画面は room_editor.gd、飾りは decor.gd
   scripts/spawner.gd      敵が沸くスポナー (部屋づくり用)
+  scripts/room_char.gd    部屋づくりの飾りのキャラクター
   scripts/main.gd         ゲームの進行・オプション (opts)・設定の保存・自動テスト
   scripts/hud.gd          画面表示 (ゲージ・メッセージ・ホーム画面・オプション画面など)
   scripts/lang.gd         英語モード (L キー) と英訳の表 (日本語 → 英語)

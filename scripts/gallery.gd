@@ -173,6 +173,46 @@ R で使う。体の泡がランダムに 1 つ〜全部ほどける",
 }
 
 
+# T キーのワープの行き先: [{"name": 分類の名前, "items": [行き先]}]
+#  行き先: {"title": 展示の案内文 (訳してから 1 行目を使う), "cell": 立つマス, "yaw": 向き} か {"title", "arena": 戦いの場}
+#  1 つの分類は 9 個まで (数字キー 1〜9 で選ぶ)
+static func warp_groups() -> Array:
+	var lobby: Array = []
+	for cx in COLS:
+		lobby.append({"title": LOBBY[cx]["title"], "cell": Vector2i(cx * STEP + 4, 2), "yaw": PI})
+	var rows_a: Array = []
+	var rows_b: Array = []
+	for ex in EXHIBITS:
+		var cx: int = ex[0]
+		var cy: int = ex[1]
+		var tpl: Dictionary = Gen.TEMPLATES[ex[2]]
+		# 部屋の北の入口の、ひとつ手前 (部屋の外) に立って、南を向く
+		var top: Vector2i = Vector2i(cx * STEP + 1, cy * STEP + 1) + Gen.tpl_open_cell(tpl, 0)
+		var item := {"title": ex[3], "cell": top + Vector2i(0, -1), "inner": top, "yaw": PI}
+		if cy == 1:
+			rows_a.append(item)
+		else:
+			rows_b.append(item)
+	for list in [rows_a, rows_b]:
+		list.sort_custom(func(a, b) -> bool: return (a["cell"] as Vector2i).x < (b["cell"] as Vector2i).x)
+	var halls: Array = [
+		{"title": "スタート地点", "start": true},
+		{"title": "敵の部屋", "cell": ARENA_ORG + Vector2i(11, 4), "yaw": PI},
+		{"title": "ボスの間", "cell": HALL_ORG + Vector2i(7, 2), "yaw": PI},
+		{"title": "泡の大塔", "arena": "tower"},
+	]
+	var bosses: Array = []
+	for bl in BOSS_LIGHTS:
+		bosses.append({"title": bl[1], "arena": bl[0], "join": true})
+	return [
+		{"name": "見本と撮影 (いちばん上の段)", "items": lobby},
+		{"name": "仕掛け部屋 (2段目)", "items": rows_a},
+		{"name": "仕掛け部屋 (3段目)", "items": rows_b},
+		{"name": "スタート・敵の部屋・ボスの間・泡の大塔", "items": halls},
+		{"name": "中ボス・ラスボスの戦いの場", "items": bosses},
+	]
+
+
 static func _w(c: Vector2i, y: float) -> Vector3:
 	return Vector3((c.x + 0.5) * CELL, y, (c.y + 0.5) * CELL)
 

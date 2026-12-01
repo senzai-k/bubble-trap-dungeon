@@ -3,6 +3,8 @@ extends Node
 
 const RATE := 22050
 const BGM_RATE := 11025
+const BGM_DB := -13.0     # BGM の音量 100% のときの大きさ
+const SE_DB := -4.0       # 効果音の音量 100% のときの大きさ
 
 var game
 var streams: Dictionary = {}
@@ -14,6 +16,7 @@ var bgm_streams: Dictionary = {}
 var bgm_want := ""
 var bgm_now := ""
 var muted := false
+var bgm_vol_now := -1
 var _thread: Thread
 
 
@@ -24,7 +27,7 @@ func _ready() -> void:
 		add_child(p)
 		players.append(p)
 	bgm = AudioStreamPlayer.new()
-	bgm.volume_db = -13.0
+	bgm.volume_db = BGM_DB
 	add_child(bgm)
 	_build()
 	if OS.has_feature("web") and not OS.has_feature("threads"):
@@ -48,7 +51,20 @@ func _exit_tree() -> void:
 		_thread.wait_to_finish()
 
 
+# オプションの音量 (%)。100 がふつう
+func volume(key: String) -> int:
+	return int(game.opt(key)) if game != null and game.has_method("opt") else 100
+
+
+static func db_of(percent: int) -> float:
+	return -80.0 if percent <= 0 else linear_to_db(percent / 100.0)
+
+
 func _process(_delta: float) -> void:
+	var bv := volume("bgm_vol")
+	if bv != bgm_vol_now:
+		bgm_vol_now = bv
+		bgm.volume_db = BGM_DB + db_of(bv)
 	if _thread != null and _thread.is_started() and not _thread.is_alive():
 		var res: Dictionary = _thread.wait_to_finish()
 		_thread = null
@@ -83,12 +99,13 @@ func toggle_mute() -> void:
 
 
 func play(sname: String, vol_db: float = 0.0, pitch: float = 1.0) -> void:
-	if not streams.has(sname):
+	var se := volume("se_vol")
+	if se <= 0 or not streams.has(sname):
 		return
 	var p: AudioStreamPlayer = players[idx]
 	idx = (idx + 1) % players.size()
 	p.stream = streams[sname]
-	p.volume_db = vol_db - 4.0
+	p.volume_db = vol_db + SE_DB + db_of(se)
 	p.pitch_scale = pitch * randf_range(0.94, 1.06)
 	p.play()
 

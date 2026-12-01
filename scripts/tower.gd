@@ -4,7 +4,8 @@ extends Node3D
 #  ・足場は「下からはすり抜けて乗れるが、上からは抜けられない」。大きな踊り場は、ふちを回りこんで降りる。
 #  ・水面から、上昇するシャボン玉がのぼってくる (針で割れる)。当たると包まれて、何段か上の足場までゆっくり戻される。
 #    水に落ちたときも、泡に包まれて、直前に立っていた足場まで戻される。勢いよく打ち上げることはしない。
-#  ・上からは泡の天井がゆっくり下りてくる。追いつかれると泡に包み込まれて、塔のてっぺんからやり直し (上で待ってはいられない)。
+#  ・上からは泡の天井がゆっくり下りてくる。追いつかれると泡に包み込まれて、灯がひとつ消え、塔のてっぺんからやり直し。
+#    失敗する (追いつかれる / 力尽きる) たびに、天井の下りる速さは知らせずに少しゆるくなる。
 #  ・壁の泡大砲、踊り場の泡砲台、ぐるぐる回る「泡の腕」(跳びこえる) がある。どれも、近い高さにいるときだけ動く。
 #  ・ピンク色の「もろい足場」は、乗っているとすぐ消える。ふつうの足場も、長く乗っていると消える (しばらくすると戻る)。
 #    踊り場といちばん上の足場は消えない。
@@ -32,7 +33,8 @@ const RISE_SPEED := 1.5      # 上昇するシャボン玉の速さ
 const RISE_R := 0.75
 const RISE_GAP := [2.2, 3.6] # 出てくる間隔
 const RISE_MAX := 6
-const BACK_STEPS := 3        # 上昇するシャボン玉に当たると戻される段数
+const BACK_STEPS := 2        # 上昇するシャボン玉に当たると戻される段数
+const CARRY_ARC := 0.8       # 運び戻すとき、行き先より少し高い所を通る高さ
 const CARRY_SPEED := 3.2     # 運び戻される速さ (ゆっくり)
 
 const FRAGILE_AT := [3, 6, 10, 14]   # もろい足場になる段
@@ -46,9 +48,14 @@ const BOUNCE_V_JUMP := 10.4          # 弾む瞬間に SPACE を押している�
 const CEIL_START := TOP_H + 6.6      # 泡の天井のはじめの高さ
 const CEIL_WAIT := 12.0              # 下りはじめるまで
 const CEIL_SPEED := 0.4              # 下りる速さ (m/秒)。水面より少し遅い
+const CEIL_EASE := 0.1               # 失敗 1 回ごとに、これだけゆるくなる (割合)
+const CEIL_EASE_MIN := 0.55          # どれだけ失敗しても、これより遅くはならない (割合)
 const CEIL_MIN := 4.4                # ここより下へは下りない (下りきったら、もう包まれない)
 const CEIL_ROOM := 3.3               # 足場の上に、これだけ空いていれば立てる
 const CEIL_SWEEP := 2.6              # 天井に包まれてから、てっぺんへ戻るまでの秒数
+const CEIL_DAMAGE := 15.0            # 天井に追いつかれたときに減る気力
+const CEIL_BUBBLE := 14.0            # てっぺんへ戻ったときに包んでいる泡の強さ (もがけば割れる)
+const CEIL_AFTER := 6.0              # その泡から抜け出してから、天井が下りはじめるまで (少なくとも)
 const CEIL_N := 196                  # 天井の泡の数 (14 × 14)
 
 # 壁の泡大砲 [撃つ高さの段, 撃ち方, 間隔]
@@ -155,6 +162,7 @@ var ceil_y := CEIL_START
 var ceil_wait := CEIL_WAIT
 var ceil_warned := false
 var sweep_t := -1.0          # 0 以上なら、天井に包まれて、てっぺんへ戻されるところ
+var top_wrap := false        # てっぺんへ戻ってきた泡に、まだ包まれている (その間、天井は下りてこない)
 var arms: Array = []         # {y, angle, dir, bubbles: [ArmBubble]}
 var cannons: Array = []
 var turrets: Array = []
@@ -419,6 +427,11 @@ func _place_lid() -> void:
 	lid_film.position = Vector3(0, ceil_y + 1.5, 0)
 
 
+# いまの天井の下りる速さ (失敗した回数だけ、こっそりゆるくなる)
+func ceil_speed() -> float:
+	return CEIL_SPEED * maxf(CEIL_EASE_MIN, 1.0 - CEIL_EASE * game.tower_fails)
+
+
 # 灯火へ戻ったときなど: 天井を頭の上まで引き上げて、消えた足場も戻す
 func relax(pos: Vector3) -> void:
 	ceil_y = maxf(ceil_y, minf(pos.y + CEIL_START - TOP_H, CEIL_START))
@@ -432,10 +445,15 @@ func relax(pos: Vector3) -> void:
 func _tick_lid(delta: float, p) -> void:
 	if not ceil_on:
 		return
+	if top_wrap:
+		if p.captured:
+			ceil_wait = maxf(ceil_wait, CEIL_AFTER)
+		else:
+			top_wrap = false
 	if ceil_wait > 0.0:
 		ceil_wait -= delta
 	elif ceil_y > CEIL_MIN:
-		ceil_y = maxf(CEIL_MIN, ceil_y - CEIL_SPEED * delta)
+		ceil_y = maxf(CEIL_MIN, ceil_y - ceil_speed() * delta)
 	if ceil_y <= CEIL_MIN + 0.05:
 		return
 	var head: float = p.global_position.y + 1.6 * p.size_scale
@@ -450,18 +468,39 @@ func _tick_lid(delta: float, p) -> void:
 		_ceiling_catch(p)
 
 
-# 天井の泡に追いつかれた: そのまま包み込まれて、少しすると塔のてっぺんからやり直し
+# 天井の泡に追いつかれると減る気力 (「閉じ込め中の気力の減り」が 0 なら、減らさない)
+func ceil_damage() -> float:
+	return CEIL_DAMAGE if game.opt("drain_pct") > 0 else 0.0
+
+
+# 天井の泡に追いつかれた: 気力が少し減り、包み込まれて、少しすると泡のまま塔のてっぺんへ。
+#  灯が減るのは、ほかの泡と同じで、気力が 0 になったときだけ
 func _ceiling_catch(p) -> void:
-	if sweep_t >= 0.0:
+	if sweep_t >= 0.0 or p.hp <= 0.0:
 		return
-	sweep_t = CEIL_SWEEP
 	if p.captured:
 		p.escape()
 	p.invuln = 0.0
-	p.capture(30.0, "もこもこ… 下りてきた泡の天井に、すっぽり包み込まれた! (塔のてっぺんからやり直しになる)",
+	p.capture(30.0, "もこもこ… 下りてきた泡の天井に、すっぽり包み込まれた…!",
 		{"force": true, "tint": Color(0.92, 0.8, 1.0)})
-	p.sweep_hold()
 	game.sfx.play("blub", -2.0, 0.6)
+	var dmg := ceil_damage()
+	if dmg > 0.0 and p.hp <= dmg:
+		if not game.sandbox():
+			p.hp = 0.0     # 気力が尽きた: ふだんどおりの敗北になる
+			return
+		p.hp = p.max_hp    # 見学室と部屋づくりでは力尽きない
+	else:
+		p.hp -= dmg
+	sweep_t = CEIL_SWEEP
+	p.sweep_hold()
+
+
+# てっぺんに戻ってきた: シャボン玉に包まれたまま (この泡は、もがけば割れる)
+func wrap_at_top(p) -> void:
+	top_wrap = true
+	p.invuln = 0.0
+	p.capture(CEIL_BUBBLE, "", {"force": true, "tint": Color(0.92, 0.8, 1.0)})
 
 
 # ---- 回る泡の腕と、大砲・砲台 ----
@@ -801,7 +840,7 @@ func _fall_in(p) -> void:
 func _carry_to(p, i: int, msg: String, power: float) -> void:
 	var goal: Vector3 = pads[i]["at"]
 	var from: Vector3 = p.global_position
-	var high := maxf(goal.y, from.y) + 1.3
+	var high := maxf(goal.y, from.y) + CARRY_ARC
 	var path: Array = [Vector3(from.x, high, from.z), Vector3(goal.x, high, goal.z), goal + Vector3(0, 0.5, 0)]
 	p.capture(power, msg, {"force": true, "carry": path, "speed": CARRY_SPEED, "after": 5.0, "tint": Color(0.6, 0.85, 1.0)})
 	last_pad = i

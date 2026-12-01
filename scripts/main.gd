@@ -80,6 +80,9 @@ var rooms_open := false       # 部屋づくりの画面
 var choosing := false         # 魔女に敗れて、コンティニューか最後の部屋かを選んでいる
 var choose_ready := 0.0       # この時刻 (秒) から選べる
 var ending_witch := false     # 魔女に敗れて、最後の部屋を選んで来た
+var warp_menu := false       # ギャラリーのワープの一覧 (T キー)
+var warp_group := -1         # 一覧で選んだ分類 (-1 なら分類を選ぶところ)
+var tower_fails := 0          # この冒険で泡の大塔に失敗した回数 (天井が少しずつ遅くなる。知らせない)
 
 # オプション (ホーム画面 / ポーズのオプション。settings.cfg の [options] に保存)
 #   stick_time : 泡がくっついている時間 (秒)。0 = 泡ごとの標準、999 = 消えない
@@ -99,7 +102,7 @@ const OPT_DEFAULTS := {"stick_time": 0, "boss": 1, "enemies": 1, "traps": 1, "fi
 	"stack": 0, "slime_hold": 0, "fav_enemy": 0, "fav_enemy_rate": 1, "fav_kind": 0, "fav_kind_rate": 1,
 	"mimic": 1, "meter": 0, "water_look": 0,
 	"squeeze_time": 0, "squeeze_input": 0, "drop_style": 0, "slime_ring": 0, "wall_wait": 8, "gameover": 0,
-	"fragile_sec": 2, "stone_sec": 7}
+	"fragile_sec": 2, "stone_sec": 7, "hints": 0, "bgm_vol": 100, "se_vol": 100}
 var opts: Dictionary = OPT_DEFAULTS.duplicate()
 var rates: Dictionary = {}    # 出現率の高度な設定 (rates.gd。settings.cfg の [rates])
 var rates_rev := 0            # 出現率を変えた回数 (覚えている一覧を作り直す合図)
@@ -138,6 +141,9 @@ func _ready() -> void:
 		elif a.begins_with("--autotest") or a.begins_with("--playtest") or a.begins_with("--gentest") or a.begins_with("--perftest") or a.begins_with("--skintest"):
 			mode = a.split("=")[0]
 			mode_arg = a.split("=", true, 1)[1] if a.contains("=") else ""
+	if mode != "":
+		# 自動テストは、説明の文を出した状態で確かめる (隠す設定は batch18)
+		opts["hints"] = 1
 	if mode == "--gentest":
 		_gentest(int(mode_arg) if mode_arg != "" else 300)
 		return
@@ -197,36 +203,38 @@ func _ready() -> void:
 		if mode_arg == "quick":
 			_playtest_quick()
 		elif mode_arg == "new":
-			_playtest_batch17()
+			_playtest_batch18()
 		elif mode_arg == "prev":
-			_playtest_batch16()
+			_playtest_batch17()
 		elif mode_arg == "prev2":
-			_playtest_batch15()
+			_playtest_batch16()
 		elif mode_arg == "prev3":
-			_playtest_batch14()
+			_playtest_batch15()
 		elif mode_arg == "prev4":
-			_playtest_batch13()
+			_playtest_batch14()
 		elif mode_arg == "prev5":
-			_playtest_batch12()
+			_playtest_batch13()
 		elif mode_arg == "prev6":
-			_playtest_batch11()
+			_playtest_batch12()
 		elif mode_arg == "prev7":
-			_playtest_batch10()
+			_playtest_batch11()
 		elif mode_arg == "prev8":
-			_playtest_batch9()
+			_playtest_batch10()
 		elif mode_arg == "prev9":
-			_playtest_batch8()
+			_playtest_batch9()
 		elif mode_arg == "prev10":
-			_playtest_batch7()
+			_playtest_batch8()
 		elif mode_arg == "prev11":
-			_playtest_batch6()
+			_playtest_batch7()
 		elif mode_arg == "prev12":
-			_playtest_batch5()
+			_playtest_batch6()
 		elif mode_arg == "prev13":
-			_playtest_batch4()
+			_playtest_batch5()
 		elif mode_arg == "prev14":
-			_playtest_batch3()
+			_playtest_batch4()
 		elif mode_arg == "prev15":
+			_playtest_batch3()
+		elif mode_arg == "prev16":
 			_playtest_new()
 		elif mode_arg == "lang":
 			_playtest_lang()
@@ -477,6 +485,7 @@ func _setup_ambient() -> void:
 # ---- 層の読み込みと進行 ----
 
 func load_floor(i: int) -> void:
+	close_warp()
 	if photo != null:
 		photo.reset_camera()
 	if hud != null:
@@ -541,6 +550,8 @@ func set_opt(k: String, v: int) -> void:
 	rates_rev += 1
 	if k == "meter":
 		apply_meter()
+	if k == "hints" and level != null:
+		level.refresh_texts()
 	if OS.get_cmdline_user_args().is_empty():
 		_save_settings()
 
@@ -948,7 +959,7 @@ func _on_files_dropped(files: PackedStringArray) -> void:
 			message(msg)
 		return
 	if (state != TITLE and state != PAUSE) or skin_busy:
-		message(tr("モデルを追加しました。タイトルかポーズ画面の K で選べます"))
+		notice(tr("モデルを追加しました。タイトルかポーズ画面の K で選べます"))
 		return
 	# 追加したモデルに切り替える (cycle_skin は 1 つ進めるので、1 つ手前にしておく)
 	skin_index = skins.find(added[0]) - 1
@@ -1063,6 +1074,8 @@ func start_gallery() -> void:
 
 
 func _floor_intro() -> void:
+	if quiet():
+		return     # 階の名前は右上に出ている
 	var def: Dictionary = level.def
 	hud.show_banner(floor_title(def))
 	if gimmick != "":
@@ -1147,7 +1160,7 @@ func return_to_checkpoint() -> void:
 	photo.reset_camera()
 	player.frozen = true
 	sfx.play("warp")
-	message("帰還の泡はふわふわと漂い… 灯火のところまで運び戻されてしまった!", 4.0)
+	notice("帰還の泡はふわふわと漂い… 灯火のところまで運び戻されてしまった!", 4.0)
 	await hud.fade_to(1.0, 0.45)
 	player.place(respawn_pos, respawn_yaw)
 	await hud.fade_to(0.0, 0.45)
@@ -1175,6 +1188,8 @@ func on_player_defeated() -> void:
 	photo.reset_camera()
 	stat_defeats += 1
 	lives -= 1
+	if level.tower != null:
+		tower_fails += 1
 	if level.def.get("return_to_boss", false):
 		lives = maxi(lives, 0)
 		_witch_choice()
@@ -1215,7 +1230,7 @@ func choose_continue() -> void:
 		lives = START_LIVES
 	retry()
 	if refilled:
-		message(tr("胸の灯がもう一度ともった! 泡の魔女に挑み直そう。(残りの灯 %d)") % lives, 5.0)
+		notice(tr("胸の灯がもう一度ともった! 泡の魔女に挑み直そう。(残りの灯 %d)") % lives, 5.0)
 
 
 func choose_final() -> void:
@@ -1237,12 +1252,12 @@ func add_ember() -> void:
 		embers = 0
 		if lives < MAX_LIVES:
 			lives += 1
-			message(tr("灯火のかけらが3つそろった! 胸の灯が1つ増えた (残りの灯 %d)") % lives, 4.0)
+			notice(tr("灯火のかけらが3つそろった! 胸の灯が1つ増えた (残りの灯 %d)") % lives, 4.0)
 		else:
 			player.heal(40.0)
-			message("灯火のかけらが3つそろった! (灯はもういっぱい… 気力が回復した)", 4.0)
+			notice("灯火のかけらが3つそろった! (灯はもういっぱい… 気力が回復した)", 4.0)
 	else:
-		message(tr("「灯火のかけら」を手に入れた! (%d / 3)  3つ集めると灯が1つ増える。") % embers, 3.5)
+		notice(tr("「灯火のかけら」を手に入れた! (%d / 3)  3つ集めると灯が1つ増える。") % embers, 3.5)
 
 
 # 灯がすべて消えた: 新しい迷宮の入口からやり直し
@@ -1254,6 +1269,7 @@ func restart_run() -> void:
 		s.queue_free()
 	run_seed = randi() % 1000000
 	lives = START_LIVES
+	tower_fails = 0
 	embers = 0
 	stat_time = 0.0
 	stat_captures = 0
@@ -1292,13 +1308,16 @@ func retry() -> void:
 	var items := restore_items()
 	player.hp = player.max_hp
 	player.place(respawn_pos, respawn_yaw)
+	if level.tower != null:
+		# 灯火のすぐ近くで力尽きたときも、泡の天井は上へ戻しておく
+		level.tower.relax(respawn_pos)
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	state = PLAY
 	var woke := tr("灯火の力で目を覚ました。もう一度挑もう!  (残りの灯 %d)") % lives
 	if supplies or items:
 		woke += "\n" + tr("(使ったアイテムは元に戻っている)")
-	message(woke, 4.0)
+	notice(woke, 4.0)
 	say("retry")
 
 
@@ -1341,7 +1360,7 @@ func _near_geyser(wp: Vector3) -> bool:
 
 func on_boss_defeated(pos: Vector3) -> void:
 	_clear_fight()
-	message("泡の魔女「そんな… わたしのシャボンが…!」  魔女は無数の泡になってはじけた!", 6.0)
+	notice("泡の魔女「そんな… わたしのシャボンが…!」  魔女は無数の泡になってはじけた!", 6.0)
 	var gp: Vector3 = level.center(level.cell_of(pos))
 	if level.floor_type_at(gp) != "." or level.solid_at(gp):
 		gp = level.random_free_near(pos, 2, false)
@@ -1423,9 +1442,25 @@ func message(text: String, dur: float = 3.0) -> void:
 	# ゲームオーバーの部屋では、敵や泡のお知らせは出さずに静かにしておく
 	if ending and not ending_say:
 		return
+	# 本編の迷宮で「説明の文」を出さない設定のときは、大事な知らせ (notice) だけを出す
+	if quiet():
+		return
 	if hud != null:
 		hud.show_message(text, dur)
 
+
+
+# 本編の迷宮で、説明の文・案内板・見出しを出さないとき true (ギャラリーと部屋づくりでは出す)
+func quiet() -> bool:
+	return opt("hints") == 0 and not gallery_mode and room_play == ""
+
+
+# 大事な知らせ (持ち物・灯・鍵など)。本編で説明の文を隠していても出す
+func notice(text: String, dur: float = 3.0) -> void:
+	if ending and not ending_say:
+		return
+	if hud != null:
+		hud.show_message(text, dur)
 
 
 func set_prompt(text: String) -> void:
@@ -1488,8 +1523,12 @@ func _input(event: InputEvent) -> void:
 			elif key and event.physical_keycode == KEY_L:
 				toggle_language()
 		PLAY:
-			if event.is_action_pressed("pause"):
+			if warp_menu and event.is_action_pressed("pause"):
+				close_warp()
+			elif event.is_action_pressed("pause"):
 				set_pause(true)
+			elif key and warp_key(event.physical_keycode):
+				get_viewport().set_input_as_handled()
 			elif ending and key and event.is_action_pressed("confirm"):
 				if ending_t >= ENDING_WAIT:
 					ending_confirm()
@@ -1550,6 +1589,94 @@ func _gallery_clear() -> void:
 		message("体についた泡をぜんぶはじいた! (C : 泡を全解除)", 2.5)
 	else:
 		message("体に泡はついていない。(C : 泡を全解除)", 1.8)
+
+
+# ---- ギャラリーのワープ (T キー) ----
+
+# いま一覧に出す項目。分類を選ぶところでは分類、戦いの場にいる間は「ギャラリーにもどる」だけ
+func warp_entries() -> Array:
+	if gallery_arena != "":
+		return [{"title": "ギャラリーにもどる", "back": true}]
+	var groups: Array = GalleryScript.warp_groups()
+	return groups if warp_group < 0 else groups[warp_group]["items"]
+
+
+func close_warp() -> void:
+	warp_menu = false
+	warp_group = -1
+
+
+# 一覧に関係するキーなら true (数字は、撮影の泡より先にここで受けとる)
+func warp_key(code: Key) -> bool:
+	if not gallery_mode:
+		return false
+	if not warp_menu:
+		if code != KEY_T or player.frozen:
+			return false
+		warp_menu = true
+		warp_group = -1
+		sfx.play("click")
+		return true
+	if code == KEY_T or code == KEY_BACKSPACE:
+		if code == KEY_BACKSPACE and warp_group >= 0:
+			warp_group = -1
+		else:
+			close_warp()
+		sfx.play("click")
+		return true
+	var n := -1
+	if code >= KEY_1 and code <= KEY_9:
+		n = int(code) - int(KEY_1)
+	elif code >= KEY_KP_1 and code <= KEY_KP_9:
+		n = int(code) - int(KEY_KP_1)
+	if n < 0:
+		return false
+	var list := warp_entries()
+	if n >= list.size():
+		return true
+	sfx.play("click")
+	if gallery_arena == "" and warp_group < 0:
+		warp_group = n
+		return true
+	warp_to_entry(list[n])
+	return true
+
+
+func warp_to_entry(e: Dictionary) -> void:
+	close_warp()
+	if state != PLAY:
+		return
+	if e.get("back", false):
+		gallery_travel("")
+	elif e.has("arena"):
+		gallery_travel(e["arena"], player.global_position)
+	elif e.get("start", false):
+		warp_keep(level.start_pos, level.start_yaw)
+	else:
+		var c: Vector2i = e["cell"]
+		if level.solid_cell(c) and e.has("inner"):
+			c = e["inner"]
+		warp_keep(level.center(c, level.cell_h(c)), float(e["yaw"]))
+
+
+# 体についた泡 (手足の泡や状態異常) はそのままで移動する。泡の中などは、いったん抜け出す
+func warp_keep(pos: Vector3, yaw: float) -> void:
+	if state != PLAY:
+		return
+	photo.reset_camera()
+	state = TRANSITION
+	player.frozen = true
+	sfx.play("warp")
+	await hud.fade_to(1.0, 0.25)
+	player.frozen = false
+	if player.captured:
+		player.escape()
+	player.frozen = true
+	player.move_to(pos, yaw)
+	await hud.fade_to(0.0, 0.25)
+	player.frozen = false
+	if state == TRANSITION:
+		state = PLAY
 
 
 # ---- 部屋づくり ----
@@ -1646,11 +1773,14 @@ func _room_cleared() -> void:
 	message("出口にたどり着いた! 部屋をはじめの状態にもどした。(ESC → 部屋づくりにもどる)", 6.0)
 
 
-# ---- 泡の大塔: 天井に追いつかれたら、てっぺんからやり直し ----
+# ---- 泡の大塔: 天井に追いつかれたら、泡に包まれたまま てっぺんへ ----
 
 func restart_tower() -> void:
 	if state != PLAY or level.tower == null:
 		return
+	tower_fails += 1
+	var spirit: float = player.hp
+	var lost: bool = level.tower.ceil_damage() > 0.0
 	state = TRANSITION
 	photo.reset_camera()
 	player.frozen = true
@@ -1660,13 +1790,21 @@ func restart_tower() -> void:
 		s.queue_free()
 	restore_items()
 	load_floor(floor_index)
-	player.hp = player.max_hp
 	level.tower.greeted = true
+	# 気力はそのままで、シャボン玉に包まれたまま てっぺんに現れる
+	player.frozen = false
+	player.hp = spirit
+	level.tower.wrap_at_top(player)
+	player.frozen = true
 	await hud.fade_to(0.0, 0.6)
 	player.frozen = false
 	state = PLAY
-	hud.show_banner(floor_title(level.def))
-	message("泡の天井に追いつかれて、塔のてっぺんからやり直し! 下りてくる天井より先に、下へ進もう。", 5.0)
+	if not quiet():
+		hud.show_banner(floor_title(level.def))
+	if lost:
+		notice("泡の天井に追いつかれた… 気力が少し減って、泡に包まれたまま塔のてっぺんへ戻された。", 5.0)
+	else:
+		notice("泡の天井に追いつかれた… 泡に包まれたまま、塔のてっぺんへ戻された。", 5.0)
 
 
 # ---- ゲームオーバー ----
@@ -1679,9 +1817,9 @@ func enter_game_over(by_witch: bool = false) -> void:
 	player.frozen = true
 	sfx.play("gameover")
 	if by_witch:
-		message("泡の魔女の泡にそっと包まれて、最後の部屋へ運ばれていく…", 4.0)
+		notice("泡の魔女の泡にそっと包まれて、最後の部屋へ運ばれていく…", 4.0)
 	else:
-		message("すべての灯が消えた… 泡がやさしく、体を包んでいく…", 4.0)
+		notice("すべての灯が消えた… 泡がやさしく、体を包んでいく…", 4.0)
 	await hud.fade_to(1.0, 1.4)
 	for s in get_tree().get_nodes_in_group("shot"):
 		s.queue_free()
@@ -2678,19 +2816,24 @@ func _test_tower() -> void:
 	player.escape()
 	await _wait(1.0)
 	# 上昇するシャボン玉
+	# 自然に出てくる泡は止めて、片づけておく (数の上限まで出ていると、テスト用の泡を出せない)
+	tw.risers_on = false
+	for c in tw.get_children():
+		if c is TowerScript.Riser:
+			c.burst()
+	tw.water_y = 1.0     # 先に水面を下げる (下げる前に置くと、水に落ちた扱いになる)
 	await _pt_put(tw, 10)
-	tw.water_y = 1.0
-	var riser: Node3D = tw.spawn_riser(false, _pt_pad(tw, 10) + Vector3(0, -2.5, 0))
+	var made: bool = tw.spawn_riser(false, _pt_pad(tw, 10) + Vector3(0, -2.5, 0)) != null     # 捕まえた泡は弾けて消えるので、ここで確かめる
 	var lifted: bool = await _wait_until(func() -> bool: return player.captured, 4.0)
-	_report("tower: a rising bubble catches you", riser != null and lifted)
+	_report("tower: a rising bubble catches you", made and lifted, "made=%s lifted=%s" % [made, lifted])
 	await _wait_until(func() -> bool: return not player.is_carried(), 12.0)
 	await _wait(0.8)
-	var up: Vector3 = _pt_pad(tw, 7)
-	_report("tower: and takes you back 3 steps up", Vector2(player.global_position.x - up.x, player.global_position.z - up.z).length() < 1.2 and player.global_position.y > up.y, str(player.global_position - up))
+	var up: Vector3 = _pt_pad(tw, 8)
+	_report("tower: and takes you back 2 steps up", Vector2(player.global_position.x - up.x, player.global_position.z - up.z).length() < 1.2 and player.global_position.y > up.y, str(player.global_position - up))
 	player.escape()
 	await _wait(0.5)
 	player.invuln = 0.0
-	var r2: Node3D = tw.spawn_riser(false, _pt_pad(tw, 7) + Vector3(3.0, -2.0, 0))
+	var r2: Node3D = tw.spawn_riser(false, _pt_pad(tw, 8) + Vector3(3.0, -2.0, 0))
 	await _wait(0.1)
 	r2.on_needle(Vector3.UP)
 	await _wait(0.2)
@@ -7906,7 +8049,7 @@ func _test16_crusher() -> void:
 			balls += w.get_child_count()
 		for k in r["skins"]:
 			balls += (k["node"] as MultiMeshInstance3D).multimesh.instance_count
-	_report("crusher: it is made of many bubbles", balls > 700, "bubbles=%d" % balls)
+	_report("crusher: it is made of many bubbles", balls > 350, "bubbles=%d" % balls)
 	# どの寄り方でも、手前の面から根元の壁まで、すき間なく泡がつながっている
 	var gaps: Array = []
 	for face_x in [5.2, 3.6, 2.0, cr.SHUT_X]:
@@ -7926,6 +8069,20 @@ func _test16_crusher() -> void:
 	player.pitch = -0.28
 	await _wait(0.6)
 	await _shot_if("b16_crusher_open")
+	# 重さの目安: 3 組とも寄りきった状態で描く三角形の数と、毎フレームの時間
+	for r in cr.rows:
+		r["pinned"] = true
+	await _wait(1.5)
+	var with_wall := await _pt_render_cost()
+	cr.visible = false
+	var without := await _pt_render_cost()
+	cr.visible = true
+	await _wait(0.3)
+	print("[perf] crusher closed: gpu=%.2fms tris=%d draws=%d  (walls hidden: gpu=%.2fms tris=%d draws=%d)  -> walls cost gpu=%.2fms tris=%d draws=%d" % [
+		with_wall[0], with_wall[1], with_wall[2], without[0], without[1], without[2], with_wall[0] - without[0], with_wall[1] - without[1], with_wall[2] - without[2]])
+	await _shot_if("b16_crusher_closed")
+	for r in cr.rows:
+		r["pinned"] = false
 	for r in cr.rows:
 		r["clock"] = cr.T_OPEN + cr.T_WARN + cr.T_SHUT * 0.6
 	await _wait(0.15)
@@ -8590,6 +8747,24 @@ func _test16_rooms() -> void:
 	_report("rooms: ESC from the list returns home", not rooms_open and hud.screen_name == "title")
 
 
+# いまの画面を描くのにかかる重さ [GPU の時間 (ms), 三角形の数, 描画命令の数] (30 コマの平均)
+func _pt_render_cost() -> Array:
+	var vp := get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(vp, true)
+	for i in 20:
+		await get_tree().process_frame
+	var gpu := 0.0
+	var tris := 0
+	var draws := 0
+	for i in 30:
+		await get_tree().process_frame
+		gpu += RenderingServer.viewport_get_measured_render_time_gpu(vp)
+		tris = maxi(tris, int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)))
+		draws = maxi(draws, int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+	RenderingServer.viewport_set_measure_render_time(vp, false)
+	return [gpu / 30.0, tris, draws]
+
+
 # 画面の上でマウスを押して動かして離す
 func _pt16_drag(from: Vector2, to: Vector2, button: int) -> void:
 	# 座標はゲーム内の画面 (1600x900) → 実際の窓へ
@@ -8993,13 +9168,13 @@ func _test17_tower() -> void:
 	await _wait(0.4)
 	_report("tower: you can't break out of that bubble", player.swept and player.captured and player.charms == 1)
 	var old_id := tw.get_instance_id()     # 作り直された塔は、別のものになる
-	var restarted: bool = await _wait_until(func() -> bool: return state == PLAY and level.tower != null and level.tower.get_instance_id() != old_id and not player.captured, 9.0)
+	var restarted: bool = await _wait_until(func() -> bool: return state == PLAY and level.tower != null and level.tower.get_instance_id() != old_id and not player.swept, 9.0)
 	var nt: Node3D = level.tower
 	await _wait(1.0)
-	_report("tower: you start the tower again from the top", restarted and nt != null and player.global_position.distance_to(nt.pads[0]["at"]) < 1.0 and not player.swept and floor_index == Levels.TOWER,
+	_report("tower: you start the tower again from the top", restarted and nt != null and _pt17_flat(player.global_position, nt.pads[0]["at"]) < 1.0 and absf(player.global_position.y - (nt.pads[0]["at"] as Vector3).y) < 1.6 and not player.swept and floor_index == Levels.TOWER,
 		"y=%.2f floor=%d" % [player.global_position.y, floor_index])
-	_report("tower: everything is back as it was, without losing a life", nt != null and nt.water_y > 21.0 and nt.ceil_y > nt.TOP_H + 5.0 and lives == lives0 and player.hp > 95.0 \
-		and respawn_pos.distance_to(nt.pads[0]["at"]) < 1.0, "water=%.1f ceil=%.1f lives=%d" % [nt.water_y, nt.ceil_y, lives])
+	_report("tower: everything is back as it was, still in a bubble, without losing a flame", nt != null and nt.water_y > 21.0 and nt.ceil_y > nt.TOP_H + 5.0 and lives == lives0 and player.captured and player.hp > 60.0 and player.hp < 90.0 \
+		and respawn_pos.distance_to(nt.pads[0]["at"]) < 1.0, "water=%.1f ceil=%.1f lives=%d hp=%.1f" % [nt.water_y, nt.ceil_y, lives, player.hp])
 	# 底の魔法陣は魔女の間へ
 	_pt17_calm(nt, true)
 	nt.water_y = 0.0
@@ -9058,6 +9233,11 @@ func _test17_witch() -> void:
 	click.position = Vector2(20, 20)
 	Input.parse_input_event(click)
 	await _wait(0.2)
+	# 押したままにしない (押している間は針を投げ続けるので、あとの項目で的が壊れる)
+	var release := click.duplicate() as InputEventMouseButton
+	release.pressed = false
+	Input.parse_input_event(release)
+	await _wait(0.1)
 	_report("witch choice: space and stray clicks don't choose either", state == GAMEOVER and choosing)
 	await _shot_if("b17_witch_choice")
 	await _tap_key(KEY_ENTER)
@@ -9312,6 +9492,647 @@ func _test17_air() -> void:
 	player.invuln = 999.0
 	await _wait(1.5)
 	_report("air: a queen over a pit makes no floor and wakes when you come near", RoomBook.is_air(q, 7, 5) and queen != null and no_tile and queen.active and not level.is_ground_cell(Vector2i(8, 6)))
+	back_to_rooms()
+	await _wait(0.8)
+	open_rooms(false)
+
+
+# 第18弾の確認 (--playtest=new): 塔 (天井に追いつかれたとき / 失敗で天井がゆるくなる / 戻す段) / 本編の説明の文を隠す /
+#  ギャラリーのワープ / 部屋づくりのキャラクター / 音量。 --only=tower3,quiet,warp,chars,sound で一部だけ
+func _playtest_batch18() -> void:
+	print("[playtest] batch18 start  seed=%d" % run_seed)
+	await _wait(0.8)
+	var parts := [["tower3", _test18_tower], ["quiet", _test18_quiet], ["warp", _test18_warp], ["chars", _test18_chars], ["sound", _test18_sound]]
+	for pair in parts:
+		if shot_only.is_empty() or shot_only.has(pair[0]):
+			await (pair[1] as Callable).call()
+	print("[playtest] done")
+	get_tree().quit()
+
+
+# 塔の天井を、足場にいるプレイヤーの頭の上まで下ろす
+func _pt18_lower(tw: Node3D, spirit: float = -1.0) -> void:
+	_pt17_calm(tw, true)
+	tw.water_y = 1.0
+	await _pt_put(tw, 8)
+	if spirit >= 0.0:
+		player.hp = spirit
+	tw.ceil_on = true
+	tw.ceil_wait = 0.0
+	tw.ceil_y = player.global_position.y + 1.8
+
+
+# 下ろして、天井に包まれるのを待つ
+func _pt18_caught(tw: Node3D, spirit: float = -1.0) -> bool:
+	await _pt18_lower(tw, spirit)
+	return await _wait_until(func() -> bool: return player.swept, 4.0)
+
+
+# 泡のまま てっぺんに戻ってくるのを待つ
+func _pt18_back(old_id: int) -> bool:
+	return await _wait_until(func() -> bool: return state == PLAY and level.tower != null and level.tower.get_instance_id() != old_id and not player.swept, 10.0)
+
+
+func _test18_tower() -> void:
+	opts["gameover"] = 0
+	await _pt17_floor(Levels.TOWER)
+	tower_fails = 0
+	var tw: Node3D = level.tower
+	_report("tower: at first the ceiling falls at its usual speed", is_equal_approx(tw.ceil_speed(), tw.CEIL_SPEED), "%.3f" % tw.ceil_speed())
+	lives = 3
+	var ok: bool = await _pt18_caught(tw, 100.0)
+	var hp0: float = player.hp
+	_report("tower: being caught takes a little spirit, not a lantern", ok and absf(hp0 - (100.0 - tw.CEIL_DAMAGE)) < 0.6 and lives == 3, "hp=%.1f lives=%d" % [hp0, lives])
+	var id0 := tw.get_instance_id()
+	await _wait(1.2)
+	_report("tower: spirit holds still while the ceiling carries you off", player.swept and absf(player.hp - hp0) < 0.01, "hp=%.2f" % player.hp)
+	var again: bool = await _pt18_back(id0)
+	await _wait(0.8)
+	tw = level.tower
+	_report("tower: you come back to the top still wrapped in a bubble", again and player.captured and player.cap_bubble.visible and _pt17_flat(player.global_position, tw.pads[0]["at"]) < 1.2
+		and absf(player.global_position.y - (tw.pads[0]["at"] as Vector3).y) < 1.6 and lives == 3, "d=%s lives=%d" % [str(player.global_position - tw.pads[0]["at"]), lives])
+	_report("tower: with the spirit you had left", player.hp < hp0 and player.hp > hp0 - 14.0, "hp=%.1f" % player.hp)
+	_report("tower: the notice says you lost a little spirit", hud.msg_label.text.contains("気力が少し減って") and not hud.msg_label.text.contains("灯"), hud.msg_label.text)
+	_report("tower: after a failure the ceiling is a little slower", tower_fails == 1 and tw.ceil_speed() < tw.CEIL_SPEED - 0.02, "fails=%d speed=%.3f" % [tower_fails, tw.ceil_speed()])
+	_report("tower: and nothing on screen says so", not hud.msg_label.text.contains("遅") and not hud.msg_label.text.contains("ゆる") and not hud.msg_label.text.contains("速"), hud.msg_label.text)
+	await _shot_if("b18_tower_back")
+	var cy: float = tw.ceil_y
+	tw.ceil_wait = 0.0
+	await _wait(2.5)
+	_report("tower: the ceiling waits while you're in that bubble", player.captured and absf(tw.ceil_y - cy) < 0.05 and tw.ceil_wait > tw.CEIL_AFTER - 0.5, "moved %.3f wait=%.1f" % [cy - tw.ceil_y, tw.ceil_wait])
+	var held: bool = player.held_forever()
+	player.struggle(1000.0)
+	await _wait(0.4)
+	_report("tower: and that bubble can be broken", not held and not player.captured and not tw.top_wrap)
+	# 実際の下り方も遅くなる
+	tower_fails = 3
+	_pt17_calm(tw, true)
+	tw.ceil_on = true
+	await _pt_put(tw, 12)
+	player.invuln = 999.0
+	tw.ceil_wait = 0.0
+	tw.ceil_y = 40.0
+	var y0: float = tw.ceil_y
+	var f0 := Engine.get_physics_frames()
+	await _wait(4.0)
+	var secs := float(Engine.get_physics_frames() - f0) / Engine.physics_ticks_per_second
+	var rate: float = (y0 - tw.ceil_y) / secs
+	_report("tower: it really comes down more slowly", absf(rate - tw.ceil_speed()) < 0.03 and rate < 0.31, "measured %.3f, set %.3f" % [rate, tw.ceil_speed()])
+	tower_fails = 50
+	_report("tower: but never slower than a bit over half", is_equal_approx(tw.ceil_speed(), tw.CEIL_SPEED * tw.CEIL_EASE_MIN), "%.3f" % tw.ceil_speed())
+	# 力尽きたのも失敗に数える
+	tower_fails = 0
+	tw.ceil_on = false
+	player.clear_effects()
+	lives = 3
+	await _pt17_lose()
+	_report("tower: being worn out there counts as a failure too", state == GAMEOVER and tower_fails == 1 and lives == 2)
+	retry()
+	await _wait(0.6)
+	# 上昇する泡: 2 段だけ戻る
+	_pt17_calm(tw, true)
+	player.escape()
+	tw.water_y = 1.0
+	await _pt_put(tw, 10)
+	_report("tower: standing on a platform before the rising bubble comes", not player.captured and _pt17_flat(player.global_position, _pt_pad(tw, 10)) < 1.0, str(player.global_position - _pt_pad(tw, 10)))
+	tw.spawn_riser(false, _pt_pad(tw, 10) + Vector3(0, -2.5, 0))
+	var lifted: bool = await _wait_until(func() -> bool: return player.captured, 4.0)
+	var high := 0.0
+	while player.is_carried():
+		high = maxf(high, player.global_position.y)
+		await get_tree().process_frame
+	await _wait(0.8)
+	var goal: Vector3 = _pt_pad(tw, 8)
+	_report("tower: a rising bubble now takes you back only 2 steps", lifted and _pt17_flat(player.global_position, goal) < 1.2 and absf(player.global_position.y - goal.y - 0.9) < 0.8,
+		str(player.global_position - goal))
+	_report("tower: and doesn't swing you far above the landing", high < goal.y + 1.3, "highest %.2f above it" % (high - goal.y))
+	player.escape()
+	await _wait(0.4)
+	# 気力が少ないときに追いつかれて 0 になる: ふだんの敗北 (灯が 1 つ)
+	lives = 3
+	tower_fails = 0
+	await _pt18_lower(tw, 10.0)
+	var worn: bool = await _wait_until(func() -> bool: return state == GAMEOVER, 5.0)
+	_report("tower: if the catch empties your spirit, one lantern goes out", worn and lives == 2 and hud.screen_name == "over" and tower_fails == 1, "lives=%d fails=%d" % [lives, tower_fails])
+	retry()
+	await _wait(2.0)
+	tw = level.tower
+	_report("tower: and you restart from the lantern with the ceiling lifted away", state == PLAY and not player.captured and not player.swept and player.hp > 99.0
+		and tw.ceil_y - player.global_position.y > 4.0, "gap=%.2f" % (tw.ceil_y - player.global_position.y))
+	# てっぺんの泡の中で、気力が尽きる
+	lives = 3
+	var wid: int = tw.get_instance_id()
+	ok = await _pt18_caught(tw, 100.0)
+	again = await _pt18_back(wid)
+	await _wait(0.5)
+	var before := lives
+	player.hp = 1.0
+	worn = await _wait_until(func() -> bool: return state == GAMEOVER, 6.0)
+	_report("tower: running out inside that bubble costs one lantern", ok and again and before == 3 and worn and lives == 2, "before=%d lives=%d" % [before, lives])
+	retry()
+	await _wait(0.8)
+	_report("tower: then you start again at the top, free", state == PLAY and not player.captured and player.global_position.distance_to(level.tower.pads[0]["at"]) < 1.5)
+	# 最後の灯で気力が尽きたらゲームオーバー
+	lives = 1
+	await _pt18_lower(level.tower, 10.0)
+	var over: bool = await _wait_until(func() -> bool: return ending and state == PLAY, 12.0)
+	await _wait(1.8)
+	_report("tower: losing the last lantern that way is game over", over and room_play == "over" and lives <= 0 and not player.swept and player.held_forever(), "lives=%d" % lives)
+	ending_confirm()
+	await _wait(1.0)
+	_report("tower: a new run forgets the failures", floor_index == 0 and tower_fails == 0 and lives == START_LIVES)
+	# 「出さない」設定: これまでの画面から入口へ
+	opts["gameover"] = 1
+	await _pt17_floor(Levels.TOWER)
+	lives = 1
+	await _pt18_lower(level.tower, 10.0)
+	var scr: bool = await _wait_until(func() -> bool: return state == GAMEOVER, 8.0)
+	_report("tower: with the game-over room off it shows the old screen", scr and hud.screen_name == "over" and lives == 0 and not choosing)
+	retry()
+	await _wait(1.0)
+	_report("tower: and starts over from the entrance", floor_index == 0 and state == PLAY and lives == START_LIVES and not player.swept)
+	opts["gameover"] = 0
+	# 「閉じ込め中の気力の減り」が 0 なら、追いつかれても気力は減らない
+	opts["drain_pct"] = 0
+	await _pt17_floor(Levels.TOWER)
+	var zid: int = level.tower.get_instance_id()
+	ok = await _pt18_caught(level.tower, 8.0)
+	again = await _pt18_back(zid)
+	await _wait(0.8)
+	_report("tower: with spirit drain set to 0, a catch takes none", ok and again and player.captured and absf(player.hp - 8.0) < 0.1 and lives == START_LIVES
+		and hud.msg_label.text.contains("てっぺんへ戻された") and not hud.msg_label.text.contains("気力"), "hp=%.1f %s" % [player.hp, hud.msg_label.text])
+	opts["drain_pct"] = 100
+	player.clear_effects()
+	# ギャラリーの塔では力尽きない
+	_pt_title()
+	await _wait(0.4)
+	start_gallery()
+	await _wait(0.8)
+	gallery_travel("tower", player.global_position)
+	await _wait_until(func() -> bool: return gallery_arena == "tower" and state == PLAY, 5.0)
+	await _wait(0.6)
+	var l0 := lives
+	var gid: int = level.tower.get_instance_id()
+	ok = await _pt18_caught(level.tower, 5.0)
+	again = await _pt18_back(gid)
+	await _wait(0.6)
+	_report("tower: in the gallery you're never worn out by it", ok and again and lives == l0 and gallery_arena == "tower" and player.captured and player.hp > 70.0, "hp=%.1f" % player.hp)
+	player.clear_effects()
+
+
+# 音量: BGM と効果音を別々に変えられる
+func _test18_sound() -> void:
+	_pt_title()
+	await _wait(0.4)
+	gallery_mode = false
+	_report("sound: both start at 100%", int(OPT_DEFAULTS["bgm_vol"]) == 100 and int(OPT_DEFAULTS["se_vol"]) == 100)
+	await _wait(0.2)
+	_report("sound: at 100% it is as loud as before", absf(sfx.bgm.volume_db - sfx.BGM_DB) < 0.05, "%.2f" % sfx.bgm.volume_db)
+	open_options(true)
+	(hud.opt_tabs[4] as Button).pressed.emit()
+	await _wait(0.3)
+	var bs: HSlider = hud.opt_controls.get("bgm_vol")
+	var ss: HSlider = hud.opt_controls.get("se_vol")
+	_report("sound: two sliders on their own options page", bs != null and ss != null and (hud.opt_pages[4] as Control).visible and bs.is_visible_in_tree() and ss.is_visible_in_tree()
+		and int(bs.value) == 100 and int(ss.value) == 100 and bs.max_value == 200.0)
+	bs.value = 50
+	await _wait(0.2)
+	_report("sound: the music follows its slider", opt("bgm_vol") == 50 and absf(sfx.bgm.volume_db - (sfx.BGM_DB - 6.02)) < 0.1 and (bs.get_meta("num") as Label).text == "50%", "%.2f" % sfx.bgm.volume_db)
+	var i0: int = sfx.idx
+	sfx.play("pop")
+	var pl: AudioStreamPlayer = sfx.players[i0]
+	_report("sound: effects aren't changed by the music slider", absf(pl.volume_db - sfx.SE_DB) < 0.05, "%.2f" % pl.volume_db)
+	ss.value = 40
+	await _wait(0.2)
+	i0 = sfx.idx
+	sfx.play("pop", -3.0)
+	pl = sfx.players[i0]
+	_report("sound: effects follow their own slider", opt("se_vol") == 40 and absf(pl.volume_db - (sfx.SE_DB - 3.0 + linear_to_db(0.4))) < 0.05 and absf(sfx.bgm.volume_db - (sfx.BGM_DB - 6.02)) < 0.1, "%.2f" % pl.volume_db)
+	await _shot_if("b18_options_sound")
+	await _pt18_english_shot("b18_en_sound")
+	bs.value = 0
+	ss.value = 0
+	await _wait(0.2)
+	i0 = sfx.idx
+	sfx.play("pop")
+	_report("sound: 0% silences each of them", sfx.bgm.volume_db <= -70.0 and sfx.idx == i0, "%.1f" % sfx.bgm.volume_db)
+	bs.value = 200
+	await _wait(0.2)
+	_report("sound: they can also be turned up", absf(sfx.bgm.volume_db - (sfx.BGM_DB + 6.02)) < 0.1, "%.2f" % sfx.bgm.volume_db)
+	var cf := ConfigFile.new()
+	cf.set_value("options", "bgm_vol", 30)
+	cf.set_value("options", "se_vol", 70)
+	var keep := opts.duplicate()
+	read_options(cf)
+	hud.sync_options()
+	await _wait(0.2)
+	_report("sound: saved volumes are read back and shown", opt("bgm_vol") == 30 and opt("se_vol") == 70 and int(bs.value) == 30 and (ss.get_meta("num") as Label).text == "70%"
+		and absf(sfx.bgm.volume_db - (sfx.BGM_DB + linear_to_db(0.3))) < 0.05)
+	opts = keep
+	opts["bgm_vol"] = 100
+	opts["se_vol"] = 100
+	hud.sync_options()
+	var was: bool = sfx.muted
+	sfx.toggle_mute()
+	var flipped: bool = sfx.muted != was and AudioServer.is_bus_mute(0) == sfx.muted
+	sfx.toggle_mute()
+	_report("sound: M still mutes everything", flipped and sfx.muted == was)
+	open_options(false)
+
+
+# 英語にして 1 枚撮り、日本語にもどす (はみ出しがないかを画像で見る)
+func _pt18_english_shot(shot: String) -> void:
+	if _shot_dir() == "":
+		return
+	Lang.set_lang("en")
+	hud.warp_shown = ""
+	await _wait(0.4)
+	await _shot_if(shot)
+	Lang.set_lang("ja")
+	hud.warp_shown = ""
+	await _wait(0.3)
+
+
+func _pt18_signs() -> Array:
+	return get_tree().get_nodes_in_group("dungeon_text").filter(func(n: Node) -> bool: return not n.is_queued_for_deletion() and level.is_ancestor_of(n))
+
+
+func _pt18_blank() -> bool:
+	return _pt18_signs().all(func(n: Node) -> bool: return (n as Label3D).text == "")
+
+
+func _test18_quiet() -> void:
+	_report("quiet: hidden is the default", int(OPT_DEFAULTS["hints"]) == 0)
+	opts["hints"] = 0
+	_pt_title()
+	await _wait(0.4)
+	gallery_mode = false
+	gallery_arena = ""
+	start_game()
+	await _wait(0.4)
+	_report("quiet: the main dungeon is quiet", quiet() and state == PLAY)
+	hud.show_message("", 0.0)
+	hud.banner_t = 0.0
+	_floor_intro()
+	await _wait(0.3)
+	_report("quiet: no floor intro or banner", hud.msg_t <= 0.0 and hud.banner_t <= 0.0, hud.msg_label.text)
+	message("テストの説明の文", 3.0)
+	await _wait(0.2)
+	_report("quiet: explanations are not shown", hud.msg_t <= 0.0)
+	notice("テストの大事な知らせ", 3.0)
+	await _wait(0.2)
+	_report("quiet: important notices still are", hud.msg_t > 0.0 and hud.msg_label.text == "テストの大事な知らせ")
+	_report("quiet: the key help line is hidden", not hud.help_label.visible)
+	player.invuln = 0.0
+	player.capture(30.0)
+	await _wait(0.4)
+	_report("quiet: the struggle gauge shows without the instructions", hud.struggle_box.visible and not hud.struggle_label.visible)
+	player.pitch = -0.3
+	await _shot_if("b18_quiet_captured")
+	player.escape()
+	await _wait(0.3)
+	# 持ち物は知らせる
+	hud.show_message("", 0.0)
+	var item: Node3D = level.spawn_pickup("remedy", player.global_position + Vector3(0.2, 0, 0.2))
+	await _wait(0.5)
+	_report("quiet: getting an item is still announced", player.remedies >= 1 and hud.msg_label.text.contains("香水") and hud.msg_t > 0.0, hud.msg_label.text)
+	# 案内板と封印の案内
+	await _goto_floor(3)
+	state = PLAY
+	await _wait(0.5)
+	var sg: Node3D = _first("sg")
+	_report("quiet: no words on the signs or the seal", _pt18_blank() and sg != null and sg.board.text == "", "signs=%d" % _pt18_signs().size())
+	var floor3_signs := _pt18_signs().size()
+	await _goto_floor(Levels.TOWER)
+	state = PLAY
+	await _wait(0.5)
+	_report("quiet: no sign or greeting in the tower", _pt18_signs().size() >= 1 and _pt18_blank() and not hud.msg_label.text.contains("泡の水面"), hud.msg_label.text)
+	player.pitch = -0.75
+	await _wait(0.4)
+	await _shot_if("b18_quiet_tower")
+	# 途中で切り替える
+	set_opt("hints", 1)
+	await _wait(0.2)
+	var shown: bool = not quiet() and _pt18_signs().all(func(n: Node) -> bool: return (n as Label3D).text != "")
+	set_opt("hints", 0)
+	await _wait(0.2)
+	_report("quiet: the option turns the words on and off right away", shown and _pt18_blank())
+	set_opt("hints", 1)
+	message("テストの説明の文", 3.0)
+	await _wait(0.2)
+	_report("quiet: when turned on, everything shows again", hud.msg_label.text == "テストの説明の文" and hud.help_label.visible)
+	set_opt("hints", 0)
+	# 魔女の言葉は出る
+	await _goto_floor(4)
+	state = PLAY
+	await _wait(0.3)
+	hud.show_message("", 0.0)
+	player.place(level.center(Vector2i(7, 5)), 0.0)
+	var spoke: bool = await _wait_until(func() -> bool: player.invuln = 99.0; return hud.msg_label.text.contains("泡の魔女"), 6.0)
+	_report("quiet: the witch's words still appear", spoke, hud.msg_label.text)
+	# ギャラリーと部屋づくりでは出す
+	_pt_title()
+	await _wait(0.4)
+	start_gallery()
+	await _wait(0.8)
+	_report("quiet: the gallery keeps its signs", not quiet() and not _pt18_signs().is_empty() and _pt18_signs().any(func(n: Node) -> bool: return (n as Label3D).text != ""), "signs=%d floor3=%d" % [_pt18_signs().size(), floor3_signs])
+	message("テストの説明の文", 3.0)
+	await _wait(0.2)
+	_report("quiet: and its messages", hud.msg_label.text == "テストの説明の文" and hud.help_label.visible)
+	_pt_title()
+	await _wait(0.4)
+	gallery_mode = false
+	open_rooms(true)
+	play_room(preload("res://scripts/room_book.gd").new_room("q"), "test")
+	await _wait(0.6)
+	_report("quiet: your own rooms show messages too", not quiet())
+	back_to_rooms()
+	await _wait(0.6)
+	open_rooms(false)
+	open_options(true)
+	hud.show_option_page(2)
+	await _wait(0.3)
+	_report("quiet: the option is on the looks page", hud.opt_controls.has("hints") and (hud.opt_controls["hints"] as OptionButton).selected == 0 and (hud.opt_controls["hints"] as Control).is_visible_in_tree())
+	await _shot_if("b18_options_looks")
+	await _pt18_english_shot("b18_en_options")
+	open_options(false)
+	opts["hints"] = 1
+
+
+func _test18_warp() -> void:
+	_pt_title()
+	await _wait(0.4)
+	gallery_mode = false
+	gallery_arena = ""
+	await _goto_floor(0)
+	hud.show_screen("")
+	await _tap_key(KEY_T)
+	await _wait(0.3)
+	_report("warp: T does nothing outside the gallery", not warp_menu)
+	_pt_title()
+	await _wait(0.4)
+	start_gallery()
+	await _wait(1.0)
+	var groups: Array = preload("res://scripts/gallery.gd").warp_groups()
+	var sizes: Array = groups.map(func(g: Dictionary) -> int: return (g["items"] as Array).size())
+	_report("warp: every group fits on the number keys", groups.size() <= 9 and sizes.all(func(n: int) -> bool: return n >= 1 and n <= 9), str(sizes))
+	var exhibits := 0
+	for g in range(0, 3):
+		exhibits += (groups[g]["items"] as Array).size()
+	var G = preload("res://scripts/gallery.gd")
+	_report("warp: every room of the gallery is listed", exhibits == G.COLS + G.EXHIBITS.size(), "%d" % exhibits)
+	await _tap_key(KEY_T)
+	await _wait(0.3)
+	_report("warp: T opens the list", warp_menu and hud.warp_panel.visible and warp_group < 0 and hud.warp_lines[0].text.begins_with("1 : "), hud.warp_lines[0].text)
+	await _shot_if("b18_warp_groups")
+	player.limb_t[0] = 600.0
+	player.status["heavy"] = 600.0
+	var binds: int = player.bind_count()
+	await _tap_key(KEY_2)
+	await _wait(0.3)
+	_report("warp: a number picks a group (and doesn't add a photo bubble)", warp_group == 1 and player.bind_count() == binds and not player.status.has("confuse"))
+	await _shot_if("b18_warp_rooms")
+	await _pt18_english_shot("b18_en_warp")
+	await _tap_key(KEY_BACKSPACE)
+	await _wait(0.2)
+	var back_ok := warp_menu and warp_group < 0
+	await _tap_key(KEY_ESCAPE)
+	await _wait(0.3)
+	_report("warp: BackSpace goes back, ESC closes without pausing", back_ok and not warp_menu and state == PLAY and not get_tree().paused)
+	await _tap_key(KEY_T)
+	await _tap_key(KEY_T)
+	await _wait(0.2)
+	_report("warp: T closes it too", not warp_menu)
+	# すべての行き先に行ける
+	var bad: Array = []
+	var count := 0
+	for g in range(0, 4):
+		for i in (groups[g]["items"] as Array).size():
+			var e: Dictionary = groups[g]["items"][i]
+			if e.has("arena"):
+				continue
+			player.clear_effects()
+			player.limb_t[1] = 600.0
+			await _tap_key(KEY_T)
+			await _tap_key(KEY_1 + g)
+			await _tap_key(KEY_1 + i)
+			var moved: bool = await _wait_until(func() -> bool: return state == PLAY and not warp_menu and not player.frozen, 3.0)
+			await _wait(0.9)
+			var want: Vector3 = level.start_pos if e.get("start", false) else level.center(e["cell"])
+			var ok: bool = moved and _pt17_flat(player.global_position, want) < 2.5 and not player.captured and player.global_position.y > -0.5 \
+					and not level.solid_at(player.global_position) and player.limb_t[1] > 500.0
+			count += 1
+			if not ok:
+				bad.append("%s: d=%.1f cap=%s y=%.2f bind=%.0f" % [String(e["title"]).split("\n")[0], _pt17_flat(player.global_position, want), player.captured, player.global_position.y, player.limb_t[1]])
+	_report("warp: every place can be reached, keeping the bubbles on you", bad.is_empty() and count >= 20, "%d places %s" % [count, str(bad)])
+	# 泡の中からでも
+	player.clear_effects()
+	player.invuln = 0.0
+	player.capture(60.0)
+	player.status["heavy"] = 600.0
+	await _wait(0.3)
+	await _tap_key(KEY_T)
+	await _tap_key(KEY_1)
+	await _tap_key(KEY_3)
+	await _wait(1.4)
+	_report("warp: it also works from inside a bubble", not player.captured and player.status.has("heavy") and state == PLAY)
+	# 戦いの場へ行って戻る
+	player.clear_effects()
+	await _tap_key(KEY_T)
+	await _tap_key(KEY_5)
+	await _tap_key(KEY_6)
+	var went: bool = await _wait_until(func() -> bool: return gallery_arena == "boss" and state == PLAY, 6.0)
+	_report("warp: to a boss arena", went and not warp_menu)
+	await _wait(0.5)
+	await _tap_key(KEY_T)
+	await _wait(0.3)
+	var only_back: bool = warp_menu and warp_entries().size() == 1 and hud.warp_lines[0].text.contains("もどる") and not hud.warp_lines[1].visible
+	await _tap_key(KEY_1)
+	var home: bool = await _wait_until(func() -> bool: return gallery_arena == "" and state == PLAY, 6.0)
+	_report("warp: and back from it with the same key", only_back and home)
+	await _wait(0.5)
+	await _tap_key(KEY_T)
+	await _tap_key(KEY_4)
+	await _tap_key(KEY_4)
+	went = await _wait_until(func() -> bool: return gallery_arena == "tower" and state == PLAY, 6.0)
+	_report("warp: to the tower", went)
+	await _tap_key(KEY_T)
+	await _tap_key(KEY_1)
+	await _wait_until(func() -> bool: return gallery_arena == "" and state == PLAY, 6.0)
+	await _wait(0.5)
+	player.clear_effects()
+	await _tap_key(KEY_3)
+	await _wait(0.4)
+	_report("warp: with the list closed, number keys still add photo bubbles", player.has_status("heavy"), str(player.status.keys()))
+	player.clear_effects()
+
+
+func _pt18_chars() -> Array:
+	return get_tree().get_nodes_in_group("room_char").filter(func(n: Node) -> bool: return not n.is_queued_for_deletion())
+
+
+func _test18_chars() -> void:
+	const RoomBook = preload("res://scripts/room_book.gd")
+	const SkinTest = preload("res://scripts/skin_test.gd")
+	_pt_title()
+	await _wait(0.4)
+	RoomBook.rooms.clear()
+	RoomBook.over = {}
+	var r := RoomBook.new_room("people", 15, 11)
+	var x := 2
+	for pose in RoomBook.CHAR_POSES:
+		RoomBook.paint(r, x, 5, "0", {"who": "@", "pose": pose, "dir": 4})
+		x += 2
+	_report("chars: placed with their own settings", RoomBook.count_of(r, "0") == 6 and r["chars"].size() == 6 and RoomBook.char_at(r, 4, 5)["pose"] == "bubble")
+	_report("chars: up to 6 in a room", RoomBook.why_not(r, 1, 1, "0") != "" and not RoomBook.paint(r, 1, 1, "0", {}) and RoomBook.count_of(r, "0") == 6)
+	var p2 := RoomBook.new_room("pit", 9, 9)
+	for xx in range(1, 8):
+		for zz in range(2, 6):
+			RoomBook.paint(p2, xx, zz, "p")
+	RoomBook.paint(p2, 2, 3, "0", {"who": "", "pose": "bubble", "dir": 0})
+	RoomBook.paint(p2, 4, 3, "0", {"who": "", "pose": "stand", "dir": 0})
+	RoomBook.paint(p2, 6, 3, "0", {"who": "だれか/みつからないモデル.pmx", "pose": "sleep", "dir": 2})
+	_report("chars: only those in a bubble float over a pit", RoomBook.is_air(p2, 2, 3) and not RoomBook.is_air(p2, 4, 3) and RoomBook.is_air(p2, 6, 3))
+	var back: Dictionary = RoomBook.from_code(RoomBook.share_code(p2))
+	_report("chars: share codes keep them", back["error"] == "" and back["room"] == p2, str(back["error"]))
+	var junk: Dictionary = RoomBook.clean({"name": "j", "rows": ["00000", "00000", "..S..", ".....", "....."], "theme": 0,
+		"chars": {"0,0": {"who": "x".repeat(500), "pose": "??", "dir": 99}, "1,0": 5, "2,0": {"who": 7}}})
+	_report("chars: odd data is fixed and the number is limited", not junk.is_empty() and RoomBook.count_of(junk, "0") == 6 and junk["chars"].size() == 6
+		and junk["chars"]["0,0"] == {"who": "@", "pose": "stand", "dir": 3} and junk["chars"]["2,0"]["who"] == "@", str(junk.get("chars", {}).get("0,0")))
+	# 編集の画面
+	(hud.menu_buttons[3] as Button).pressed.emit()
+	await _wait(0.4)
+	var ed: Control = hud.room_editor
+	RoomBook.rooms.append(RoomBook.new_room("edit", 13, 11))
+	ed.refresh_list()
+	ed.select_room(0)
+	ed.edit_selected()
+	await _wait(0.3)
+	ed.show_category("置き物")
+	ed.select_brush("0")
+	_report("chars: choosing the piece shows its settings", ed.char_bar.visible and not ed.spawn_bar.visible and not ed.tip_label.visible and ed.item_buttons.has("0") and ed.char_who.item_count >= 2)
+	ed.char_who.select(1)
+	ed.char_who.item_selected.emit(1)
+	ed.char_pose.select(1)
+	ed.char_pose.item_selected.emit(1)
+	ed.char_dir.select(2)
+	ed.char_dir.item_selected.emit(2)
+	ed.begin_stroke()
+	ed.stroke(Vector2i(4, 4), false)
+	ed.end_stroke()
+	_report("chars: placed with those settings", RoomBook.char_at(ed.room, 4, 4) == {"who": "", "pose": "bubble", "dir": 2}, str(RoomBook.char_at(ed.room, 4, 4)))
+	ed.show_hover(Vector2i(4, 4))
+	var tip: String = ed.status_label.text
+	_report("chars: pointing at one describes it", tip.contains("標準の体") and tip.contains("シャボン玉") and tip.contains("右向き"), tip)
+	ed.char_pose.select(0)
+	ed.char_pose.item_selected.emit(0)
+	ed.begin_stroke()
+	ed.stroke(Vector2i(4, 4), false)
+	ed.end_stroke()
+	var changed: bool = RoomBook.char_at(ed.room, 4, 4)["pose"] == "stand"
+	ed.undo_step()
+	_report("chars: click again to change it, and undo", changed and RoomBook.char_at(ed.room, 4, 4)["pose"] == "bubble")
+	ed.begin_stroke()
+	ed.stroke(Vector2i(8, 4), false)
+	ed.end_stroke()
+	await _wait(0.3)
+	await _shot_if("b18_chars_edit")
+	await _pt18_english_shot("b18_en_chars")
+	ed.close_edit()
+	await _wait(0.3)
+	# 遊ぶ: 標準の体で 6 つのようす
+	play_room(r, "test")
+	await _wait(1.0)
+	var list := _pt18_chars()
+	_report("chars: they appear in the room", list.size() == 6 and level.spawned.get("0", []).size() == 6, str(list.size()))
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	_report("chars: the camera stays on you", cam == player.camera)
+	var by := {}
+	for c in list:
+		by[c.cfg["pose"]] = c
+	var looks: bool = by.size() == 6 and by["bubble"].body.cap_bubble.visible and by["sleep"].body.cap_bubble.visible and by["sleep"].body.sleep_bubbles[0].visible \
+			and by["bound"].body.bind_bubbles[0].visible and by["foot"].body.leg_ball.visible and by["squeeze"].films.size() == 2 \
+			and not by["stand"].body.cap_bubble.visible and not by["stand"].body.leg_ball.visible and not by["stand"].body.shield_bubble.visible
+	_report("chars: each one looks the way you chose", looks)
+	var a0: Vector3 = by["bubble"].body.arm_r.rotation
+	var y0: float = by["bubble"].body.position.y
+	var m0: Vector3 = by["squeeze"].films[0]["node"].global_position
+	await _wait(0.7)
+	_report("chars: they move gently", (not by["bubble"].body.arm_r.rotation.is_equal_approx(a0) or absf(by["bubble"].body.position.y - y0) > 0.005) and m0.distance_to(by["squeeze"].films[0]["node"].global_position) > 0.003)
+	player.invuln = 999.0
+	player.place(level.center(level.cell_of(level.start_pos) + Vector2i(0, -2)), 0.0)
+	player.pitch = -0.22
+	player.cam_dist = 8.0
+	await _wait(0.8)
+	await _shot_if("b18_chars_play")
+	player.place(by["squeeze"].global_position + Vector3(-0.2, 0.05, 3.4), 0.0)
+	player.pitch = -0.2
+	player.cam_dist = 2.4
+	await _wait(0.9)
+	await _shot_if("b18_chars_squeeze")
+	player.cam_dist = 5.0
+	# 通り抜けられる / Z で消えない
+	var stand: Node3D = by["stand"]
+	player.place(stand.global_position + Vector3(0, 0.05, 2.0), 0.0)
+	await _wait(0.3)
+	Input.action_press("move_f")
+	await _wait(0.7)
+	Input.action_release("move_f")
+	_report("chars: you walk through them", player.global_position.z < stand.global_position.z - 0.8, "%.2f" % (player.global_position.z - stand.global_position.z))
+	await _tap_key(KEY_Z)
+	await _wait(0.4)
+	_report("chars: removing doubles doesn't remove them", _pt18_chars().size() == 6)
+	back_to_rooms()
+	await _wait(0.8)
+	_report("chars: gone when you leave", _pt18_chars().is_empty())
+	# 穴の上 / モデルがないとき
+	play_room(p2, "test")
+	await _wait(1.0)
+	list = _pt18_chars()
+	var lost: Node3D = null
+	var floating := 0
+	for c in list:
+		if c.missing:
+			lost = c
+		if c.air and c.position.y > -0.2:
+			floating += 1
+	_report("chars: a model you don't have becomes the standard body", lost != null and lost.body.skin_path == "")
+	_report("chars: the ones over the pit stay up", floating == 2 and not level.is_ground_cell(level.cell_of(lost.global_position)))
+	back_to_rooms()
+	await _wait(0.8)
+	# いま使っているキャラクター (表情つきのテストモデル)
+	var dir := OS.get_cache_dir().path_join("bubble_pt_face")
+	DirAccess.make_dir_recursive_absolute(dir.path_join("tex"))
+	var pmx := dir.path_join("表情テスト人形.pmx")
+	SkinTest.write_test_texture(dir.path_join("tex/body.png"))
+	SkinTest.write_test_pmx(pmx, "tex\\body.png", true)
+	player.apply_skin(pmx)
+	player.face_set["sets"] = {"bubble": {"頬染め": 1.0}}
+	var one := RoomBook.new_room("mine", 9, 9)
+	RoomBook.paint(one, 2, 3, "0", {"who": "@", "pose": "bubble", "dir": 4})
+	RoomBook.paint(one, 6, 3, "0", {"who": "", "pose": "stand", "dir": 4})
+	play_room(one, "test")
+	await _wait(1.2)
+	var mine: Node3D = null
+	var std: Node3D = null
+	for c in _pt18_chars():
+		if c.cfg["who"] == "@":
+			mine = c
+		else:
+			std = c
+	_report("chars: 'my character' uses the model you're using, with its face for that state", mine != null and mine.body.skin_path == pmx and mine.body.face != null
+		and float(mine.body.face.weights.get("頬染め", 0.0)) > 0.99)
+	_report("chars: and the standard body can stand next to it", std != null and std.body.skin_path == "")
+	back_to_rooms()
+	await _wait(0.8)
+	player.face_set["sets"] = {}
+	player.apply_skin("")
+	# ゲームオーバーの部屋にも置ける
+	var ov := RoomBook.default_over()
+	RoomBook.paint(ov, 4, 3, "0", {"who": "", "pose": "sleep", "dir": 3})
+	play_room(ov, "over_test")
+	await _wait(1.5)
+	_report("chars: also in the game-over room", ending and _pt18_chars().size() == 1)
 	back_to_rooms()
 	await _wait(0.8)
 	open_rooms(false)

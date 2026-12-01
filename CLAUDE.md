@@ -12,8 +12,10 @@ Godot 4.7 (GDScript, Forward+) の 3D アクションゲーム。シャボン玉
 - スクリプトは LF 改行・UTF-8 (BOM なし)。
 - 1 種類の罠・敵ごとに 1 スクリプト (`scripts/*.gd`)。マップ記号の一覧は `scripts/levels.gd` の先頭にある。
 - 罠・敵の配置は `scripts/level.gd` の `_spawn` (記号 → スクリプト)。ランダム生成の部屋テンプレートは `scripts/dungeon_gen.gd` の `TEMPLATES`。
-- オプション (ホーム画面 / ポーズの「オプション」) の値は `main.gd` の `opts` (`OPT_DEFAULTS`。settings.cfg の [options] に保存)、画面は `hud.gd` の `_build_options` (4 ページ。出現率の高度な設定は `_build_rates` と `main.gd` の `rates` / [rates])。各スクリプトからは `game.opt("名前")` で読む。
-- ギャラリー (ホーム画面の「ギャラリー」) の展示は `scripts/gallery.gd`。新しい罠・敵はギャラリーにも置くと確認しやすい。
+- 本編の迷宮では、説明の文を出さないのが標準 (`main.quiet()`。オプション「ダンジョンの説明の文」)。`main.message()` はそのとき表示されないので、**持ち物・灯・鍵・キーを押した返事など、知らせないと困る文は `main.notice()`** を使う。泡の魔女の言葉も `notice()`。迷宮の中の 3D の文字は `level.dungeon_text()` (`_make_sign` は呼んでくれる) を通す。自動テスト中は「出す」にしてある。
+- オプション (ホーム画面 / ポーズの「オプション」) の値は `main.gd` の `opts` (`OPT_DEFAULTS`。settings.cfg の [options] に保存)、画面は `hud.gd` の `_build_options` (5 ページ。5 ページ目は音量 "bgm_vol" / "se_vol" で、`sfx.gd` が読む。出現率の高度な設定は `_build_rates` と `main.gd` の `rates` / [rates])。各スクリプトからは `game.opt("名前")` で読む。
+- ギャラリー (ホーム画面の「ギャラリー」) の展示は `scripts/gallery.gd`。新しい罠・敵はギャラリーにも置くと確認しやすい。部屋を足したら `warp_groups()` (T キーのワープ。1 つの分類は 9 個まで) に入るかも確かめる。
+- 部屋づくりの飾りのキャラクターは記号 `0` (`room_char.gd`、中身は "chars")。モデルは名前が一致するものだけを読み込み、共有コードの値をファイルのパスとしては使わない。
 - 「気力」の入った文を足したら、酸素版も `scripts/wording.gd` に足す (オプションの「ゲージの呼び方」。翻訳のしくみで差し替わるので、使う側は「気力」の文のまま書く。抜けは `lang_check.gd` が OXYGEN で知らせる)。酸素版でも苦しい・溺れる表現はしない。
 - 画面の文の差し替えは `lang.gd` の `_apply` に重ねる形: 英訳 → 酸素の言い方 (`wording.gd`) → プレイヤーが書き換えた文 (`line_book.gd`、オプションの「セリフの変更」)。書き換えた文に候補が複数あるときは `hud.show_message` が出すたびに選び直す。ゲームにメッセージを足したら `scripts/line_catalog.gd` の合う分類にも足す。主人公のひとりごとは `game.say("場面")` (場面は `line_book.gd` の `EVENTS`)。
 - 待機・歩き・もがき・挟まれの動きは `scripts/motion.gd` の表 (`player.motion`)。変えられる画面は `motion_editor.gd`。それ以外の状態 (浮遊・ジャンプなど) は `player._animate` に直接書く。
@@ -41,6 +43,7 @@ Godot 4.7 (GDScript, Forward+) の 3D アクションゲーム。シャボン玉
 - 水の泡の見た目は `water_look.gd` + `shaders/water.gdshader` (酸素のときだけ。水の高さは頭まで / 腰まで。苦しがる・溺れる表現はしない)。
 - 丸呑み (巨大泡スライム `giant_slime.gd`) は `player.swallow()` → `spit_out()`。中にいる間は `captured` と `swallowed` が両方 true (ほかの泡は効かない)。抜けるのは `escape()` でもよく、そのとき `exit_point()` に出る。
 - 膜に挟まれる状態は `squeeze.gd` (`Squeeze.make(game, 形, 場所, 設定)` → `player.start_squeeze()`)。挟まれている間は `player.squeeze` があり `captured` も true (ほかの泡は効かない)。終わりは `on_end("free" / "wrapped" / "released")`、包むのを自分でやる場合は `wrap = false`。**体は変形させず、膜のほうをへこませる** (`shaders/squeeze.gdshader`。部屋の泡は `Squeeze.membrane_mat` と `set_body` を使えば同じようにへこむ)。
+- 塔で失敗する (天井に追いつかれる / 力尽きる) たびに、天井の下りる速さが少しゆるくなる (`main.tower_fails` と `tower.ceil_speed()`)。**遊ぶ人には知らせない** (説明書やリリースの文にも書かない)。天井に追いつかれると気力が `CEIL_DAMAGE` 減り、泡に包まれたまま てっぺんへ戻る (`main.restart_tower` → `tower.wrap_at_top`)。灯が減るのは、ほかの泡と同じで気力が 0 になったときだけ。
 - 泡の大塔 (`tower.gd`) は `levels.gd` の "tower" のある層 (第3層と魔女の間のあいだ)。上から泡の天井が下り、追いつかれると `main.restart_tower()` で層の最初から (`player.swept` の間は抜け出せない)。壁の大砲・踊り場の砲台は `band` で近い高さのときだけ動き、回る泡の腕 (`ArmBubble`) もある。足場は種類 (solid / stone / fragile / bounce) で消えたり弾んだりする (消えるまでの秒数はオプション)。戻す先は `_pad_for` (水面より上・消えていない・天井の下)。足場は「下からすり抜け、上には乗れる」(足が上にある間だけ当たりを有効にする。当たりの層は 4)。高さのある層では `level.floor_h` が `level.tower.floor_at` を使う。魔法陣や灯火 (`pickup.gd`) は高さが離れていると届かない。
 - 層を進む順番は `levels.gd` の `ORDER` (`FLOORS` の番号)。層を足すときは番号がずれないように `FLOORS` の後ろに置いて `ORDER` に入れる。
 - ランダムの層の出口の部屋はいつも「封印の間」(`dungeon_gen.gd` の "seal" テンプレート)。出口の魔法陣は `pickup.sealed` の間は使えない (テストは `sg.open_now()`)。

@@ -197,6 +197,7 @@ var confuse_t := 0.0
 var ban_free := false            # いま受ける泡は、出禁の設定を受けない (見本の泡・撮影用)
 var ending_hold := false          # ゲームオーバーの部屋: いまの包まれ方からは抜け出せない (もがくと揺れるだけ)
 var swept := false                # 泡の大塔の天井に包まれた: てっぺんへ戻るまで抜け出せない
+var sweep_hp := 0.0
 var sleep_bubbles: Array = []
 var head_bubble: MeshInstance3D
 var allure_ring: Node3D
@@ -577,7 +578,7 @@ func toggle_view() -> void:
 	pitch = clampf(pitch, -1.25, 0.5)
 	if first_person:
 		pitch = 0.0
-	game.message("一人称視点に切り替えた (V で戻す)" if first_person else "三人称視点に切り替えた (V で一人称)", 2.0)
+	game.notice("一人称視点に切り替えた (V で戻す)" if first_person else "三人称視点に切り替えた (V で一人称)", 2.0)
 
 
 # 跳ねるシャボン玉に乗った
@@ -702,7 +703,7 @@ func _physics_process(delta: float) -> void:
 	if ending_hold:
 		hp = max_hp
 	if swept:
-		hp = maxf(hp, 1.0)
+		hp = sweep_hp      # 塔の天井に包まれて戻る間は、気力は減らない (減るのは追いつかれた瞬間のぶんだけ)
 	if hp <= 0.0:
 		hp = 0.0
 		game.on_player_defeated()
@@ -1348,11 +1349,11 @@ func _struggle_input(delta: float) -> bool:
 	if _just("charm") and not ending_hold and not swept:
 		if charms > 0:
 			charms -= 1
-			game.message("泡除けの護符が輝き、シャボン玉がはじけ飛んだ!")
+			game.notice("泡除けの護符が輝き、シャボン玉がはじけ飛んだ!")
 			escape()
 			return true
 		else:
-			game.message("護符を持っていない!")
+			game.notice("護符を持っていない!")
 	if cap_progress >= cap_strength:
 		game.message("パチンッ! シャボン玉を割って脱出した!")
 		escape()
@@ -1472,13 +1473,13 @@ func _swallowed_move(delta: float) -> void:
 		if charms > 0:
 			charms -= 1
 			if swallower.is_in_group("jelly"):
-				game.message("泡除けの護符が輝いて、クラゲのかさの中から飛び出した!")
+				game.notice("泡除けの護符が輝いて、クラゲのかさの中から飛び出した!")
 			else:
-				game.message("泡除けの護符が輝いて、スライムの中から飛び出した!")
+				game.notice("泡除けの護符が輝いて、スライムの中から飛び出した!")
 			escape()
 			return
 		else:
-			game.message("護符を持っていない!")
+			game.notice("護符を持っていない!")
 	# おなかのまん中へ、ゆっくり引き込まれる
 	var tgt: Vector3 = swallower.belly_pos()
 	global_position = global_position.lerp(tgt, 1.0 - exp(-delta * 7.0))
@@ -1835,6 +1836,7 @@ func reinforce(amount: float) -> void:
 # 泡の大塔の天井に包まれた (いまの泡は割れない)
 func sweep_hold() -> void:
 	swept = true
+	sweep_hp = hp
 	cap_strength = 1.0e9
 	cap_base = cap_strength
 
@@ -2029,11 +2031,11 @@ func use_remedy(count: int = 0) -> bool:
 	if ending_hold or swept:
 		return false
 	if remedies <= 0:
-		game.message("泡ほどきの香水を持っていない!", 1.8)
+		game.notice("泡ほどきの香水を持っていない!", 1.8)
 		return false
 	var list := removable_list()
 	if list.is_empty():
-		game.message("体にほどける泡はついていない (香水は取っておこう)", 2.2)
+		game.notice("体にほどける泡はついていない (香水は取っておこう)", 2.2)
 		return false
 	remedies -= 1
 	list.shuffle()
@@ -2053,9 +2055,9 @@ func use_remedy(count: int = 0) -> bool:
 		FX.pop(game.level, global_position + Vector3(randf_range(-0.5, 0.5), randf_range(0.3, 1.7), randf_range(-0.5, 0.5)) * Vector3(1, size_scale, 1), Color(0.86, 0.74, 1.0), 0.22)
 	game.sfx.play("heal")
 	if n >= list.size():
-		game.message("ふわっといい香りが広がって… 体についていた泡が、ぜんぶほどけた!", 3.5)
+		game.notice("ふわっといい香りが広がって… 体についていた泡が、ぜんぶほどけた!", 3.5)
 	else:
-		game.message(tr("ふわっといい香りが広がって… 【%s】がほどけた! (のこり %d)") % [Lang.join(gone), list.size() - n], 3.5)
+		game.notice(tr("ふわっといい香りが広がって… 【%s】がほどけた! (のこり %d)") % [Lang.join(gone), list.size() - n], 3.5)
 	return true
 
 
@@ -2095,6 +2097,19 @@ func clear_effects() -> void:
 	pull_immune = 0.0
 	velocity = Vector3.ZERO
 	size_scale = 1.0
+
+
+# 体についた泡はそのままで、場所だけ移す (ギャラリーのワープ)
+func move_to(pos: Vector3, new_yaw: float) -> void:
+	global_position = pos + Vector3(0, 0.05, 0)
+	velocity = Vector3.ZERO
+	last_safe = pos
+	yaw = new_yaw
+	face_yaw = new_yaw
+	pitch = -0.3
+	invuln = maxf(invuln, 1.5)
+	cam_pivot.global_position = global_position + Vector3(0, 1.5, 0)
+	update_camera(1.0)
 
 
 func place(pos: Vector3, new_yaw: float) -> void:

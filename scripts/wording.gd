@@ -65,4 +65,7 @@ const OXY := {
 	"すぽんっ… 小さくなった体ごと、%sのかさの中へ呑み込まれた! (中にいる間も気力は減る)": [
 		"すぽんっ… 小さくなった体ごと、%sのかさの中へ呑み込まれた! (中にいる間も酸素は減る)",
 		"Shlup… tiny as you are, you've been swallowed into the bell of the %s! (your oxygen still runs down in there)"],
+	"泡の天井に追いつかれた… 気力が少し減って、泡に包まれたまま塔のてっぺんへ戻された。": [
+		"泡の天井に追いつかれた… 酸素が少し減って、泡に包まれたまま塔のてっぺんへ戻された。",
+		"The bubble ceiling caught you… you lost a little oxygen, and you're back at the top of the tower, still wrapped in a bubble."],
 }

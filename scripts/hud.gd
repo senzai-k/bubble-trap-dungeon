@@ -138,9 +138,15 @@ var lines_editor: Control
 var speech_panel: PanelContainer      # 主人公のひとりごと (ふきだし)
 var speech_label: Label
 var speech_t := 0.0
-var opt_controls: Dictionary = {}   # オプションの名前 -> SpinBox / OptionButton
+const VOLUME_MAX := 200          # 音量のつまみの上限 (%)
+var opt_controls: Dictionary = {}   # オプションの名前 -> SpinBox / OptionButton / HSlider
 var drain_hint: Label               # 気力の減りの説明 (「満タンから約○秒」を数字に合わせて作り直す)
 var gallery_hint: Label
+var warp_panel: PanelContainer
+var warp_title: Label
+var warp_lines: Array = []
+var warp_shown := ""         # いま描いている中身 (変わったら作り直す)
+var help_label: Label
 var crosshair: ColorRect
 var play_ui: Control
 var blink := 0.0
@@ -421,8 +427,9 @@ func _build_play_ui() -> void:
 
 	gallery_hint = _center_label(play_ui, "C : 体についた泡をぜんぶ解除    X : いまの姿の分身を置く    Z : 近くの分身を片づける", 18, Color(0.75, 1.0, 0.9, 0.8), 1.0, -60.0)
 	gallery_hint.visible = false
-	var help := _center_label(play_ui, "WASD 移動 / マウス 視点 / クリック 針 / SPACE ジャンプ / SHIFT ダッシュ / E 調べる / Q 護符 / R 香水 / V 視点切替 / ホイール ズーム / ESC ポーズ / F1 撮影", 16, Color(1, 1, 1, 0.55), 1.0, -34.0)
-	help.add_theme_constant_override("outline_size", 4)
+	_build_warp_panel()
+	help_label = _center_label(play_ui, "WASD 移動 / マウス 視点 / クリック 針 / SPACE ジャンプ / SHIFT ダッシュ / E 調べる / Q 護符 / R 香水 / V 視点切替 / ホイール ズーム / ESC ポーズ / F1 撮影", 16, Color(1, 1, 1, 0.55), 1.0, -34.0)
+	help_label.add_theme_constant_override("outline_size", 4)
 
 
 func _screen(sname: String, dim: Color) -> Control:
@@ -545,14 +552,14 @@ func _build_options() -> void:
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 18)
 	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
-	_anchor(tabs, 0.5, 0.16, -600, 0, 1200, 48)
+	_anchor(tabs, 0.5, 0.16, -640, 0, 1280, 48)
 	o.add_child(tabs)
-	for i in 4:
-		var tb := _button(tabs, ["遊びやすさ", "敵と泡の出現", "見た目と言葉", "ぎゅむぎゅむ"][i], 24, show_option_page.bind(i))
-		tb.custom_minimum_size = Vector2(270, 46)
+	for i in 5:
+		var tb := _button(tabs, ["遊びやすさ", "敵と泡の出現", "見た目と言葉", "ぎゅむぎゅむ", "音量"][i], 24, show_option_page.bind(i))
+		tb.custom_minimum_size = Vector2(230, 46)
 		tb.toggle_mode = true
 		opt_tabs.append(tb)
-	for i in 4:
+	for i in 5:
 		var grid := GridContainer.new()
 		grid.columns = 3
 		grid.add_theme_constant_override("h_separation", 22)
@@ -602,6 +609,7 @@ func _build_options() -> void:
 	# ---- 見た目と言葉 ----
 	var g2: GridContainer = opt_pages[2]
 	_opt_choice(g2, "meter", "ゲージの呼び方", ["気力 (標準)", "酸素"], "「酸素」を選ぶと、ゲージやメッセージが酸素の言い方になる\n(ゲームの難しさは変わらない)")
+	_opt_choice(g2, "hints", "ダンジョンの説明の文", ["出さない", "出す"], "本編の迷宮の案内板・階の見出し・仕掛けの説明・操作の案内。持ち物や灯の知らせは出ます")
 	_opt_choice(g2, "gameover", "ゲームオーバー", ["専用の部屋へ", "出さない (すぐ入口へ)"], "灯がすべて消えたときの流れ。「専用の部屋」は部屋づくりで作りかえられる")
 	_opt_choice(g2, "water_look", "水の泡の見た目 (酸素のとき)", ["頭まで", "腰まで", "オフ"], "閉じ込められた泡に水が入り、口もとから泡がのぼる\n(見た目だけ。水の高さを選べる)")
 	for item in [["キャラクターの動き", "モーションの設定…", func() -> void: game.open_motion(true), "待機・歩き・もがきの動きを、関節ごとに変える"],
@@ -627,6 +635,14 @@ func _build_options() -> void:
 		_opt_row(g3, row[0], fade_spin, row[2])
 		opt_controls[row[1]] = fade_spin
 	opt_controls["wall_wait"] = wspin
+
+	# ---- 音量 ----
+	var g4: GridContainer = opt_pages[4]
+	_opt_volume(g4, "bgm_vol", "BGM の音量", "100% がはじめの大きさ。0% で BGM だけを消す")
+	_opt_volume(g4, "se_vol", "効果音の音量", "100% がはじめの大きさ。0% で効果音だけを消す。動かすと、ためしに音が鳴る")
+	_lbl(g4, "", 18)
+	_lbl(g4, "", 18)
+	_lbl(g4, "※ M キーは、これまでどおり すべての音の ON / OFF", 18, Color(0.8, 0.88, 1.0))
 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 18)
@@ -943,13 +959,49 @@ func _opt_choice(grid: GridContainer, key: String, title: String, items: Array, 
 	_opt_row(grid, title, ob, hint)
 
 
+# 音量のつまみ (0〜200%)。つまみの右に、いまの値を出す
+func _opt_volume(grid: GridContainer, key: String, title: String, hint: String) -> void:
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", 12)
+	box.custom_minimum_size = Vector2(320, 44)
+	var sl := HSlider.new()
+	sl.min_value = 0
+	sl.max_value = VOLUME_MAX
+	sl.step = 5
+	sl.custom_minimum_size = Vector2(230, 30)
+	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	# 溝は暗い背景でも見えるように色をつける
+	for part in [["slider", Color(0.55, 0.5, 0.75, 0.55)], ["grabber_area", Color(0.85, 0.55, 0.95)], ["grabber_area_highlight", Color(1.0, 0.7, 1.0)]]:
+		var bar := StyleBoxFlat.new()
+		bar.bg_color = part[1]
+		bar.set_corner_radius_all(5)
+		bar.content_margin_top = 5.0
+		bar.content_margin_bottom = 5.0
+		sl.add_theme_stylebox_override(part[0], bar)
+	box.add_child(sl)
+	var num := _lbl(box, "100%", 22)
+	num.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	sl.set_meta("num", num)
+	sl.set_value_no_signal(100)
+	sl.value_changed.connect(func(v: float) -> void:
+		game.set_opt(key, int(v))
+		num.text = "%d%%" % int(v)
+		if key == "se_vol":
+			game.sfx.play("pop"))
+	_opt_row(grid, title, box, hint)
+	opt_controls[key] = sl
+
+
 # オプションの表示を game.opts に合わせる
 func sync_options() -> void:
 	if game == null:
 		return
 	for k in opt_controls:
 		var c: Control = opt_controls[k]
-		if c is SpinBox:
+		if c is HSlider:
+			(c as HSlider).set_value_no_signal(game.opt(k))
+			((c as HSlider).get_meta("num") as Label).text = "%d%%" % game.opt(k)
+		elif c is SpinBox:
 			(c as SpinBox).set_value_no_signal(game.opt(k))
 		elif c is OptionButton:
 			(c as OptionButton).select(clampi(game.opt(k), 0, (c as OptionButton).item_count - 1))
@@ -1178,6 +1230,56 @@ func set_ending(test: bool, witch: bool = false) -> void:
 	ending_tween.parallel().tween_property(ending_sub, "modulate:a", 0.0, 2.0)
 
 
+# ギャラリーのワープの一覧 (T キー)
+func _build_warp_panel() -> void:
+	warp_panel = PanelContainer.new()
+	var back := StyleBoxFlat.new()
+	back.bg_color = Color(0.05, 0.03, 0.14, 0.86)
+	back.set_corner_radius_all(14)
+	back.set_content_margin_all(16)
+	warp_panel.add_theme_stylebox_override("panel", back)
+	warp_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	play_ui.add_child(warp_panel)
+	warp_panel.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+	warp_panel.position = Vector2(24, 300)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	warp_panel.add_child(box)
+	warp_title = _lbl(box, "", 20, Color(1.0, 0.95, 0.75))
+	for i in 9:
+		warp_lines.append(_lbl(box, "", 22))
+	warp_panel.visible = false
+
+
+func _update_warp_panel() -> void:
+	warp_panel.visible = game.warp_menu and game.state == game.PLAY
+	if not warp_panel.visible:
+		warp_shown = ""
+		return
+	var key := "%s|%d|%s" % [game.gallery_arena, game.warp_group, game.Lang.lang]
+	if key == warp_shown:
+		return
+	warp_shown = key
+	var top: bool = game.gallery_arena == "" and game.warp_group < 0
+	warp_title.text = "ワープ : 数字キーで分類を選ぶ  (T で閉じる)" if top else "ワープ : 数字キーで行き先を選ぶ  (BackSpace で戻る / T で閉じる)"
+	var list: Array = game.warp_entries()
+	for i in warp_lines.size():
+		var l: Label = warp_lines[i]
+		l.visible = i < list.size()
+		if not l.visible:
+			continue
+		var e: Dictionary = list[i]
+		var nm: String
+		if top:
+			nm = tr(e["name"])
+		else:
+			# 展示の案内文は、訳してから 1 行目だけを使う (戦いの場の名前は 2 行を 1 行に)
+			var full: PackedStringArray = tr(e["title"]).split("\n")
+			nm = "  ".join(full) if e.get("join", false) else full[0]
+		l.text = "%d : %s" % [i + 1, nm]
+	warp_panel.reset_size()
+
+
 func show_banner(text: String, dur: float = 3.5) -> void:
 	banner_label.text = text
 	banner_t = dur
@@ -1227,6 +1329,15 @@ func _process(delta: float) -> void:
 		else:
 			_move_speech()
 	gallery_hint.visible = game.sandbox() and game.state == game.PLAY
+	var hint_text := "T : ワープ    C : 体についた泡をぜんぶ解除    X : いまの姿の分身を置く    Z : 近くの分身を片づける" if game.gallery_mode \
+			else "C : 体についた泡をぜんぶ解除    X : いまの姿の分身を置く    Z : 近くの分身を片づける"
+	if gallery_hint.text != hint_text:
+		gallery_hint.text = hint_text
+	_update_warp_panel()
+	# 本編で説明の文を出さない設定のときは、操作の案内も出さない (ゲージは出す)
+	var hush: bool = game.quiet()
+	help_label.visible = not hush
+	struggle_label.visible = not hush
 	var ratio: float = clampf(p.hp / p.max_hp, 0.0, 1.0)
 	hp_fill.offset_right = hp_fill.offset_left + 320.0 * ratio
 	var full_col := Color(0.35, 0.78, 1.0) if game.opt("meter") == 1 else Color(1.0, 0.45, 0.7)

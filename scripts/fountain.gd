@@ -108,7 +108,7 @@ func use() -> bool:
 	for i in 3:
 		FX.pop(game.level, global_position + Vector3(0, 0.6 + i * 0.5, 0), WATER, 0.9 - i * 0.2)
 	game.sfx.play("heal")
-	game.message("さぁっ… 澄んだ泉の水が、体の泡を洗い流した! (泉の水はかれてしまった)", 3.5)
+	game.notice("さぁっ… 澄んだ泉の水が、体の泡を洗い流した! (泉の水はかれてしまった)", 3.5)
 	game.say("spring")
 	return true
 

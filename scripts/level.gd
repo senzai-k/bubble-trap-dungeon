@@ -57,6 +57,8 @@ const MidSlimeScript = preload("res://scripts/mid_slime.gd")
 const FountainScript = preload("res://scripts/fountain.gd")
 const DecorScript = preload("res://scripts/decor.gd")
 const SpawnerScript = preload("res://scripts/spawner.gd")
+const RoomCharScript = preload("res://scripts/room_char.gd")
+const WEB_CHARS := 3        # ブラウザ版で出すキャラクターの数 (モデルは 1 体ずつ読み込むので少なめ)
 const DECOR_CH := {"5": "cluster", "6": "big", "7": "lamp", "8": "bed"}
 
 # 中泡スライム入りの罠泡の数 (オプション 0 なし / 1 ふつう / 2 多い): [少ないとき, 多いとき]
@@ -200,6 +202,23 @@ func spawn_foe(ch: String, pos: Vector3, air: bool = false) -> Node3D:
 	if foe != null:
 		foe.add_to_group("summoned")
 	return foe
+
+
+# 迷宮の中の文字 (案内板など): 説明の文を出さない設定のときは、空にしておく
+func dungeon_text(l: Label3D, text: String) -> void:
+	l.add_to_group("dungeon_text")
+	l.set_meta("t", text)
+	l.text = "" if game != null and game.quiet() else text
+
+
+# 説明の文を出すかどうかを、途中で切り替えた
+func refresh_texts() -> void:
+	for n in get_tree().get_nodes_in_group("dungeon_text"):
+		if is_ancestor_of(n):
+			(n as Label3D).text = "" if game.quiet() else String(n.get_meta("t"))
+	for g in spawned.get("sg", []):
+		if is_instance_valid(g):
+			g._update_board()
 
 
 # 壁に沿って滑る簡易移動 (敵用。穴には落ちない)
@@ -952,6 +971,10 @@ func _spawn(s: String, c: Vector2i, over: bool = false) -> void:
 			var t := _add(TrapdoorScript, pos, {"cell": c, "mode": 0})
 			tiles[c] = t
 			_track("t", t)
+		"0":
+			if not OS.has_feature("web") or spawned.get("0", []).size() < WEB_CHARS:
+				var who: Dictionary = def.get("chars", {}).get(c, {"who": "@", "pose": "stand", "dir": 4})
+				_track("0", _add(RoomCharScript, pos, {"cfg": who, "air": over}))
 		"9":
 			var cfg: Dictionary = def.get("spawners", {}).get(c, {"enemy": "s", "every": 6, "max": 2, "break": true})
 			_track("9", _add(SpawnerScript, pos, {"cfg": cfg, "air": over}))
@@ -1166,6 +1189,7 @@ func _make_sign(pos: Vector3, text: String, size: float = 1.0) -> Label3D:
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.no_depth_test = false
 	l.position = pos
+	dungeon_text(l, text)
 	l.add_to_group("sign3d")
 	if game != null and game.photo != null and game.photo.ui_level > 0:
 		l.visible = false
@@ -1473,7 +1497,7 @@ func _process(delta: float) -> void:
 				_open_door(c)
 			elif door_hint_cd <= 0.0:
 				door_hint_cd = 4.0
-				game.message("虹の膜が道をふさいでいる… 「虹のしずく」が必要だ")
+				game.notice("虹の膜が道をふさいでいる… 「虹のしずく」が必要だ")
 
 
 func _open_door(c: Vector2i) -> void:
@@ -1486,7 +1510,7 @@ func _open_door(c: Vector2i) -> void:
 	root.queue_free()
 	game.sfx.play("door")
 	game.sfx.play("bigpop", -4.0)
-	game.message("虹のしずくで膜がはじけ、道が開いた!")
+	game.notice("虹のしずくで膜がはじけ、道が開いた!")
 
 
 # マップの到達可能性チェック (開発用の安全確認)

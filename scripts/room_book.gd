@@ -4,6 +4,7 @@ extends RefCounted
 #  文字は層の地図と同じ記号 (levels.gd の先頭)。外側の壁は自動でつく。
 #  浮ける敵や天井の仕掛けは、穴の上に置くと床を作らずに浮かぶ ("air" に "x,z" を入れる)。
 #  スポナー (記号 9) の中身は "spawners" の {"x,z": {"enemy", "every", "max", "break"}}。
+#  キャラクター (記号 0) の中身は "chars" の {"x,z": {"who", "pose", "dir"}}。who はモデルの名前だけで、モデル自体は入らない。
 #  共有コードや保存ファイルは、人から受け取ったり手で書き換えたりできるので、必ず clean() で確かめてから使う。
 
 const PATH := "user://rooms.json"
@@ -93,6 +94,7 @@ const PALETTE := [
 	["8", "泡のクッション", "飾り", "寝", Color(0.92, 0.8, 0.92)],
 
 	["9", "敵が沸くスポナー", "敵", "沸", Color(0.62, 0.3, 0.42)],
+	["0", "キャラクター (飾り)", "置き物", "人", Color(0.95, 0.55, 0.6)],
 ]
 const CATEGORIES := ["地形", "仕掛け", "敵", "置き物", "飾り"]
 const ENEMY_CH := "sdmKJZLGHNY"
@@ -106,6 +108,15 @@ const AIR_ENEMIES := ["J", "Z", "L"]    # 穴の上のスポナーから出せ�
 const SPAWN_EVERY := [2, 60]            # 何秒ごとか [いちばん短い, いちばん長い]
 const SPAWN_MAX := [1, 6]               # 1 つのスポナーから同時にいる数
 const SPAWN_STD := {"enemy": "s", "every": 6, "max": 2, "break": true}
+const CHARA := "0"
+const MAX_CHARS := 6                    # モデルは 1 体ずつ読み込むので、少なめ
+const WHO_MAX := 160                    # モデルの名前の長さの上限
+const CHAR_POSES := ["stand", "bubble", "sleep", "bound", "foot", "squeeze"]
+const CHAR_POSE_NAMES := {"stand": "立っている", "bubble": "シャボン玉の中でぷかぷか", "sleep": "泡の中で眠っている",
+	"bound": "手足に泡がついている", "foot": "両足が泡玉に包まれている", "squeeze": "膜にむにゅむにゅ挟まれている"}
+const CHAR_AIR_POSES := ["bubble", "sleep"]    # 穴の上に浮かべられるようす
+const CHAR_DIR_NAMES := ["上", "右上", "右", "右下", "下", "左下", "左", "左上"]
+const CHAR_STD := {"who": "@", "pose": "stand", "dir": 4}
 
 # 部屋の見た目
 const THEMES := [
@@ -142,7 +153,7 @@ static func new_room(name: String, w: int = DEF_W, h: int = DEF_H) -> Dictionary
 	var rows: Array = []
 	for z in h:
 		rows.append(".".repeat(w))
-	var room := {"name": name, "w": w, "h": h, "rows": rows, "theme": 0, "pose": "bubble", "air": [], "spawners": {}}
+	var room := {"name": name, "w": w, "h": h, "rows": rows, "theme": 0, "pose": "bubble", "air": [], "spawners": {}, "chars": {}}
 	set_cell(room, w / 2, h - 2, "S")
 	set_cell(room, w / 2, 1, "E")
 	return room
@@ -163,7 +174,7 @@ static func default_over() -> Dictionary:
 		".............",
 		"7..5..6..5..7",
 	]
-	return {"name": "泡の寝床", "w": 13, "h": 11, "rows": rows, "theme": 3, "pose": "bubble", "air": [], "spawners": {}}
+	return {"name": "泡の寝床", "w": 13, "h": 11, "rows": rows, "theme": 3, "pose": "bubble", "air": [], "spawners": {}, "chars": {}}
 
 
 static func over_room() -> Dictionary:
@@ -210,8 +221,11 @@ static func spawner_at(room: Dictionary, x: int, z: int) -> Dictionary:
 	return (room.get("spawners", {}) as Dictionary).get(key(x, z), {})
 
 
-# 穴の上に置けるか (スポナーは、出す敵が浮けるときだけ)
+# 穴の上に置けるか (スポナーは出す敵が浮けるとき、キャラクターは泡の中のときだけ)
+#  extra: スポナーやキャラクターの中身
 static func floats(ch: String, spawner: Dictionary = {}) -> bool:
+	if ch == CHARA:
+		return CHAR_AIR_POSES.has(String(spawner.get("pose", CHAR_STD["pose"])))
 	if ch == SPAWNER:
 		return AIR_ENEMIES.has(String(spawner.get("enemy", SPAWN_STD["enemy"])))
 	return AIR_CH.contains(ch)
@@ -234,6 +248,31 @@ static func clean_spawner(d) -> Dictionary:
 	return out
 
 
+static func char_at(room: Dictionary, x: int, z: int) -> Dictionary:
+	return (room.get("chars", {}) as Dictionary).get(key(x, z), {})
+
+
+# そのマスに置いたものの中身 (スポナーかキャラクター。なければ空)
+static func extra_at(room: Dictionary, x: int, z: int) -> Dictionary:
+	return char_at(room, x, z) if cell(room, x, z) == CHARA else spawner_at(room, x, z)
+
+
+static func clean_char(d) -> Dictionary:
+	var out := CHAR_STD.duplicate()
+	if not (d is Dictionary):
+		return out
+	var who = d.get("who", "@")
+	if who is String and (who as String).length() <= WHO_MAX:
+		out["who"] = who
+	var pose := str(d.get("pose", ""))
+	if CHAR_POSES.has(pose):
+		out["pose"] = pose
+	var dir = d.get("dir")
+	if dir is float or dir is int:
+		out["dir"] = posmod(int(dir), 8)
+	return out
+
+
 # その記号を置いてよいか。だめなら理由の文 (訳す前)
 static func why_not(room: Dictionary, x: int, z: int, ch: String) -> String:
 	var now := cell(room, x, z)
@@ -249,20 +288,21 @@ static func why_not(room: Dictionary, x: int, z: int, ch: String) -> String:
 		return "灯りの泡はこれ以上置けない"
 	if ch == SPAWNER and count_of(room, SPAWNER) >= MAX_SPAWNERS:
 		return "スポナーはこれ以上置けない"
+	if ch == CHARA and count_of(room, CHARA) >= MAX_CHARS:
+		return "キャラクターはこれ以上置けない"
 	if not TERRAIN_FREE.contains(ch) and TERRAIN_FREE.contains(now) and things(room) >= MAX_THINGS:
 		return "置けるものの数がいっぱいです"
 	return ""
 
 
 # 塗る。何か変わったら true。スタートは 1 つだけ (置くと移る)
-#  spawner: スポナーを置くときの中身 / erase: 右クリック (穴の上のものは、穴を残して消す)
-static func paint(room: Dictionary, x: int, z: int, ch: String, spawner: Dictionary = {}, erase: bool = false) -> bool:
+#  extra: スポナーやキャラクターを置くときの中身 / erase: 右クリック (穴の上のものは、穴を残して消す)
+static func paint(room: Dictionary, x: int, z: int, ch: String, extra: Dictionary = {}, erase: bool = false) -> bool:
 	if x < 0 or z < 0 or x >= int(room["w"]) or z >= int(room["h"]):
 		return false
-	if not room.has("air"):
-		room["air"] = []
-	if not room.has("spawners"):
-		room["spawners"] = {}
+	for field in ["air", "spawners", "chars"]:
+		if not room.has(field):
+			room[field] = [] if field == "air" else {}
 	var k := key(x, z)
 	var now := cell(room, x, z)
 	var air: Array = room["air"]
@@ -276,9 +316,10 @@ static func paint(room: Dictionary, x: int, z: int, ch: String, spawner: Diction
 		set_cell(room, x, z, back)
 		air.erase(k)
 		(room["spawners"] as Dictionary).erase(k)
+		(room["chars"] as Dictionary).erase(k)
 		return true
 	# 浮けるものが置いてあるマスに「穴」を塗ると、そのまま穴の上に浮かべる
-	if ch == "p" and now != "p" and floats(now, spawner_at(room, x, z)):
+	if ch == "p" and now != "p" and floats(now, extra_at(room, x, z)):
 		if over:
 			return false
 		air.append(k)
@@ -286,12 +327,18 @@ static func paint(room: Dictionary, x: int, z: int, ch: String, spawner: Diction
 		return true
 	if why_not(room, x, z, ch) != "":
 		return false
-	var props := clean_spawner(spawner) if ch == SPAWNER else {}
+	# 中身を持つもの (スポナー / キャラクター) の入れ物
+	var box := "spawners" if ch == SPAWNER else ("chars" if ch == CHARA else "")
+	var props := {}
+	if ch == SPAWNER:
+		props = clean_spawner(extra)
+	elif ch == CHARA:
+		props = clean_char(extra)
 	if now == ch:
-		# 同じスポナーを塗り直すと、中身を入れ替える
-		if ch == SPAWNER and spawner_at(room, x, z) != props:
-			room["spawners"][k] = props
-			if over and not floats(SPAWNER, props):
+		# 同じものを塗り直すと、中身を入れ替える
+		if box != "" and extra_at(room, x, z) != props:
+			room[box][k] = props
+			if over and not floats(ch, props):
 				air.erase(k)
 			return true
 		return false
@@ -302,8 +349,9 @@ static func paint(room: Dictionary, x: int, z: int, ch: String, spawner: Diction
 	set_cell(room, x, z, ch)
 	air.erase(k)
 	(room["spawners"] as Dictionary).erase(k)
-	if ch == SPAWNER:
-		room["spawners"][k] = props
+	(room["chars"] as Dictionary).erase(k)
+	if box != "":
+		room[box][k] = props
 	# 穴の上に浮けるものを置くと、床は作らずに穴のまま
 	if on_pit and floats(ch, props):
 		air.append(k)
@@ -326,15 +374,17 @@ static func resize(room: Dictionary, w: int, h: int) -> void:
 		var q := k.split(",")
 		return int(q[0]) < w and int(q[1]) < h
 	room["air"] = (room.get("air", []) as Array).filter(inside)
-	var kept := {}
-	for k in room.get("spawners", {}):
-		if inside.call(k):
-			kept[k] = room["spawners"][k]
-	room["spawners"] = kept
+	for field in ["spawners", "chars"]:
+		var kept := {}
+		for k in room.get(field, {}):
+			if inside.call(k):
+				kept[k] = room[field][k]
+		room[field] = kept
 	if count_of(room, "S") == 0:
 		var at := Vector2i(w / 2, h / 2)
 		(room["air"] as Array).erase(key(at.x, at.y))
 		(room["spawners"] as Dictionary).erase(key(at.x, at.y))
+		(room.get("chars", {}) as Dictionary).erase(key(at.x, at.y))
 		set_cell(room, at.x, at.y, "S")
 
 
@@ -351,7 +401,7 @@ static func clean(d) -> Dictionary:
 	var w: int = (rows_in[0] as String).length()
 	if w < MIN_SIZE or w > MAX_W:
 		return {}
-	var out := {"name": "", "w": w, "h": h, "rows": [], "theme": 0, "pose": "bubble", "air": [], "spawners": {}}
+	var out := {"name": "", "w": w, "h": h, "rows": [], "theme": 0, "pose": "bubble", "air": [], "spawners": {}, "chars": {}}
 	var nm := str(d.get("name", "")).strip_edges()
 	for bad in ["\n", "\r", "\t"]:
 		nm = nm.replace(bad, " ")
@@ -380,20 +430,25 @@ static func clean(d) -> Dictionary:
 	if start.x < 0:
 		start = Vector2i(w / 2, h / 2)
 		(out["spawners"] as Dictionary).erase(key(start.x, start.y))
+		(out["chars"] as Dictionary).erase(key(start.x, start.y))
 	set_cell(out, start.x, start.y, "S")
 	# スポナーの中身と、穴の上に浮いているマス (ものがないマスや、浮けないものは捨てる)
 	var given = d.get("spawners")
+	var people = d.get("chars")
 	for z in h:
 		for x in w:
 			if cell(out, x, z) == SPAWNER:
 				var src = (given as Dictionary).get(key(x, z)) if given is Dictionary else null
 				out["spawners"][key(x, z)] = clean_spawner(src)
+			elif cell(out, x, z) == CHARA:
+				var who = (people as Dictionary).get(key(x, z)) if people is Dictionary else null
+				out["chars"][key(x, z)] = clean_char(who)
 	var air_in = d.get("air")
 	if air_in is Array:
 		for z in h:
 			for x in w:
 				var k := key(x, z)
-				if (air_in as Array).has(k) and floats(cell(out, x, z), spawner_at(out, x, z)):
+				if (air_in as Array).has(k) and floats(cell(out, x, z), extra_at(out, x, z)):
 					(out["air"] as Array).append(k)
 	(out["air"] as Array).sort()
 	return out
@@ -403,7 +458,7 @@ static func clean(d) -> Dictionary:
 
 static func share_code(room: Dictionary) -> String:
 	var data := JSON.stringify({"name": room["name"], "rows": room["rows"], "theme": room["theme"], "pose": room["pose"],
-		"air": room.get("air", []), "spawners": room.get("spawners", {})}).to_utf8_buffer()
+		"air": room.get("air", []), "spawners": room.get("spawners", {}), "chars": room.get("chars", {})}).to_utf8_buffer()
 	return PREFIX + Marshalls.raw_to_base64(data.compress(FileAccess.COMPRESSION_DEFLATE))
 
 
@@ -468,6 +523,7 @@ static func make_def(room: Dictionary, is_over: bool = false) -> Dictionary:
 	var map: Array = ["#".repeat(w + 2)]
 	var air := {}          # 穴の上に浮かべるもの {地図のマス: 記号}
 	var spawners := {}     # {地図のマス: 中身}
+	var chars := {}
 	for z in (room["rows"] as Array).size():
 		var row := String(room["rows"][z])
 		var line := ""
@@ -475,6 +531,8 @@ static func make_def(room: Dictionary, is_over: bool = false) -> Dictionary:
 			var at := Vector2i(x + 1, z + 1)
 			if row[x] == SPAWNER:
 				spawners[at] = clean_spawner(spawner_at(room, x, z))
+			elif row[x] == CHARA:
+				chars[at] = clean_char(char_at(room, x, z))
 			if is_air(room, x, z):
 				air[at] = row[x]
 				line += "p"
@@ -485,7 +543,7 @@ static func make_def(room: Dictionary, is_over: bool = false) -> Dictionary:
 	var d := {
 		"name": room["name"] if String(room["name"]) != "" else "名前のない部屋",
 		"intro": "" if is_over else "部屋づくりで作った部屋。力尽きても気力が満タンに戻る。ESC → 「部屋づくりにもどる」で戻れる。",
-		"custom_room": true, "bgm": "dungeon", "map": map, "light_spacing": 9.0, "air": air, "spawners": spawners,
+		"custom_room": true, "bgm": "dungeon", "map": map, "light_spacing": 9.0, "air": air, "spawners": spawners, "chars": chars,
 		"cannon_kinds": ["bind", "heavy", "confuse", "sticky", "hypno", "capture"],
 		"cannon_patterns": ["single", "burst", "aimed"],
 		"debuffs": ["heavy", "confuse", "float", "blind", "shrink", "bind", "hiccup", "dark", "allure", "sticky", "hypno"],

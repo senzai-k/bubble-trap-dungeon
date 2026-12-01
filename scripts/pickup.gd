@@ -110,7 +110,7 @@ func _process(delta: float) -> void:
 			if d < 1.2 and not p.frozen:
 				p.keys += 1
 				game.sfx.play("pickup")
-				game.message("「虹のしずく」を手に入れた! 虹の膜の扉を開けられる。")
+				game.notice("「虹のしずく」を手に入れた! 虹の膜の扉を開けられる。")
 				FX.pop(game.level, global_position + Vector3(0, 1.1, 0), Color(1.0, 0.9, 0.5), 0.5)
 				queue_free()
 		"ember":
@@ -134,7 +134,7 @@ func _process(delta: float) -> void:
 					p.heal(35.0)
 					game.level.drunk_potions.append(position)
 					game.sfx.play("heal")
-					game.message("気力の薬を飲んだ。気力が回復した!")
+					game.notice("気力の薬を飲んだ。気力が回復した!")
 					queue_free()
 		"remedy":
 			vis.rotation.y = t * 1.3
@@ -150,7 +150,7 @@ func _process(delta: float) -> void:
 				else:
 					p.remedies += 1
 					game.sfx.play("pickup")
-					game.message("「泡ほどきの香水」を手に入れた! (R: 体についた泡が、ランダムに 1 つ〜全部ほどける)", 4.0)
+					game.notice("「泡ほどきの香水」を手に入れた! (R: 体についた泡が、ランダムに 1 つ〜全部ほどける)", 4.0)
 					FX.pop(game.level, global_position + Vector3(0, 0.85, 0), Color(0.82, 0.7, 1.0), 0.5)
 					if game.gallery_mode:
 						# 見学室では、少しするとまた現れる
@@ -171,7 +171,7 @@ func _process(delta: float) -> void:
 				p.heal(50.0)
 				game.set_respawn(position + Vector3(0, 0, 0.0), self)
 				game.sfx.play("heal")
-				game.message("「泡除けの灯火」をともした。力尽きたときはここから再開できる。")
+				game.notice("「泡除けの灯火」をともした。力尽きたときはここから再開できる。")
 		"portal":
 			vis.rotation.y = t * 0.6
 			if d < 1.2 and not used and not sealed and not p.frozen and not p.captured:

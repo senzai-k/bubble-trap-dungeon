@@ -56,6 +56,7 @@ The layout of the dungeon changes every time you play.
                   Keys: R = restart this floor / T = back to title / K = change look / L = language)
   C               Clear every bubble stuck to you (in the Gallery and your own rooms only)
   X / Z           Leave a double of yourself / remove the nearest one (same places)
+  T               Open the warp list (Gallery only; see "Gallery")
   H P F G F2 F1   Photo controls (see "Photo mode")
   M               Sound ON / OFF
   F11             Toggle fullscreen
@@ -125,7 +126,12 @@ The layout of the dungeon changes every time you play.
   ◇ Reading the screen
     Top left    Spirit gauge / Flames (lives) / Flame Shards / needles left / current status effects and time left
     Top right   Current floor name / Rainbow Drops / Bubbleward Charms (and perfume) / map / floor anomaly
-    Center      Messages (explanations of traps and enemies appear here too)
+    Center      Important notices (items, Flames, keys, using a charm or perfume and so on)
+    - In the main dungeon there's as little text as possible. Explanations of traps, enemies and gimmicks, signs,
+      the title shown when you enter a floor, the key help at the bottom and the words on the struggle gauge are
+      hidden (the Bubble Witch's lines and "E :" prompts still show). To read the explanations while you play, set
+      Options -> "Looks & words" -> "Dungeon explanations" to "Shown".
+    - The Gallery and rooms you make always show them, whatever the setting.
 
   ◇ Tips for first-timers
     - The ceiling, floor tiles with a different color, holes in the walls... anything suspicious is usually a trap. Look carefully as you go.
@@ -138,7 +144,7 @@ The layout of the dungeon changes every time you play.
 ■ Options
   Open them with [Options] on the title screen or the pause screen. They apply to both the main game and the Gallery,
   and are remembered next time. Press ESC or [Back] to return.
-  Switch pages with [Play settings], [Enemy & bubble rates], [Looks & words] and [Squeeze] at the top.
+  Switch pages with [Play settings], [Enemy & bubble rates], [Looks & words], [Squeeze] and [Sound] at the top.
 
   ◇ Play settings
     Bubble stick time (sec)
@@ -214,6 +220,9 @@ The layout of the dungeon changes every time you play.
         Spirit (the default) / Oxygen. With "Oxygen", the gauge at the top left (it turns light blue), the messages
         and the potion's name (Oxygen Bottle) talk about oxygen. Only the words change; the difficulty is the same.
         Running out is never painful: you gently doze off and restart from a lantern.
+    Dungeon explanations
+        Hidden (the default) / Shown. Whether the main dungeon shows signs, floor titles, explanations of gimmicks
+        and enemies, and the key help. Notices about items and Flames show either way. Changing it takes effect at once.
     Game Over
         Go to its room (the default) / Off (restart at once). What happens when every Flame is out
         (see "Game over").
@@ -224,6 +233,11 @@ The layout of the dungeon changes every time you play.
     Motion settings / Expressions / Edit text
         Each opens its own screen (see "Motion settings", "Facial expressions" and "Edit text").
         ESC returns to Options.
+
+  ◇ Sound
+    Music volume / Sound effects volume
+        0-200% (100% by default, which is as loud as before). Changes take effect at once.
+        0% silences just that sound. The M key still turns all sound on / off.
 
   ◇ Other
     Change character / Language
@@ -237,8 +251,13 @@ The layout of the dungeon changes every time you play.
   - You can jump up through a platform from below, but you can't drop through it from above. Go around the edge
     of the big landings to get under them. You can also jump back up one step.
   - A "bubble ceiling" slowly comes down from above. If it catches you, it wraps you up completely (you can't
-    break this bubble, and the charm doesn't work) and after a moment you start the tower again from the top.
-    You don't lose a Flame, and the water, ceiling and platforms are reset. It's the top, not the lantern.
+    break this bubble, and the charm doesn't work), and you lose a little Spirit. After a moment you're taken back
+    to the top of the tower, still wrapped in a bubble. The water, ceiling, platforms and the lantern are reset.
+    The bubble around you at the top is an ordinary one: mash (or use a charm) to break it. The ceiling doesn't come
+    down until you're out.
+    Being caught doesn't cost a Flame by itself. As with any bubble, you lose one when your Spirit reaches 0
+    (including when the catch itself brings it to 0; then you restart from a lantern as usual).
+    With "Spirit loss while trapped" set to 0, being caught takes no Spirit.
     If you're defeated and restart from the lantern, the ceiling goes back up. Once it has reached the bottom
     it stops catching you.
   - Gimmicks (each only works while you're near its height)
@@ -254,7 +273,7 @@ The layout of the dungeon changes every time you play.
     Vanished platforms come back after a little while. You can change how long they last on the [Squeeze]
     page of Options.
   - "Rising bubbles" (bright blue with a white ring) float up from the water. If one catches you, it carries you
-    gently back up about 3 steps. You can pop them with needles.
+    gently back up about 2 steps. You can pop them with needles.
   - Fall into the water and a bubble carries you back to the platform you were last standing on. There's no
     struggling for air and nothing flings you around.
   - When a bubble carries you, it drifts and sways softly, like a soap bubble (this goes for other places that
@@ -441,6 +460,19 @@ The layout of the dungeon changes every time you play.
     - Up to 8 spawners per room, and at most 24 spawned enemies in the room at once.
     - Nothing comes out while you're close enough to be touching it.
     - Decorations (bubble clusters, big bubbles, bubble lamps, bubble cushions) have no collision or effect.
+  Placing characters ("Character (decor)" in "Items")
+    You can have decorative characters in your room. Their settings appear at the bottom.
+      Look      Your current character (the default; it's whoever you play as) / Standard body /
+                one of the models in your skins folder
+      State     Standing / Floating in a bubble / Asleep in a bubble / Bubbles on hands and feet /
+                Both feet in a bubble ball / Squished between films
+      Facing    8 directions (the little triangle on the grid shows it; "Up" is the top of the grid)
+    - To change a placed character, pick the new settings and click the same square again.
+    - They have no collision, so you can walk through them, and traps and enemies ignore them. Their face comes from
+      the "Expressions" setting that matches their state (each model uses its own settings).
+    - Characters floating in a bubble or asleep can also float over a pit.
+    - Up to 6 per room; the browser version shows 3. Large models make the room take longer to open.
+    - They can be placed in the Game Over room too.
   Playing
     "Test play" and "Play this room" take you inside. You can't be defeated there (your Spirit refills), and as in
     the Gallery you can use C (clear bubbles), X / Z (doubles) and the photo number keys.
@@ -453,7 +485,11 @@ The layout of the dungeon changes every time you play.
   Share codes
     "Copy share code" turns a room into a short string. To add a room someone sent you, paste the code into the
     box and press "Import".
-    - A code holds only the room's name, shape, contents and look (no characters or settings).
+    - A code holds the room's name, shape, contents and look. It never includes model files or your game settings.
+    - For placed characters it holds their look choice, state and facing. If you picked one particular model from your
+      skins folder, that model's name (folder name and file name) is in the code. If you'd rather not share the name,
+      use "Your current character" or "Standard body".
+      If the other person has no model with that name, the character appears with the standard body.
     - If copying fails in the browser version, select the text shown in the box and copy it.
       If pasting fails, check your browser's clipboard permission.
 
@@ -492,6 +528,17 @@ The layout of the dungeon changes every time you play.
   Press C at any time to clear every bubble stuck to you (being trapped, cuffs & shackles, status effects).
   Set "Bubble stick time" in Options to a long time (999 = never wears off) to wander around with the bubbles on.
   To return to the title, press ESC -> T.
+
+  Warp list (T key)
+    Press T and a list appears on the left. Pick a group with a number key, then a room with another number key, and
+    you're taken there. BackSpace returns to the groups; T or ESC closes the list.
+      1 Samples and photos (the 7 rooms in the top row)     2 Trap rooms (2nd row)     3 Trap rooms (3rd row)
+      4 Start point, Enemy Room, Boss Hall, Bubble Tower     5 Midboss and final boss arenas
+    - For trap rooms you arrive just outside the entrance.
+    - The bubbles on your body (limb bubbles and status effects) come with you. If you're inside a bubble or the like,
+      you get out first. Going to an arena or the tower resets you, just like using the lights.
+    - While you're in an arena or the tower, T then 1 takes you "Back to the Gallery".
+    - While the list is open, the number keys choose a destination (close it to use them for bubbles again).
 
   Each exhibit has a sign floating in the air above it.
     Top row          Sample bubbles (15 colors; touch one to get its effect) / Chests, a mimic, a Cleansing Spring and perfume /

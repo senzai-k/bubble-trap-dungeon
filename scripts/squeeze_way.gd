@@ -84,6 +84,7 @@ func _ready() -> void:
 	sign.position = -axis * (HALF + 0.6) + Vector3(0, 4.0, 0)
 	sign.add_to_group("sign3d")
 	add_child(sign)
+	game.level.dungeon_text(sign, "泡壁の細道")
 
 
 func _place_bubble(e: Dictionary, shake: float) -> void:

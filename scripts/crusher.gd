@@ -19,6 +19,11 @@ const FRONT_IN := 0.52             # 手前の泡が、群れの面よりこれ�
 const ROOT_X := 6.15               # 泡の根元 (部屋の横の壁。まん中からの距離)
 const FOAM_TOP := 3.2              # 泡のかたまりの高さ
 const FOAM_IN := 0.22              # つながった泡の面は、手前の泡の少し奥から
+# 軽くするための数 (泡を増やしたり球を細かくしたりすると、重くなる)
+const SKIN_GAP := 0.66             # 端と上の泡を並べる、奥行きの間かく
+const SKIN_END_N := 4              # 端の面の、たての泡の数
+const SKIN_TOP_N := 5              # 上の面の、横の泡の数
+const RIM_N := 10                  # 根元のまわりの泡の数
 # 1 周: 開いている -> 予告 -> 閉じる -> 閉じたまま -> 開く
 const T_OPEN := 3.0
 const T_WARN := 1.1
@@ -49,7 +54,9 @@ func _ready() -> void:
 	axis = (lv.center(b_cell) - lv.center(a_cell)).normalized()
 	lat = Vector3(-axis.z, 0, axis.x)
 	global_position = center
-	var mesh := Squeeze.membrane_mesh()
+	# 手前の泡の形 (体に当たってへこむので、少し細かめ) と、飾りの泡の形 (小さく見えるので粗くてよい)
+	var mesh := _ball(24, 14)
+	var small := _ball(12, 8)
 	var basis_w := Basis(lat, Vector3.UP, lat.cross(Vector3.UP))
 	var tints := [Color(0.7, 0.88, 1.0), Color(1.0, 0.8, 0.95), Color(0.82, 1.0, 0.92), Color(0.92, 0.86, 1.0)]
 	var rng := RandomNumberGenerator.new()
@@ -68,13 +75,13 @@ func _ready() -> void:
 			var set_mats: Array = []
 			for k in 2:
 				var mat := Squeeze.membrane_mat(tints[(i + side_i + k * 2) % tints.size()], lat * side, 0.45)
-				mat.set_shader_parameter("alpha_mul", 0.85)
+				mat.set_shader_parameter("alpha_mul", 0.7)
 				set_mats.append(mat)
 				mats.append(mat)
-			for row in 6:
-				var count := 7 if row % 2 == 0 else 6
+			for row in 5:
+				var count := 5 if row % 2 == 0 else 4
 				for k in count:
-					var r := rng.randf_range(0.36, 0.52)
+					var r := rng.randf_range(0.43, 0.6)
 					var node := MeshInstance3D.new()
 					node.mesh = mesh
 					node.material_override = set_mats[(row + k) % 2]
@@ -82,8 +89,8 @@ func _ready() -> void:
 					node.extra_cull_margin = 1.0
 					wall.add_child(node)
 					bubbles.append({"node": node, "side": side, "r": r, "front": true,
-						"u": (float(k) - (count - 1) * 0.5) * 0.57 + rng.randf_range(-0.07, 0.07),
-						"y": 0.28 + row * 0.57 + rng.randf_range(-0.07, 0.07),
+						"u": (float(k) - (count - 1) * 0.5) * 0.76 + rng.randf_range(-0.08, 0.08),
+						"y": 0.34 + row * 0.69 + rng.randf_range(-0.08, 0.08),
 						"d": r - FRONT_IN + rng.randf_range(-0.05, 0.07),
 						"ph": rng.randf() * TAU, "w": rng.randf_range(0.8, 1.4)})
 			# つながった泡のかたまり: 手前の面から根元の壁まで (長さは毎フレーム合わせる)
@@ -100,41 +107,37 @@ func _ready() -> void:
 			var depth := 0.34
 			while depth < ROOT_X - SHUT_X + 0.2:
 				for e in [-1.0, 1.0]:
-					for k in 6:
-						items.append([e * (ROW_HALF - 0.22) + rng.randf_range(-0.05, 0.05), 0.24 + k * 0.58 + rng.randf_range(-0.12, 0.12),
-							depth + rng.randf_range(-0.16, 0.16), rng.randf_range(0.27, 0.43), rng.randf() * TAU])
-				for k in 7:
-					items.append([(float(k) - 3.0) * 0.52 + rng.randf_range(-0.12, 0.12), FOAM_TOP + rng.randf_range(-0.05, 0.1),
-						depth + rng.randf_range(-0.16, 0.16), rng.randf_range(0.27, 0.43), rng.randf() * TAU])
-				depth += 0.46
+					for k in SKIN_END_N:
+						items.append([e * (ROW_HALF - 0.22) + rng.randf_range(-0.05, 0.05), 0.34 + k * 0.84 + rng.randf_range(-0.16, 0.16),
+							depth + rng.randf_range(-0.18, 0.18), rng.randf_range(0.34, 0.52), rng.randf() * TAU, false])
+				for k in SKIN_TOP_N:
+					items.append([(float(k) - (SKIN_TOP_N - 1) * 0.5) * 0.72 + rng.randf_range(-0.14, 0.14), FOAM_TOP + rng.randf_range(-0.08, 0.1),
+						depth + rng.randf_range(-0.18, 0.18), rng.randf_range(0.34, 0.52), rng.randf() * TAU, false])
+				depth += SKIN_GAP
+			# 根元のまわり: 部屋の壁に貼りついた泡 (ここから泡が出てくる)。奥行きは固定 (最後の値が true)
+			for n in RIM_N:
+				var u := (1.0 if n % 2 == 0 else -1.0) * (ROW_HALF + rng.randf_range(-0.1, 0.14))
+				var y := 0.3 + float(n / 2) * 0.66 + rng.randf_range(-0.12, 0.12)
+				if n >= RIM_N - 3:
+					u = rng.randf_range(-ROW_HALF, ROW_HALF)
+					y = FOAM_TOP + rng.randf_range(0.05, 0.3)
+				items.append([u, y, ROOT_X - 0.12, rng.randf_range(0.2, 0.38), rng.randf() * TAU, true])
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
 			mm.use_colors = true
-			mm.mesh = FX.unit_sphere()
+			mm.mesh = small
 			mm.instance_count = items.size()
 			for n in items.size():
 				mm.set_instance_color(n, tints[rng.randi() % tints.size()])
 			var skin := MultiMeshInstance3D.new()
 			skin.multimesh = mm
-			var skin_mat := FX.bubble_mat(Color.WHITE, 0.42, 0.03)
+			var skin_mat := FX.bubble_mat(Color.WHITE, 0.36, 0.03)
+			skin_mat.set_shader_parameter("alpha_mul", 0.75)
 			skin.material_override = skin_mat
 			skin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			skin.extra_cull_margin = 8.0
 			add_child(skin)
 			skins.append({"node": skin, "items": items, "side": side})
-			# 根元のまわり: 部屋の壁に貼りついた泡 (ここから泡が出てくる)
-			var rim_n := 22
-			for n in rim_n:
-				var u := rng.randf_range(-ROW_HALF - 0.12, ROW_HALF + 0.12)
-				var y := rng.randf_range(0.15, FOAM_TOP + 0.35)
-				if n < 14:
-					u = (1.0 if n % 2 == 0 else -1.0) * (ROW_HALF + rng.randf_range(-0.1, 0.14))
-					y = 0.2 + float(n / 2) * 0.52 + rng.randf_range(-0.1, 0.1)
-				else:
-					y = FOAM_TOP + rng.randf_range(0.02, 0.3)
-				var rb := FX.bubble(rng.randf_range(0.17, 0.36), tints[rng.randi() % tints.size()], 0.45, 0.03)
-				rb.position = axis * (float(ROW_AT[i]) + u) + lat * (side * (ROOT_X - 0.12)) + Vector3(0, y, 0)
-				add_child(rb)
 			walls.append(wall)
 		# 寄ってくる場所がわかる、床の帯のふち
 		var line_mat := FX.mat(Color(1.0, 0.55, 0.8, 0.25), 0.4, 0.0, 1.2)
@@ -146,6 +149,15 @@ func _ready() -> void:
 		rows.append({"s": float(ROW_AT[i]), "clock": float(OFFSET[i]), "face": OPEN_X, "walls": walls, "bubbles": bubbles, "cores": cores,
 			"skins": skins, "mats": mats, "line_mat": line_mat, "pinned": false, "warned": false})
 		_place_row(rows[i], 0.0, 0.0)
+
+
+static func _ball(segments: int, rings: int) -> SphereMesh:
+	var m := SphereMesh.new()
+	m.radius = 1.0
+	m.height = 2.0
+	m.radial_segments = segments
+	m.rings = rings
+	return m
 
 
 # その時刻の壁の面の位置と、予告中かどうか
@@ -217,11 +229,12 @@ func _place_row(r: Dictionary, jig: float, sway: float) -> void:
 		var mm := skin.multimesh
 		for n in items.size():
 			var it: Array = items[n]
-			var d: float = face + float(it[2])
+			var fixed: bool = it[5]
+			var d: float = float(it[2]) if fixed else face + float(it[2])
 			var size: float = it[3]
 			var wob := sin(t * 1.8 + float(it[4])) * 0.025
 			# 根元の壁の奥へ入ったぶんは、見えない大きさに
-			if d > ROOT_X + 0.08:
+			if not fixed and d > ROOT_X + 0.08:
 				size = 0.0001
 			var at: Vector3 = axis * (float(r["s"]) + float(it[0])) + lat * (side * d) + Vector3(0, float(it[1]) + wob, 0)
 			mm.set_instance_transform(n, Transform3D(Basis().scaled(Vector3.ONE * size), at))

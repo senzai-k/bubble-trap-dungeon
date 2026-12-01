@@ -72,7 +72,12 @@ func _ready() -> void:
 
 
 func _update_board() -> void:
-	board.text = tr("封印の泡 あと %d つ") % left
+	if game.quiet():
+		board.text = ""
+	elif left > 0:
+		board.text = tr("封印の泡 あと %d つ") % left
+	else:
+		board.text = "魔法陣が開いた!"
 
 
 # 封印の泡が割れた
@@ -99,7 +104,8 @@ func _open() -> void:
 	waves.clear()
 	if portal != null and is_instance_valid(portal):
 		portal.set("sealed", false)
-	board.text = "魔法陣が開いた!"
+	left = 0
+	_update_board()
 	var tw := create_tween()
 	tw.tween_property(dome, "scale", Vector3.ONE * DOME_R * 1.5, 0.35).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_SINE)
 	tw.parallel().tween_method(func(a: float) -> void: dome_mat.set_shader_parameter("alpha_mul", a), 1.0, 0.0, 0.35)

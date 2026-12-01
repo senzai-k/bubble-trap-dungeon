@@ -73,7 +73,7 @@ func _process(delta: float) -> void:
 			game.set_prompt("両手が泡のグローブに包まれていて、宝箱を開けられない")
 			if Input.is_action_just_pressed("interact"):
 				game.sfx.play("squeak", -6.0, 0.8)
-				game.message("泡のグローブがふたの上をつるんと滑った… 宝箱を開けられない!", 2.5)
+				game.notice("泡のグローブがふたの上をつるんと滑った… 宝箱を開けられない!", 2.5)
 			return
 		game.set_prompt("E : 宝箱を開ける")
 		if Input.is_action_just_pressed("interact"):
@@ -102,18 +102,18 @@ func _open(p) -> void:
 		match opts[randi() % opts.size()]:
 			"charm":
 				p.charms += 1
-				game.message("「泡除けの護符」を手に入れた! (Q: 閉じ込められたとき即脱出)")
+				game.notice("「泡除けの護符」を手に入れた! (Q: 閉じ込められたとき即脱出)")
 			"ember":
 				game.add_ember()
 			"remedy":
 				p.remedies += 1
-				game.message("「泡ほどきの香水」を手に入れた! (R: 体についた泡が、ランダムに 1 つ〜全部ほどける)", 4.0)
+				game.notice("「泡ほどきの香水」を手に入れた! (R: 体についた泡が、ランダムに 1 つ〜全部ほどける)", 4.0)
 			"spread":
 				p.spread_t = 30.0
-				game.message("「散弾針」を手に入れた! 30秒間、針を3本ずつ投げられる!")
+				game.notice("「散弾針」を手に入れた! 30秒間、針を3本ずつ投げられる!")
 			"shield":
 				p.shield = mini(p.shield + 2, 3)
-				game.message(tr("「泡の盾」を手に入れた! シャボン玉を %d 回はじき返せる。") % p.shield)
+				game.notice(tr("「泡の盾」を手に入れた! シャボン玉を %d 回はじき返せる。") % p.shield)
 		FX.pop(game.level, global_position + Vector3(0, 1.0, 0), Color(1.0, 0.9, 0.5), 0.5)
 
 
@@ -145,7 +145,7 @@ func on_needle(_dir: Vector3) -> void:
 		FX.pop(game.level, aim_point(), Color(1.0, 0.7, 0.9), 1.2)
 		game.sfx.play_at("bigpop", global_position)
 		if randf() < 0.4:
-			game.message("ミミックを見破って倒した! 気力の薬を落とした。")
+			game.notice("ミミックを見破って倒した! 気力の薬を落とした。")
 			game.level.spawn_pickup("potion", position)
 		else:
 			game.message("ミミックを見破って倒した!")

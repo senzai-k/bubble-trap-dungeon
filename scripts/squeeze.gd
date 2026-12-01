@@ -245,10 +245,10 @@ func player_tick(delta: float) -> void:
 	if p._just("charm"):
 		if p.charms > 0:
 			p.charms -= 1
-			game.message("泡除けの護符が輝き、シャボン玉がはじけ飛んだ!")
+			game.notice("泡除けの護符が輝き、シャボン玉がはじけ飛んだ!")
 			p.escape()
 		else:
-			game.message("護符を持っていない!")
+			game.notice("護符を持っていない!")
 		return
 	if mode == "qte":
 		_tick_qte(delta)

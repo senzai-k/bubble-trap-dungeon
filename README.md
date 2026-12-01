@@ -27,6 +27,7 @@
 | L | 日本語 / English |
 | C (ギャラリー・部屋づくりの部屋) | 体についた泡をぜんぶ解除 |
 | X / Z (同じく) | いまの姿の分身を置く / 片づける |
+| T (ギャラリー) | ワープの一覧 (数字キーで行き先を選ぶ) |
 | H / P / F / G | 撮影: UI を隠す / 時間を止める / フリーカメラ / カメラ固定 |
 | F2 / F1 | 撮影: 画像を保存 / 撮影の操作の一覧 |
 | K (タイトル・ポーズ画面) | キャラクターの見た目の切り替え (左上の「キャラクターの一覧」からも選べます) |
@@ -35,8 +36,11 @@
 
 「ぎゅむぎゅむ」のページでは、シャボン玉の膜に挟まれる遊びの長さや、天井の泡の包み方、スライム包囲、迫るシャボン玉の部屋の時間などを変えられます。
 
+「音量」のページでは、BGM と効果音の大きさを別々に変えられます。
+
 「見た目と言葉」のページでは、次のこともできます。
 
+- 本編の迷宮の**説明の文** (案内板・階の見出し・仕掛けの説明・操作の案内) を出すかどうか (はじめは出しません。持ち物や灯の知らせは出ます)
 - ゲージの呼び方を「気力」から「酸素」に変える (水の泡の見た目つき)
 - **モーションの設定**: 待機・歩き・もがき・挟まれの動きを、関節ごとに変える (モデルごとに保存)
 - **表情の設定**: 読み込んだモデルの表情を、場面ごと (泡の中・ぎゅむぎゅむ・丸呑みなど) に変える (まばたきつき)
@@ -45,7 +49,7 @@
 
 ### 部屋づくりとゲームオーバー
 
-- **部屋づくり**: 上から見たマス目に地形・罠・敵・飾りを置いて、自分の部屋を作って遊べます。浮く敵は穴の上に置け、一定時間ごとに敵が沸く**スポナー**もあるので、弾幕をよける遊びも作れます。短い**共有コード**で、作った部屋を渡したりもらったりできます。
+- **部屋づくり**: 上から見たマス目に地形・罠・敵・飾りを置いて、自分の部屋を作って遊べます。浮く敵は穴の上に置け、一定時間ごとに敵が沸く**スポナー**もあるので、弾幕をよける遊びも作れます。飾りの**キャラクター**も置けます (読み込んだモデル・ようす・向きを選べます)。短い**共有コード**で、作った部屋を渡したりもらったりできます。
 - 灯がすべて消えると**ゲームオーバーの部屋**へ。泡に抱きとめられたようすを眺められます (抜け出せません。Enter で最初から)。この部屋も部屋づくりで作りかえられます。泡の魔女に敗れたときは、コンティニューかこの部屋へ行くかを選べます。
 
 くわしくは [遊び方.txt](遊び方.txt) を見てください。
@@ -75,9 +79,11 @@ A 3D action game where you make your way through a dungeon full of soap-bubble t
 
 - **Play in your browser** (desktop only): https://senzai-k.github.io/bubble-trap-dungeon/
 - **Windows version**: download the zip from [Releases](https://github.com/senzai-k/bubble-trap-dungeon/releases/latest), extract it and run `BubbleTrapDungeon.exe`.
-- The home screen has **Start Game / Gallery / Room Maker / Options**. The dungeon has 6 floors, including the Great Bubble Tower. Options let you set how long bubbles stay stuck to you (999 = forever), whether bubble effects stack, the Bubble Witch's difficulty, bubble film toughness, Spirit loss while trapped, whether the Giant Slime lets you go, the number of enemies and traps, the amount of decoy slime bubbles, the spawn rates of enemies and bubbles (down to each enemy and trap), banned bubble types, and how you get squeezed between bubble films. In the Gallery, **C** clears every bubble stuck to you and **X** / **Z** place or remove doubles of your character.
-- **Room Maker**: build rooms on a top-down grid and swap them with short **share codes**. Flying enemies can hover over pits, and **spawners** let out enemies at intervals, so you can build dodge games. If the Bubble Witch defeats you, you can continue or go to the Game Over room. Losing your last flame now takes you to a **Game Over room** (press Enter to start again), which you can rebuild too.
+- The home screen has **Start Game / Gallery / Room Maker / Options**. The dungeon has 6 floors, including the Great Bubble Tower. Options let you set how long bubbles stay stuck to you (999 = forever), whether bubble effects stack, the Bubble Witch's difficulty, bubble film toughness, Spirit loss while trapped, whether the Giant Slime lets you go, the number of enemies and traps, the amount of decoy slime bubbles, the spawn rates of enemies and bubbles (down to each enemy and trap), banned bubble types, and how you get squeezed between bubble films. In the Gallery, **C** clears every bubble stuck to you, **X** / **Z** place or remove doubles of your character, and **T** opens a warp list.
+- **Room Maker**: build rooms on a top-down grid and swap them with short **share codes**. Flying enemies can hover over pits, and **spawners** let out enemies at intervals, so you can build dodge games. You can also place decorative **characters** (pick a model, state and facing). If the Bubble Witch defeats you, you can continue or go to the Game Over room. Losing your last flame now takes you to a **Game Over room** (press Enter to start again), which you can rebuild too.
 - Load a model with morphs (MMD), VRM expressions or glb shape keys and set its **face** for each situation.
+- The main dungeon keeps on-screen text to a minimum (signs, floor titles, gimmick explanations and key help are hidden; item and flame notices still show). Turn them on under **Looks & words**.
+- Music and sound effect volumes can be set separately on the **Sound** page.
 - Under **Looks & words** you can call the gauge "Oxygen" instead of "Spirit" (with a water-bubble look), change your character's idle, walk, struggle and squeezed **motions** joint by joint (saved per model), and **edit the game's text** or give your character lines to say (export / import as a file).
 - Photo mode works anywhere: **H** hides the HUD, **P** freezes time, **F** free camera, **G** locks the camera, **F2** saves a picture and **F1** lists all the controls.
 - Press **L** on the title screen to switch to English. See [How to Play.txt](How%20to%20Play.txt) for details.

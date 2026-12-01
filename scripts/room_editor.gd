@@ -6,6 +6,8 @@ extends Control
 
 const FX = preload("res://scripts/fx.gd")
 const RoomBook = preload("res://scripts/room_book.gd")
+const SkinLoader = preload("res://scripts/skin_loader.gd")
+const Motion = preload("res://scripts/motion.gd")
 
 const OVER := -2          # edit_index: ゲームオーバーの部屋を編集中
 const UNDO_MAX := 60
@@ -69,12 +71,21 @@ class Canvas extends Control:
 				else:
 					draw_rect(r, item[4])
 				var glyph: String = TranslationServer.translate(item[3]) if item[3] != "" else ""
+				if ch == RoomBook.CHARA:
+					# キャラクター: 向いている方向に、小さな三角を描く (文字の矢印はブラウザ版のフォントにない)
+					var a := int(RoomBook.char_at(room, x, z).get("dir", 4)) * PI * 0.25
+					var v := Vector2(sin(a), -cos(a))
+					var side := Vector2(-v.y, v.x) * s * 0.14
+					var mid := r.get_center()
+					var tri := PackedVector2Array([mid + v * s * 0.49, mid + v * s * 0.27 + side, mid + v * s * 0.27 - side])
+					draw_colored_polygon(tri, Color.WHITE)
+					draw_polyline(PackedVector2Array([tri[0], tri[1], tri[2], tri[0]]), Color(0.05, 0.03, 0.1, 0.85), 1.5)
 				if ch == RoomBook.SPAWNER:
 					# スポナー: 出る敵の文字を並べて出す
 					var foe := RoomBook.info(String(RoomBook.spawner_at(room, x, z).get("enemy", "s")))
 					glyph += TranslationServer.translate(foe[3])
 				if glyph != "":
-					var fs := int(s * (0.62 if glyph.length() == 1 else 0.42))
+					var fs := int(s * (0.62 if glyph.length() == 1 and ch != RoomBook.CHARA else 0.42))
 					var tw := font.get_string_size(glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 					if tw > r.size.x:
 						fs = maxi(8, int(fs * r.size.x / tw))
@@ -122,6 +133,12 @@ var spawn_every: SpinBox
 var spawn_max: SpinBox
 var spawn_break: CheckBox
 var tip_label: Label
+var char_brush: Dictionary = RoomBook.CHAR_STD.duplicate()   # これから置くキャラクター
+var char_bar: HBoxContainer
+var char_who: OptionButton
+var char_pose: OptionButton
+var char_dir: OptionButton
+var char_keys: Array = []     # char_who の項目に対応する who の値
 var syncing := false
 
 var list_view: Control
@@ -275,7 +292,7 @@ func _build_edit() -> void:
 			if got != "":
 				name_edit.text = got.substr(0, RoomBook.NAME_MAX)
 				room["name"] = name_edit.text, 260, 106, 84, 40)
-	_place(v, _text(v, "横", 20), 362, 112, 30, 30)
+	_place(v, _text(v, "幅", 20), 362, 112, 30, 30)
 	w_spin = _size_spin(RoomBook.MAX_W)
 	_place(v, w_spin, 394, 106, 96, 40)
 	_place(v, _text(v, "縦", 20), 508, 112, 30, 30)
@@ -323,6 +340,7 @@ func _build_edit() -> void:
 	tip_label = _text(v, "左クリック (ドラッグ) : 置く    右クリック : 消す    Ctrl+Z : 元に戻す    浮く敵や飾りは、穴の上に置くと穴のまま浮かぶ", 17, Color(0.8, 0.88, 1.0))
 	_place(v, tip_label, 24, 798, 1100, 26)
 	_build_spawn_bar(v)
+	_build_char_bar(v)
 
 	_btn(v, "元に戻す", 21, undo_step, 24, 836, 170, 48)
 	_btn(v, "ぜんぶ床にする", 21, clear_all, 206, 836, 220, 48)
@@ -369,13 +387,78 @@ func _spawn_spin(span: Array, field: String) -> SpinBox:
 	return s
 
 
+# キャラクターを選んでいる間だけ出る、中身の設定
+func _build_char_bar(v: Control) -> void:
+	char_bar = HBoxContainer.new()
+	char_bar.add_theme_constant_override("separation", 10)
+	_place(v, char_bar, 24, 794, 1100, 36)
+	_text(char_bar, "見た目", 18, Color(1.0, 0.95, 0.75))
+	char_who = _option(Vector2(300, 34))
+	char_who.item_selected.connect(func(i: int) -> void: char_brush["who"] = char_keys[i])
+	_text(char_bar, "ようす", 18, Color(1.0, 0.95, 0.75))
+	char_pose = _option(Vector2(300, 34))
+	for p in RoomBook.CHAR_POSES:
+		char_pose.add_item(RoomBook.CHAR_POSE_NAMES[p])
+	char_pose.item_selected.connect(func(i: int) -> void: char_brush["pose"] = RoomBook.CHAR_POSES[i])
+	_text(char_bar, "向き", 18, Color(1.0, 0.95, 0.75))
+	char_dir = _option(Vector2(120, 34))
+	for d in RoomBook.CHAR_DIR_NAMES:
+		char_dir.add_item(d)
+	char_dir.item_selected.connect(func(i: int) -> void: char_brush["dir"] = i)
+	char_bar.visible = false
+
+
+func _option(min_size: Vector2) -> OptionButton:
+	var o := OptionButton.new()
+	o.add_theme_font_size_override("font_size", 17)
+	o.custom_minimum_size = min_size
+	o.clip_text = true
+	char_bar.add_child(o)
+	return o
+
+
+# 見た目の一覧: いま使っているキャラクター / 標準の体 / skins のモデル
+func _fill_who() -> void:
+	char_who.clear()
+	char_keys = ["@", ""]
+	char_who.add_item("いま使っているキャラクター")
+	char_who.add_item("標準の体")
+	for path in SkinLoader.list_skins():
+		var k := Motion.key_of(path)
+		if not char_keys.has(k) and k.length() <= RoomBook.WHO_MAX:
+			char_keys.append(k)
+			# モデルの名前は、翻訳しないでそのまま出す
+			char_who.add_item(SkinLoader.display_name(path))
+	if not char_keys.has(char_brush["who"]):
+		char_brush["who"] = "@"
+	char_who.select(char_keys.find(char_brush["who"]))
+
+
+# そのキャラクターの見た目の名前
+func who_name(who: String) -> String:
+	if who == "@":
+		return tr("いま使っているキャラクター")
+	if who == "":
+		return tr("標準の体")
+	return who.get_file().get_basename()
+
+
+func _sync_char_bar() -> void:
+	char_bar.visible = brush == RoomBook.CHARA
+	if char_bar.visible:
+		_fill_who()
+		char_pose.select(maxi(0, RoomBook.CHAR_POSES.find(char_brush["pose"])))
+		char_dir.select(int(char_brush["dir"]))
+
+
 func _sync_spawn_bar() -> void:
 	spawn_enemy.select(maxi(0, RoomBook.SPAWN_ENEMIES.find(spawn_brush["enemy"])))
 	spawn_every.set_value_no_signal(spawn_brush["every"])
 	spawn_max.set_value_no_signal(spawn_brush["max"])
 	spawn_break.set_pressed_no_signal(spawn_brush["break"])
 	spawn_bar.visible = brush == RoomBook.SPAWNER
-	tip_label.visible = not spawn_bar.visible
+	_sync_char_bar()
+	tip_label.visible = not spawn_bar.visible and not char_bar.visible
 
 
 func _size_spin(max_value: int) -> SpinBox:
@@ -438,6 +521,9 @@ func show_hover(c: Vector2i) -> void:
 	if ch == RoomBook.SPAWNER:
 		var sp := RoomBook.spawner_at(room, c.x, c.y)
 		what = tr("スポナー: %s を %d 秒ごと (同時に %d 体まで)") % [tr(RoomBook.info(sp.get("enemy", "s"))[1]), sp.get("every", 6), sp.get("max", 2)]
+	if ch == RoomBook.CHARA:
+		var who := RoomBook.char_at(room, c.x, c.y)
+		what = tr("キャラクター: %s / %s / %s向き") % [who_name(who.get("who", "@")), tr(RoomBook.CHAR_POSE_NAMES[who.get("pose", "stand")]), tr(RoomBook.CHAR_DIR_NAMES[int(who.get("dir", 4))])]
 	if RoomBook.is_air(room, c.x, c.y):
 		what = tr("%s (穴の上に浮かぶ)") % what
 	status_label.text = "%d, %d : %s" % [c.x + 1, c.y + 1, what]
@@ -454,7 +540,8 @@ func _count_text() -> String:
 # 元に戻すために覚えておく、いまの部屋の中身
 func _snapshot() -> Dictionary:
 	return {"rows": (room["rows"] as Array).duplicate(), "w": room["w"], "h": room["h"],
-		"air": (room.get("air", []) as Array).duplicate(), "spawners": (room.get("spawners", {}) as Dictionary).duplicate(true)}
+		"air": (room.get("air", []) as Array).duplicate(), "spawners": (room.get("spawners", {}) as Dictionary).duplicate(true),
+		"chars": (room.get("chars", {}) as Dictionary).duplicate(true)}
 
 
 func begin_stroke() -> void:
@@ -469,7 +556,7 @@ func stroke(c: Vector2i, erase: bool) -> void:
 	if why != "":
 		status_label.text = tr(why)
 		return
-	if RoomBook.paint(room, c.x, c.y, ch, spawn_brush, erase):
+	if RoomBook.paint(room, c.x, c.y, ch, char_brush if ch == RoomBook.CHARA else spawn_brush, erase):
 		canvas.queue_redraw()
 		show_hover(c)
 
@@ -505,6 +592,7 @@ func clear_all() -> void:
 				RoomBook.set_cell(room, x, z, ".")
 	room["air"] = []
 	room["spawners"] = {}
+	room["chars"] = {}
 	canvas.queue_redraw()
 	show_hover(Vector2i(-1, -1))
 
