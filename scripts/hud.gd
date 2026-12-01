@@ -7,11 +7,12 @@ const PlayerScript = preload("res://scripts/player.gd")
 const Lang = preload("res://scripts/lang.gd")
 const MotionEditor = preload("res://scripts/motion_editor.gd")
 const FaceEditor = preload("res://scripts/face_editor.gd")
+const RoomEditor = preload("res://scripts/room_editor.gd")
 const LinesEditor = preload("res://scripts/lines_editor.gd")
 const SkinList = preload("res://scripts/skin_list.gd")
 
 # これらの画面の間は、遊びの表示 (ゲージ・地図など) を隠す
-const NO_PLAY_UI := ["title", "clear", "options", "rates", "motion", "face", "lines", "bans", "skins"]
+const NO_PLAY_UI := ["title", "clear", "options", "rates", "motion", "face", "lines", "bans", "skins", "rooms", "ending"]
 const Rates = preload("res://scripts/rates.gd")
 # 画面の文は日本語で書く。英語モードでは Label が scripts/lang.gd の表で自動的に英語にする
 #  (%d などで組み立てる文だけは、組み立てる前に tr() で訳す)
@@ -52,7 +53,7 @@ void fragment() {
 
 const COLORS_TEXT := "【シャボン玉の色】 透明:閉じ込め  水色:手錠・足かせ  青:鈍足  ピンク:混乱  緑:浮遊  白:泡視界  紫:縮小  クリーム:粘着  藤色:催眠\nオレンジ:帰還 (時間内に割らないと灯火へ戻される)  黄:弾力 (弾き飛ばす)  赤:しゃっくり  黒:暗闇  桜色:泡魅了 (包まれると気力の減りが速い)  虹:何かが起こる\n金の縞のシャボン玉は針で割れない!"
 
-const CONTROLS_TEXT := "W A S D : 移動      マウス : 視点      左クリック : 針を投げる (シャボン玉を割る)\nSPACE : ジャンプ      SHIFT : ダッシュ      E : 調べる      Q : 泡除けの護符      R : 香水\nV : 一人称 / 三人称      ホイール : ズーム      ESC : ポーズ      M : 音のON/OFF      F11 : フルスクリーン"
+const CONTROLS_TEXT := "W A S D : 移動      マウス : 視点      左クリック : 針を投げる (シャボン玉を割る)\nSPACE : ジャンプ      SHIFT : ダッシュ      E : 調べる      Q : 護符      R : 香水\nV : 一人称 / 三人称      ホイール : ズーム      ESC : ポーズ      M : 音のON/OFF      F11 : フルスクリーン"
 
 # 巨大泡スライムの中: 画面ぜんたいが、ゆらゆら揺れるぬめりごしになる
 const GEL_CODE := """
@@ -123,6 +124,14 @@ var pause_focus: Control
 var options_focus: Control
 var motion_editor: Control
 var face_editor: Control
+var room_editor: Control
+var ending_title: Label
+var ending_sub: Label
+var ending_cta: Label
+var ending_tween: Tween
+var pause_back_rooms: Button
+var pause_retry_run: Button
+var pause_restart: Button
 var lines_editor: Control
 var speech_panel: PanelContainer      # 主人公のひとりごと (ふきだし)
 var speech_label: Label
@@ -433,19 +442,21 @@ func _build_screens() -> void:
 	_center_label(t, "シャボン玉の罠だらけの迷宮へようこそ。迷宮の形は入るたびに変わる。\n閉じ込められ、くっつかれ、転がされながら、最深部の「泡の魔女」を目指そう。", 24, Color(1, 1, 1), 0.38, 0.0)
 	# ホーム画面のボタン
 	var menu := VBoxContainer.new()
-	menu.add_theme_constant_override("separation", 14)
-	_anchor(menu, 0.5, 0.52, -200, 0, 400, 200)
+	menu.add_theme_constant_override("separation", 10)
+	_anchor(menu, 0.5, 0.52, -200, 0, 400, 230)
 	t.add_child(menu)
-	start_button = _button(menu, "ゲーム開始", 32, func() -> void: game.start_game())
-	start_button.custom_minimum_size = Vector2(400, 58)
-	var gb := _button(menu, "ギャラリー", 32, func() -> void: game.start_gallery())
-	gb.custom_minimum_size = Vector2(400, 58)
-	var ob := _button(menu, "オプション", 32, func() -> void: game.open_options(true))
-	ob.custom_minimum_size = Vector2(400, 58)
+	start_button = _button(menu, "ゲーム開始", 30, func() -> void: game.start_game())
+	start_button.custom_minimum_size = Vector2(400, 50)
+	var gb := _button(menu, "ギャラリー", 30, func() -> void: game.start_gallery())
+	gb.custom_minimum_size = Vector2(400, 50)
+	var rb := _button(menu, "部屋づくり", 30, func() -> void: game.open_rooms(true))
+	rb.custom_minimum_size = Vector2(400, 50)
+	var ob := _button(menu, "オプション", 30, func() -> void: game.open_options(true))
+	ob.custom_minimum_size = Vector2(400, 50)
 	title_focus = start_button
-	menu_buttons = [start_button, gb, ob]
-	_center_label(t, "ギャラリー : 泡と罠を自由に見学・体験できる部屋 (ゲームオーバーなし)", 20, Color(0.75, 1.0, 0.9), 0.52, 214.0)
-	skin_labels.append(_center_label(t, "", 22, Color(1.0, 0.85, 0.95), 0.52, 252.0))
+	menu_buttons = [start_button, gb, ob, rb]     # 並びの番号はテストも使う (部屋づくりは画面では 3 番目)
+	_center_label(t, "ギャラリー : 泡と罠を自由に見学・体験できる部屋 (ゲームオーバーなし)", 20, Color(0.75, 1.0, 0.9), 0.52, 240.0)
+	skin_labels.append(_center_label(t, "", 22, Color(1.0, 0.85, 0.95), 0.52, 272.0))
 	_center_label(t, CONTROLS_TEXT, 20, Color(0.85, 0.9, 1.0), 0.86, 0.0)
 	var sl := _button(t, "キャラクターの一覧", 22, func() -> void: game.open_skin_list(true))
 	_anchor(sl, 0, 0, 24, 20, 280, 46)
@@ -467,7 +478,9 @@ func _build_screens() -> void:
 	p.add_child(row)
 	pause_focus = _button(row, "ゲームに戻る (ESC)", 26, func() -> void: game.set_pause(false))
 	_button(row, "オプション", 26, func() -> void: game.open_options(true))
-	_button(row, "この層をやり直す (R)", 26, func() -> void: game.restart_floor())
+	pause_restart = _button(row, "この層をやり直す (R)", 26, func() -> void: game.restart_floor())
+	pause_retry_run = _button(row, "はじめから挑戦する (R)", 26, func() -> void: game.ending_confirm())
+	pause_back_rooms = _button(row, "部屋づくりにもどる", 26, func() -> void: game.back_to_rooms())
 	_button(row, "タイトルへ戻る (T)", 26, func() -> void: game.to_title())
 	seed_label = _center_label(p, "", 18, Color(0.8, 0.85, 1.0, 0.7), 0.92, 0.0)
 	skin_labels.append(_center_label(p, "", 20, Color(1.0, 0.85, 0.95), 0.81, 0.0))
@@ -489,6 +502,13 @@ func _build_screens() -> void:
 	face_editor.game = game
 	face_editor.hud = self
 	fs.add_child(face_editor)
+	var rs := _screen("rooms", Color(0.03, 0.02, 0.1, 0.94))
+	_center_label(rs, "部屋づくり", 44, Color(1.0, 0.9, 1.0), 0.01, 0.0)
+	room_editor = RoomEditor.new()
+	room_editor.game = game
+	room_editor.hud = self
+	rs.add_child(room_editor)
+	_build_ending()
 	var ls := _screen("lines", Color(0.03, 0.02, 0.1, 0.93))
 	_center_label(ls, "セリフの変更", 44, Color(1.0, 0.9, 1.0), 0.01, 0.0)
 	lines_editor = LinesEditor.new()
@@ -579,6 +599,7 @@ func _build_options() -> void:
 	# ---- 見た目と言葉 ----
 	var g2: GridContainer = opt_pages[2]
 	_opt_choice(g2, "meter", "ゲージの呼び方", ["気力 (標準)", "酸素"], "「酸素」を選ぶと、ゲージやメッセージが酸素の言い方になる\n(ゲームの難しさは変わらない)")
+	_opt_choice(g2, "gameover", "ゲームオーバー", ["専用の部屋へ", "出さない (すぐ入口へ)"], "灯がすべて消えたときの流れ。「専用の部屋」は部屋づくりで作りかえられる")
 	_opt_choice(g2, "water_look", "水の泡の見た目 (酸素のとき)", ["頭まで", "腰まで", "オフ"], "閉じ込められた泡に水が入り、口もとから泡がのぼる\n(見た目だけ。水の高さを選べる)")
 	for item in [["キャラクターの動き", "モーションの設定…", func() -> void: game.open_motion(true), "待機・歩き・もがきの動きを、関節ごとに変える"],
 			["キャラクターの表情", "表情の設定…", func() -> void: game.open_face(true), "場面ごとの表情を変える (表情の入った MMD / VRM / glb のモデル)"],
@@ -862,6 +883,7 @@ func _update_photo_ui(delta: float) -> void:
 		photo_label.text = ph.help_text()
 	photo_grid.visible = playing and ph.grid_on
 	play_ui.visible = not NO_PLAY_UI.has(screen_name) and (screen_name != "" or ph.ui_level == 0)
+	(screens["ending"] as Control).visible = screen_name == "ending" and ph.ui_level == 0
 	for r in overlay_rects:
 		(r as Control).visible = ph.ui_level < 2 or screen_name != ""
 
@@ -953,11 +975,18 @@ func show_screen(sname: String) -> void:
 		motion_editor.open()
 	if sname == "face":
 		face_editor.open()
+	if sname == "rooms":
+		room_editor.open()
+	if sname == "pause" and game != null:
+		pause_restart.visible = game.room_play != "over" and game.room_play != "over_test"
+		pause_retry_run.visible = game.room_play == "over"
+		pause_back_rooms.visible = game.room_play != "" and game.room_play != "over"
 	if sname == "lines":
 		lines_editor.open()
 	_update_photo_ui(0.0)
 	var f: Control = {"title": title_focus, "pause": pause_focus, "options": _options_focus(),
-		"rates": rates_focus, "bans": bans_focus, "motion": motion_editor.back_button, "face": face_editor.back_button, "lines": lines_editor.back_button}.get(sname, null)
+		"rates": rates_focus, "bans": bans_focus, "motion": motion_editor.back_button, "face": face_editor.back_button, "lines": lines_editor.back_button,
+		"rooms": room_editor.back_button}.get(sname, null)
 	if f != null:
 		f.grab_focus.call_deferred()
 
@@ -1086,6 +1115,36 @@ func set_over(lives_left: int) -> void:
 		over_cta.text = "クリック または Enter : 迷宮の入口からやり直す"
 
 
+# ゲームオーバーの部屋の文字 (画面は暗くしない。部屋のようすを眺められるように)
+func _build_ending() -> void:
+	var s := _screen("ending", Color(0, 0, 0, 0.0))
+	ending_title = _center_label(s, "GAME OVER", 96, Color(1.0, 0.82, 0.94), 0.06, 0.0)
+	ending_sub = _center_label(s, "", 24, Color(0.95, 0.95, 1.0), 0.06, 128.0)
+	ending_cta = _center_label(s, "", 21, Color(1.0, 0.95, 0.8), 0.92, 0.0)
+
+
+# test: 部屋づくりからの試し見
+func set_ending(test: bool) -> void:
+	if test:
+		ending_sub.text = "ゲームオーバーの部屋のようすを見ています"
+		ending_cta.text = "Enter : 部屋づくりにもどる      ESC : メニュー      マウス : 見回す      連打 : もがく      H : 文字を隠す"
+	else:
+		ending_sub.text = "すべての灯が消えて、泡の迷宮にやさしく抱きとめられた…"
+		ending_cta.text = "Enter : はじめから挑戦する      ESC : メニュー      マウス : 見回す      連打 : もがく      H : 文字を隠す"
+	# はじめは大きく出して、少しすると眺めのじゃまにならないように薄くする
+	if ending_tween != null and ending_tween.is_valid():
+		ending_tween.kill()
+	ending_title.modulate.a = 0.0
+	ending_sub.modulate.a = 0.0
+	ending_tween = ending_title.create_tween()
+	ending_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	ending_tween.tween_property(ending_title, "modulate:a", 1.0, 1.6)
+	ending_tween.parallel().tween_property(ending_sub, "modulate:a", 1.0, 1.6).set_delay(0.8)
+	ending_tween.tween_interval(4.0)
+	ending_tween.tween_property(ending_title, "modulate:a", 0.42, 2.0)
+	ending_tween.parallel().tween_property(ending_sub, "modulate:a", 0.0, 2.0)
+
+
 func show_banner(text: String, dur: float = 3.5) -> void:
 	banner_label.text = text
 	banner_t = dur
@@ -1134,7 +1193,7 @@ func _process(delta: float) -> void:
 			speech_panel.visible = false
 		else:
 			_move_speech()
-	gallery_hint.visible = game.gallery_mode and game.state == game.PLAY
+	gallery_hint.visible = game.sandbox() and game.state == game.PLAY
 	var ratio: float = clampf(p.hp / p.max_hp, 0.0, 1.0)
 	hp_fill.offset_right = hp_fill.offset_left + 320.0 * ratio
 	var full_col := Color(0.35, 0.78, 1.0) if game.opt("meter") == 1 else Color(1.0, 0.45, 0.7)

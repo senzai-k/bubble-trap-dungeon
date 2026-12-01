@@ -12,7 +12,8 @@ extends SceneTree
 const Lang = preload("res://scripts/lang.gd")
 const Wording = preload("res://scripts/wording.gd")
 const Catalog = preload("res://scripts/line_catalog.gd")
-const SKIP_FILES := ["lang.gd", "lang_check.gd", "skin_test.gd", "wording.gd", "line_catalog.gd"]
+const SKIP_FILES := ["lang.gd", "lang_check.gd", "skin_test.gd", "wording.gd", "line_catalog.gd",
+	"face_rig.gd"]     # face_rig.gd の日本語は、モデルの中の表情の名前 (画面の文ではない)
 
 var jp := RegEx.new()
 var bone := RegEx.new()

@@ -41,6 +41,7 @@ var wrap_msg := "むぎゅうぅ… 膜がぴったり閉じて、シャボン�
 var free_msg := "ぷるんっ! 膜を押し返して、すき間から抜け出した!"
 var wait := 8.0                # "pinned" の秒数
 var ease := 1.0                # 大きいほど、ゆっくり閉じる (続けて失敗したとき用)
+var forever := false           # ゲームオーバーの部屋: ずっと挟まれたまま (連打すると、むにゅむにゅ動くだけ)
 var on_end := Callable()
 
 var press := START
@@ -127,7 +128,7 @@ func length_opt() -> int:
 
 # 「自分で抜けるまで」: 膜は閉じきらない
 func endless() -> bool:
-	return length_opt() == 3
+	return forever or length_opt() == 3
 
 
 func _add_membrane(dir: Vector3, radius_scale: Vector3, near: float, far: float, y: float, tint: Color) -> void:
@@ -298,6 +299,8 @@ func push_back(amount: float) -> void:
 	if p.has_status("hypno"):
 		step *= 0.6
 	press -= step * amount
+	if forever:
+		press = maxf(press, 0.15)
 	kick(amount)
 	p.cap_pulse = 1.0
 	p._say("struggle")

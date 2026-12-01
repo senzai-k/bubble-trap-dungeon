@@ -15,6 +15,10 @@ const Rates = preload("res://scripts/rates.gd")
 const PhotoScript = preload("res://scripts/photo.gd")
 const Motion = preload("res://scripts/motion.gd")
 const FaceBook = preload("res://scripts/face_book.gd")
+const RoomBook = preload("res://scripts/room_book.gd")
+const SqueezeScript = preload("res://scripts/squeeze.gd")
+const HOLD := 1.0e9           # ゲームオーバーの部屋で「ずっと」を表す長さ
+const ENDING_WAIT := 1.5      # ゲームオーバーの部屋に着いてから、Enter を受けつけるまで
 const LineBook = preload("res://scripts/line_book.gd")
 const GalleryScript = preload("res://scripts/gallery.gd")
 const TowerScript = preload("res://scripts/tower.gd")
@@ -65,6 +69,13 @@ var list_open := false           # キャラクターの一覧の画面
 var gallery_mode := false    # ギャラリー (見学室): ゲームオーバーなし
 var gallery_arena := ""      # ギャラリーから来た戦いの場 ("" = 見学室, "mid0".."mid4" = 中ボス, "boss" = 泡の魔女)
 var gallery_back := Vector3.ZERO
+# 部屋づくり / ゲームオーバーの部屋
+var custom_room: Dictionary = {}   # 遊んでいる部屋 (空なら、ふつうの層)
+var room_play := ""           # "" ふつう / "test" 編集から試遊 / "play" 一覧から / "over" ゲームオーバー / "over_test" ゲームオーバーの部屋の試し見
+var ending := false           # ゲームオーバーの部屋にいる
+var ending_t := 0.0
+var ending_say := false       # この間だけ、ゲームオーバーの部屋でもメッセージを出す
+var rooms_open := false       # 部屋づくりの画面
 
 # オプション (ホーム画面 / ポーズのオプション。settings.cfg の [options] に保存)
 #   stick_time : 泡がくっついている時間 (秒)。0 = 泡ごとの標準、999 = 消えない
@@ -83,7 +94,7 @@ var gallery_back := Vector3.ZERO
 const OPT_DEFAULTS := {"stick_time": 0, "boss": 1, "enemies": 1, "traps": 1, "film": 1, "drain_pct": 100,
 	"stack": 0, "slime_hold": 0, "fav_enemy": 0, "fav_enemy_rate": 1, "fav_kind": 0, "fav_kind_rate": 1,
 	"mimic": 1, "meter": 0, "water_look": 0,
-	"squeeze_time": 0, "squeeze_input": 0, "drop_style": 0, "slime_ring": 0, "wall_wait": 8}
+	"squeeze_time": 0, "squeeze_input": 0, "drop_style": 0, "slime_ring": 0, "wall_wait": 8, "gameover": 0}
 var opts: Dictionary = OPT_DEFAULTS.duplicate()
 var rates: Dictionary = {}    # 出現率の高度な設定 (rates.gd。settings.cfg の [rates])
 var rates_rev := 0            # 出現率を変えた回数 (覚えている一覧を作り直す合図)
@@ -130,10 +141,13 @@ func _ready() -> void:
 		LineBook.load_file(Lang.EN)
 		Motion.load_book()
 		FaceBook.load_book()
+		RoomBook.load_book()
 	else:
 		LineBook.clear_all()
 		Motion.book.clear()
 		FaceBook.book.clear()
+		RoomBook.rooms.clear()
+		RoomBook.over = {}
 	# 言語 (自動テストでは日本語。--lang=en で英語にできる)
 	Lang.setup(mode == "")
 	for a in OS.get_cmdline_user_args():
@@ -257,6 +271,8 @@ func floor_seed(i: int) -> int:
 
 # 層の設定 ("variants" の層は種で1つ選ぶ)
 func floor_def(i: int) -> Dictionary:
+	if not custom_room.is_empty():
+		return RoomBook.make_def(custom_room, ending)
 	if gallery_mode:
 		if gallery_arena != "":
 			return _arena_def(gallery_arena)
@@ -475,6 +491,8 @@ func load_floor(i: int) -> void:
 	boss = level.boss
 	event_text = ""
 	_pick_gimmick(i, def)
+	if def.get("custom_room", false):
+		gimmick = ""
 	env.ambient_light_color = def["ambient"]
 	env.fog_light_color = def["fog"]
 	env.background_color = (def["fog"] as Color).darkened(0.3)
@@ -1049,6 +1067,9 @@ func _floor_intro() -> void:
 func next_floor() -> void:
 	if state != PLAY:
 		return
+	if room_play != "":
+		_room_cleared()
+		return
 	if gallery_mode:
 		# ギャラリーの戦いの場で中ボスを倒した → 魔法陣でギャラリーへ戻る
 		gallery_travel("")
@@ -1131,17 +1152,26 @@ func return_to_checkpoint() -> void:
 func on_player_defeated() -> void:
 	if state != PLAY:
 		return
-	if gallery_mode:
-		# 見学室では力尽きない
+	if ending:
+		player.hp = player.max_hp
+		return
+	if sandbox():
+		# 見学室と、部屋づくりの部屋では力尽きない
 		player.hp = player.max_hp
 		if player.captured:
 			player.escape()
-		message("ギャラリーでは力尽きない… 気力が満タンに戻った。", 3.0)
+		if gallery_mode:
+			message("ギャラリーでは力尽きない… 気力が満タンに戻った。", 3.0)
+		else:
+			message("部屋づくりの部屋では力尽きない… 気力が満タンに戻った。", 3.0)
 		return
 	photo.reset_camera()
-	state = GAMEOVER
 	stat_defeats += 1
 	lives -= 1
+	if lives <= 0 and opt("gameover") == 0:
+		enter_game_over()
+		return
+	state = GAMEOVER
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	hud.set_over(lives)
@@ -1272,6 +1302,9 @@ func on_boss_defeated(pos: Vector3) -> void:
 func show_clear() -> void:
 	if state == CLEAR:
 		return
+	if room_play != "":
+		_room_cleared()
+		return
 	if gallery_mode:
 		gallery_travel("")
 		return
@@ -1308,11 +1341,14 @@ func set_pause(on: bool) -> void:
 		# 撮影で時間を止めていたら、止めたまま戻る
 		get_tree().paused = photo.frozen
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-		hud.show_screen("")
+		hud.show_screen("ending" if ending else "")
 
 
 func restart_floor() -> void:
 	if state != PAUSE:
+		return
+	if ending:
+		ending_confirm()
 		return
 	hud.show_screen("")
 	restore_items()      # 層は作り直すので薬と泉は元に戻る。手持ちのアイテムもここで戻す
@@ -1333,8 +1369,12 @@ func to_title() -> void:
 # ---- メッセージ類 ----
 
 func message(text: String, dur: float = 3.0) -> void:
+	# ゲームオーバーの部屋では、敵や泡のお知らせは出さずに静かにしておく
+	if ending and not ending_say:
+		return
 	if hud != null:
 		hud.show_message(text, dur)
+
 
 
 func set_prompt(text: String) -> void:
@@ -1380,6 +1420,13 @@ func _input(event: InputEvent) -> void:
 				open_options(false)
 			get_viewport().set_input_as_handled()
 		return
+	if rooms_open:
+		# 部屋づくりの画面: ESC で一覧へ / タイトルへ (ほかのキーは入力欄とマス目へ)
+		if event.is_action_pressed("pause"):
+			if not hud.room_editor.back():
+				open_rooms(false)
+			get_viewport().set_input_as_handled()
+		return
 	match state:
 		TITLE:
 			# ゲーム開始 / ギャラリー / オプション はホーム画面のボタンで選ぶ
@@ -1392,16 +1439,19 @@ func _input(event: InputEvent) -> void:
 		PLAY:
 			if event.is_action_pressed("pause"):
 				set_pause(true)
+			elif ending and key and event.is_action_pressed("confirm"):
+				if ending_t >= ENDING_WAIT:
+					ending_confirm()
 			elif key and photo.handle_key(event.physical_keycode):
 				get_viewport().set_input_as_handled()
 			elif event.is_action_pressed("view"):
 				player.toggle_view()
 				_save_settings()
-			elif key and event.physical_keycode == KEY_C and gallery_mode:
+			elif key and event.physical_keycode == KEY_C and sandbox():
 				_gallery_clear()
-			elif key and event.physical_keycode == KEY_X and gallery_mode:
+			elif key and event.physical_keycode == KEY_X and sandbox():
 				place_doll()
-			elif key and event.physical_keycode == KEY_Z and gallery_mode:
+			elif key and event.physical_keycode == KEY_Z and sandbox():
 				remove_doll()
 			elif click and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -1445,6 +1495,191 @@ func _gallery_clear() -> void:
 		message("体に泡はついていない。(C : 泡を全解除)", 1.8)
 
 
+# ---- 部屋づくり ----
+
+# 力尽きない見学の部屋にいる (ギャラリー / 部屋づくりの部屋)。分身や泡の解除が使える
+func sandbox() -> bool:
+	return gallery_mode or room_play == "test" or room_play == "play"
+
+
+# タイトル画面から開く / もどる
+func open_rooms(on: bool) -> void:
+	if state != TITLE or on == rooms_open or options_open or list_open:
+		return
+	if not on:
+		hud.room_editor.commit()
+	rooms_open = on
+	sfx.play("click")
+	hud.show_screen("rooms" if on else "title")
+
+
+# 部屋に入るときの持ち物
+func _fresh_items() -> void:
+	lives = START_LIVES
+	embers = 0
+	player.charms = 1
+	player.remedies = 0
+	player.shield = 0
+	player.spread_t = 0.0
+	player.hp = player.max_hp
+
+
+# 部屋づくりの画面から、部屋に入る。mode: "test" / "play" / "over_test"
+func play_room(data: Dictionary, mode: String) -> void:
+	if state != TITLE or not rooms_open:
+		return
+	var checked := RoomBook.clean(data)
+	if checked.is_empty():
+		return
+	rooms_open = false
+	custom_room = checked
+	room_play = mode
+	ending = mode == "over_test"
+	_fresh_items()
+	load_floor(0)
+	get_tree().paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	state = PLAY
+	if ending:
+		_apply_ending()
+	else:
+		hud.show_screen("")
+		sfx.play("pickup")
+		_floor_intro()
+
+
+# 部屋から、部屋づくりの画面へもどる
+func back_to_rooms() -> void:
+	if room_play == "" or room_play == "over":
+		return
+	photo.reset_all()
+	_leave_room()
+	_fresh_items()
+	load_floor(0)
+	_enter_title()
+	open_rooms(true)
+
+
+func _leave_room() -> void:
+	player.ending_hold = false
+	player.situation_override = ""
+	player.clear_effects()
+	custom_room = {}
+	room_play = ""
+	ending = false
+
+
+# 部屋づくりの部屋で出口に着いた: クリアを知らせて、スタートへ
+func _room_cleared() -> void:
+	if ending or state != PLAY:
+		return
+	state = TRANSITION
+	photo.reset_camera()
+	player.frozen = true
+	sfx.play("clear", -4.0)
+	await hud.fade_to(1.0, 0.4)
+	for s in get_tree().get_nodes_in_group("shot"):
+		s.queue_free()
+	load_floor(0)
+	await hud.fade_to(0.0, 0.4)
+	player.frozen = false
+	state = PLAY
+	hud.show_banner("クリア!")
+	message("出口にたどり着いた! 部屋をはじめの状態にもどした。(ESC → 部屋づくりにもどる)", 6.0)
+
+
+# ---- ゲームオーバー ----
+
+# 灯がすべて消えた: 泡に抱きとめられて、ゲームオーバーの部屋へ
+func enter_game_over() -> void:
+	state = TRANSITION
+	photo.reset_camera()
+	player.frozen = true
+	sfx.play("gameover")
+	message("すべての灯が消えた… 泡がやさしく、体を包んでいく…", 4.0)
+	await hud.fade_to(1.0, 1.4)
+	for s in get_tree().get_nodes_in_group("shot"):
+		s.queue_free()
+	custom_room = RoomBook.over_room()
+	room_play = "over"
+	ending = true
+	load_floor(0)
+	player.frozen = false
+	state = PLAY
+	_apply_ending()
+	await hud.fade_to(0.0, 1.4)
+
+
+# 主人公を、部屋で決めたようすにする (抜け出せない。連打すると、むにゅむにゅ動くだけ)
+func _apply_ending() -> void:
+	ending_t = 0.0
+	player.ending_hold = true
+	player.situation_override = "over"
+	player.charms = 0
+	player.remedies = 0
+	player.shield = 0
+	player.spread_t = 0.0
+	player.hp = player.max_hp
+	player.invuln = 0.0
+	player.pitch = -0.28
+	hud.show_message("", 0.0)
+	hud.set_ending(room_play == "over_test")
+	hud.show_screen("ending")
+	var at: Vector3 = level.start_pos
+	match String(custom_room.get("pose", "bubble")):
+		"sleep":
+			_hold_in_bubble()
+			player.status["sleep"] = HOLD
+		"bound":
+			for i in 4:
+				player.limb_t[i] = HOLD
+			player.status["sticky"] = HOLD
+		"squeeze":
+			var s: Node3D = SqueezeScript.make(self, "converge", at, {"yaw": player.face_yaw, "forever": true,
+				"colors": [Color(1.0, 0.78, 0.94), Color(0.72, 0.9, 1.0), Color(0.88, 0.8, 1.0)]})
+			if not player.start_squeeze(s):
+				_hold_in_bubble()
+		"slime":
+			var m: Node3D = level._add(level.MidSlimeScript, at)
+			if player.swallow(m, HOLD, HOLD):
+				m.mode = "hold"
+				m.air = -0.7
+				player.global_position = m.belly_pos()
+		"jelly":
+			var j: Node3D = level._add(level.JellyScript, at)
+			player.status["shrink"] = HOLD
+			player.size_scale = 0.5
+			if player.swallow(j, HOLD, HOLD):
+				j.gulp.mode = "hold"
+				j.bell.position.y = 1.5
+				j.gulp.size = float(j.gulp.cfg["grow"])
+				player.global_position = j.belly_pos()
+		_:
+			_hold_in_bubble()
+	sfx.play("blub", -2.0, 0.7)
+	say("gameover")
+
+
+func _hold_in_bubble() -> void:
+	player.capture(30.0, "", {"force": true})
+	player.cap_strength = HOLD
+	player.cap_base = HOLD
+	player.global_position = level.start_pos + Vector3(0, 0.9, 0)
+
+
+# ゲームオーバーの部屋で Enter / やり直し: はじめから挑戦する (試し見なら編集にもどる)
+func ending_confirm() -> void:
+	if not ending:
+		return
+	if room_play == "over_test":
+		back_to_rooms()
+		return
+	photo.reset_all()
+	_leave_room()
+	options_open = false
+	restart_run()
+
+
 # ---- ギャラリーの分身 ----
 
 # 置ける分身の数 (モデルは 1 体ごとに読み込むので、ブラウザ版は少なめ)
@@ -1458,7 +1693,7 @@ func dolls() -> Array:
 
 # X: いまの自分の姿を、そのままその場に残す
 func place_doll() -> void:
-	if player.frozen or not gallery_mode or skin_busy:
+	if player.frozen or not sandbox() or skin_busy:
 		return
 	if dolls().size() >= doll_max():
 		message(tr("分身は %d 体まで。Z で近くの分身を片づけられる") % doll_max(), 3.0)
@@ -1478,7 +1713,7 @@ func place_doll() -> void:
 
 # Z: いちばん近い分身を片づける
 func remove_doll() -> void:
-	if player.frozen or not gallery_mode:
+	if player.frozen or not sandbox():
 		return
 	var best: Node3D = null
 	for d in dolls():
@@ -1498,6 +1733,11 @@ func _process(delta: float) -> void:
 	if player == null:
 		return
 	_web_pointer_check()
+	if state == PLAY and ending and not get_tree().paused:
+		ending_t += delta
+		# ひとりごと (自分で足した人だけ)
+		if int(ending_t / 11.0) != int((ending_t - delta) / 11.0):
+			say("gameover")
 	if state == PLAY and not photo.frozen:
 		stat_time += delta
 		_tick_gimmick(delta)
@@ -7422,12 +7662,14 @@ func _autotest(dir: String) -> void:
 # 第16弾の確認 (--playtest=new): 密着してむにゅむにゅする膜 / ふわふわ運ばれる / 迫るシャボン玉の部屋 /
 #  塔の仕掛け (泡の天井・消える足場・跳ねる足場) / 泡ほどきの香水 / クラゲの丸呑み
 #  表情
-#  --only=sq,drift,crush,tower,remedy,jelly,face で一部だけ
+#  部屋づくり / ゲームオーバーの部屋
+#  --only=sq,drift,crush,tower,remedy,jelly,face,rooms,pieces,over で一部だけ
 func _playtest_batch16() -> void:
 	print("[playtest] batch16 start  seed=%d" % run_seed)
 	await _wait(0.8)
 	var parts := [["sq", _test16_squeeze], ["drift", _test16_drift], ["crush", _test16_crusher],
-		["tower", _test16_tower], ["remedy", _test16_remedy], ["jelly", _test16_jelly], ["face", _test16_face]]
+		["tower", _test16_tower], ["remedy", _test16_remedy], ["jelly", _test16_jelly], ["face", _test16_face],
+		["rooms", _test16_rooms], ["pieces", _test16_every_piece], ["over", _test16_gameover]]
 	for pair in parts:
 		if shot_only.is_empty() or shot_only.has(pair[0]):
 			await (pair[1] as Callable).call()
@@ -8100,3 +8342,375 @@ func _test16_face_gltf(dir: String) -> void:
 func _wait16_hall_face() -> void:
 	await _pt16_hall()
 	player.pitch = -0.12
+
+
+# 部屋づくり: 画面の操作 → 保存 → 共有コード → 試遊
+func _test16_rooms() -> void:
+	const RoomBook = preload("res://scripts/room_book.gd")
+	_pt_title()
+	await _wait(0.5)
+	RoomBook.rooms.clear()
+	RoomBook.over = {}
+	_report("rooms: the home screen has the button", hud.menu_buttons.size() == 4)
+	await _shot_if("b16_title")
+	(hud.menu_buttons[3] as Button).pressed.emit()
+	await _wait(0.4)
+	var ed: Control = hud.room_editor
+	_report("rooms: it opens the room list", rooms_open and hud.screen_name == "rooms" and ed.list_view.visible)
+	ed.new_room()
+	await _wait(0.4)
+	_report("rooms: a new room opens in the editor", ed.edit_view.visible and RoomBook.rooms.size() == 1 and RoomBook.count_of(ed.room, "S") == 1 and RoomBook.count_of(ed.room, "E") == 1)
+	# マウスで塗る
+	var cv: Control = ed.canvas
+	ed.select_brush("#")
+	var from: Vector2 = cv.get_global_transform() * cv.cell_center(Vector2i(2, 3))
+	var to: Vector2 = cv.get_global_transform() * cv.cell_center(Vector2i(2, 5))
+	await _pt16_drag(from, to, MOUSE_BUTTON_LEFT)
+	var painted := 0
+	for z in [3, 4, 5]:
+		painted += 1 if RoomBook.cell(ed.room, 2, z) == "#" else 0
+	_report("rooms: dragging with the left button paints cells", painted == 3, str(painted))
+	await _pt16_drag(from, from, MOUSE_BUTTON_RIGHT)
+	_report("rooms: the right button erases", RoomBook.cell(ed.room, 2, 3) == ".")
+	ed.undo_step()
+	_report("rooms: undo brings it back", RoomBook.cell(ed.room, 2, 3) == "#")
+	ed.select_brush("S")
+	ed.begin_stroke()
+	ed.stroke(Vector2i(6, 9), false)
+	ed.end_stroke()
+	ed.stroke(Vector2i(6, 9), true)
+	_report("rooms: there is always exactly one start", RoomBook.count_of(ed.room, "S") == 1 and RoomBook.cell(ed.room, 6, 9) == "S")
+	ed.select_brush("G")
+	ed.stroke(Vector2i(9, 3), false)
+	ed.select_brush("H")
+	ed.stroke(Vector2i(9, 5), false)
+	_report("rooms: only one midboss per room", RoomBook.count_of(ed.room, RoomBook.BOSS_CH) == 1 and ed.status_label.text != "")
+	ed.stroke(Vector2i(9, 3), true)
+	for pair in [["s", Vector2i(9, 2)], ["J", Vector2i(10, 4)], ["6", Vector2i(1, 1)], ["7", Vector2i(11, 1)], ["8", Vector2i(4, 7)], ["T", Vector2i(1, 8)],
+			["l", Vector2i(3, 8)], ["p", Vector2i(8, 7)], ["p", Vector2i(9, 7)], ["~", Vector2i(4, 4)], ["f", Vector2i(5, 4)], [">", Vector2i(0, 6)], ["R", Vector2i(11, 8)], ["Q", Vector2i(7, 3)]]:
+		ed.select_brush(pair[0])
+		ed.stroke(pair[1], false)
+	var cats := 0
+	for c in RoomBook.CATEGORIES:
+		ed.show_category(c)
+		cats += ed.item_buttons.size()
+	_report("rooms: the palette offers every piece", cats == RoomBook.PALETTE.size(), "%d/%d" % [cats, RoomBook.PALETTE.size()])
+	ed.show_category("仕掛け")
+	ed.w_spin.value = 16
+	ed.h_spin.value = 12
+	await _wait(0.2)
+	_report("rooms: the room can be resized", int(ed.room["w"]) == 16 and (ed.room["rows"] as Array).size() == 12 and RoomBook.cell(ed.room, 2, 3) == "#")
+	ed.name_edit.text = "テスト部屋"
+	ed.name_edit.text_changed.emit("テスト部屋")
+	ed.theme_pick.select(1)
+	ed.theme_pick.item_selected.emit(1)
+	await _wait(0.4)
+	await _shot_if("b16_room_edit")
+	await _tap_key(KEY_ESCAPE)
+	await _wait(0.4)
+	_report("rooms: ESC saves and goes back to the list", rooms_open and ed.list_view.visible and RoomBook.rooms[0]["name"] == "テスト部屋" and int(RoomBook.rooms[0]["w"]) == 16)
+	await _shot_if("b16_room_list")
+	# 共有コード
+	ed.copy_selected()
+	var code: String = ed.code_out.text
+	_report("rooms: a share code is made", code.begins_with(RoomBook.PREFIX) and code.length() < 2000, str(code.length()))
+	var back: Dictionary = RoomBook.from_code("  " + code.substr(0, 30) + "\n" + code.substr(30) + " ")
+	_report("rooms: the code restores the same room", back["error"] == "" and back["room"] == RoomBook.rooms[0], str(back["error"]))
+	ed.code_in.text = code
+	ed.import_code()
+	_report("rooms: importing adds a room", RoomBook.rooms.size() == 2)
+	var broken := ["", "hello", RoomBook.PREFIX + "!!!!", code.substr(0, code.length() / 2),
+		RoomBook.PREFIX + Marshalls.raw_to_base64("[1,2,3]".to_utf8_buffer().compress(FileAccess.COMPRESSION_DEFLATE)),
+		RoomBook.PREFIX + Marshalls.raw_to_base64("{\"rows\":[\"@@\"]}".to_utf8_buffer().compress(FileAccess.COMPRESSION_DEFLATE))]
+	var rejected := 0
+	for b in broken:
+		ed.code_in.text = b
+		ed.import_code()
+		if RoomBook.rooms.size() == 2:
+			rejected += 1
+	_report("rooms: broken codes are refused politely", rejected == broken.size() and ed.list_note.text != "", "%d/%d" % [rejected, broken.size()])
+	var bad_rows: Array = []
+	for z in 8:
+		bad_rows.append("s".repeat(10) if z < 6 else "SSGGHHZ77B")
+	var cleaned: Dictionary = RoomBook.clean({"name": "x\ny".repeat(40), "rows": bad_rows, "theme": 99, "pose": "??"})
+	_report("rooms: unknown characters are refused", cleaned.is_empty())
+	bad_rows[7] = "SSGGHHZ77."
+	bad_rows[6] = "7777777777"
+	cleaned = RoomBook.clean({"name": "x\ny".repeat(40), "rows": bad_rows, "theme": 99, "pose": "??"})
+	_report("rooms: too many things are trimmed to the limits", not cleaned.is_empty() and RoomBook.count_of(cleaned, "S") == 1 and RoomBook.count_of(cleaned, RoomBook.BOSS_CH) <= 1
+		and RoomBook.count_of(cleaned, RoomBook.ENEMY_CH) <= RoomBook.MAX_ENEMIES and RoomBook.count_of(cleaned, "7") <= RoomBook.MAX_LAMPS
+		and String(cleaned["name"]).length() <= RoomBook.NAME_MAX and int(cleaned["theme"]) < RoomBook.THEMES.size() and cleaned["pose"] == "bubble",
+		"enemies=%d lamps=%d" % [RoomBook.count_of(cleaned, RoomBook.ENEMY_CH), RoomBook.count_of(cleaned, "7")] if not cleaned.is_empty() else "")
+	ed.delete_selected()
+	var armed: bool = RoomBook.rooms.size() == 2
+	ed.delete_selected()
+	_report("rooms: deleting asks twice", armed and RoomBook.rooms.size() == 1)
+	# 遊ぶ
+	ed.select_room(0)
+	ed.play_selected()
+	await _wait(1.2)
+	_report("rooms: the room can be played", state == PLAY and room_play == "play" and sandbox() and level.w == 18 and level.h == 14 and not get_tree().paused)
+	_report("rooms: the pieces are placed", level.spawned.has("s") and level.spawned.has("J") and level.spawned.has("decor") and level.spawned.has("T") and level.spawned.has("l") and level.spawned.has("spring") and level.spawned.has(">"),
+		str(level.spawned.keys()))
+	for n in get_tree().get_nodes_in_group("enemy"):
+		n.queue_free()
+	await _wait(0.4)
+	player.pitch = -0.5
+	await _wait(0.4)
+	await _shot_if("b16_room_play")
+	player.pitch = -0.3
+	var lives0 := lives
+	player.invuln = 0.0
+	player.hp = 0.0
+	await _wait(0.4)
+	_report("rooms: you can't be defeated there", state == PLAY and player.hp > 90.0 and lives == lives0)
+	player.apply_status("heavy", 30.0)
+	await _tap_key(KEY_C)
+	await _wait(0.3)
+	_report("rooms: C clears the bubbles like the gallery", player.status.is_empty())
+	player.place(level.center(level.exit_cell), 0.0)
+	var done: bool = await _wait_until(func() -> bool: return state == PLAY and player.global_position.distance_to(level.start_pos) < 1.0, 5.0)
+	_report("rooms: reaching the exit says it's cleared and returns you to the start", done and room_play == "play")
+	await _tap_key(KEY_ESCAPE)
+	await _wait(0.4)
+	_report("rooms: the pause menu offers going back", state == PAUSE and hud.pause_back_rooms.visible and hud.pause_restart.visible and not hud.pause_retry_run.visible)
+	await _shot_if("b16_room_pause")
+	hud.pause_back_rooms.pressed.emit()
+	await _wait(0.8)
+	_report("rooms: back to the room list", state == TITLE and rooms_open and room_play == "" and custom_room.is_empty() and hud.screen_name == "rooms" and level.def.get("custom_room", false) == false)
+	await _tap_key(KEY_ESCAPE)
+	await _wait(0.3)
+	_report("rooms: ESC from the list returns home", not rooms_open and hud.screen_name == "title")
+
+
+# 画面の上でマウスを押して動かして離す
+func _pt16_drag(from: Vector2, to: Vector2, button: int) -> void:
+	# 座標はゲーム内の画面 (1600x900) → 実際の窓へ
+	var tf := get_viewport().get_final_transform()
+	var down := InputEventMouseButton.new()
+	down.button_index = button
+	down.pressed = true
+	down.position = tf * from
+	down.global_position = down.position
+	Input.parse_input_event(down)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	for i in 9:
+		var mv := InputEventMouseMotion.new()
+		mv.position = tf * from.lerp(to, i / 8.0)
+		mv.global_position = mv.position
+		mv.button_mask = MOUSE_BUTTON_MASK_LEFT if button == MOUSE_BUTTON_LEFT else MOUSE_BUTTON_MASK_RIGHT
+		Input.parse_input_event(mv)
+		await get_tree().process_frame
+	var up: InputEventMouseButton = down.duplicate()
+	up.pressed = false
+	up.position = tf * to
+	up.global_position = up.position
+	Input.parse_input_event(up)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+
+func _test16_gameover() -> void:
+	const RoomBook = preload("res://scripts/room_book.gd")
+	_pt_title()
+	await _wait(0.4)
+	RoomBook.over = {}
+	opts["gameover"] = 0
+	gallery_mode = false
+	gallery_arena = ""
+	lives = START_LIVES
+	await _goto_floor(0)
+	hud.show_screen("")
+	# 灯が残っている間は、これまでどおり
+	lives = 2
+	player.invuln = 0.0
+	player.hp = 0.0
+	var over1: bool = await _wait_until(func() -> bool: return state == GAMEOVER, 3.0)
+	_report("gameover: with lanterns left it's the usual retry screen", over1 and lives == 1 and not ending)
+	retry()
+	await _wait(0.8)
+	player.invuln = 0.0
+	player.charms = 2
+	player.hp = 0.0
+	var went: bool = await _wait_until(func() -> bool: return ending and state == PLAY and room_play == "over", 8.0)
+	await _wait(2.5)
+	_report("gameover: losing the last lantern takes you to the game-over room", went and level.def.get("custom_room", false) and level.spawned.has("decor"), "state=%d" % state)
+	_report("gameover: you float there in a big bubble", player.captured and player.cap_bubble.visible and player.held_forever() and player.face_situation() == "over")
+	_report("gameover: the GAME OVER text is shown", hud.screen_name == "ending" and hud.ending_title.is_visible_in_tree() and not hud.play_ui.visible)
+	player.pitch = -0.3
+	await _shot_if("b16_gameover")
+	var hp_ok := true
+	for i in 25:
+		await _tap_action("jump")
+	player.struggle(1000.0)
+	await _tap_action("charm")
+	await _wait(0.5)
+	_report("gameover: struggling and charms don't free you", player.captured and ending and player.charms == 0)
+	player.escape()
+	player.clear_bubbles()
+	await _tap_key(KEY_C)
+	await _wait(0.3)
+	_report("gameover: nothing else frees you either", player.captured and player.held_forever())
+	player.hp = 0.0
+	await _wait(4.0)
+	_report("gameover: you can't be defeated again there", ending and state == PLAY and player.hp > 90.0)
+	await _wait(2.0)
+	await _shot_if("b16_gameover_late")
+	await _tap_key(KEY_H)
+	await _wait(0.3)
+	var hidden: bool = not (hud.screens["ending"] as Control).visible
+	await _tap_key(KEY_H)
+	await _tap_key(KEY_H)
+	await _wait(0.3)
+	_report("gameover: H hides the text and shows it again", hidden and (hud.screens["ending"] as Control).visible)
+	await _tap_key(KEY_ESCAPE)
+	await _wait(0.4)
+	_report("gameover: the pause menu offers a new run", state == PAUSE and hud.pause_retry_run.visible and not hud.pause_restart.visible and not hud.pause_back_rooms.visible)
+	await _tap_key(KEY_ESCAPE)
+	await _wait(0.4)
+	_report("gameover: and returns to the room", state == PLAY and ending and hud.screen_name == "ending")
+	await _tap_key(KEY_ENTER)
+	await _wait(1.2)
+	_report("gameover: Enter starts a new run from the entrance", not ending and room_play == "" and state == PLAY and floor_index == 0 and lives == START_LIVES and not player.captured
+		and not player.ending_hold and player.charms == 1 and hud.screen_name == "" and not level.def.get("custom_room", false))
+	# オプションで「出さない」
+	opts["gameover"] = 1
+	lives = 1
+	player.invuln = 0.0
+	player.hp = 0.0
+	var over2: bool = await _wait_until(func() -> bool: return state == GAMEOVER, 3.0)
+	_report("gameover: the option keeps the old behaviour", over2 and not ending and lives == 0)
+	retry()
+	await _wait(1.0)
+	opts["gameover"] = 0
+	# それぞれのようす (部屋づくりの「ようすを見る」)
+	_pt_title()
+	await _wait(0.4)
+	for pose in RoomBook.POSES:
+		if state != TITLE:
+			_pt_title()
+		if not rooms_open:
+			open_rooms(true)
+		var r := RoomBook.default_over()
+		r["pose"] = pose
+		play_room(r, "over_test")
+		await _wait(2.2)
+		var ok := ending and state == PLAY
+		match pose:
+			"bubble":
+				ok = ok and player.captured and not player.swallowed and player.squeeze == null
+			"sleep":
+				ok = ok and player.captured and player.has_status("sleep") and player.face_situation() == "over"
+			"bound":
+				ok = ok and player.bind_count() == 4 and player.has_status("sticky") and not player.captured
+			"squeeze":
+				ok = ok and player.squeeze != null and player.squeeze.forever
+			"slime":
+				ok = ok and player.swallowed and player.swallower.is_in_group("mid_slime")
+			"jelly":
+				ok = ok and player.swallowed and player.swallower.is_in_group("jelly") and player.size_scale < 0.6
+		await _shot_if("b16_over_%s" % pose)
+		for i in 12:
+			await _tap_action("jump")
+		if pose != "bound":
+			player.struggle(500.0)
+		await _wait(5.0)
+		var still := true
+		match pose:
+			"squeeze":
+				still = player.squeeze != null
+			"slime", "jelly":
+				still = player.swallowed
+			"bound":
+				still = player.bind_count() == 4 or player.captured
+			_:
+				still = player.captured
+		_report("gameover pose %s: set up and stays that way" % pose, ok and still, "ok=%s still=%s" % [ok, still])
+		back_to_rooms()
+		await _wait(0.8)
+		_report("gameover pose %s: preview returns to the editor cleanly" % pose, state == TITLE and rooms_open and not ending and not player.captured and not player.ending_hold and player.squeeze == null and not player.swallowed)
+	# 作りかえた部屋が使われる
+	var ed: Control = hud.room_editor
+	ed.edit_over()
+	await _wait(0.4)
+	_report("gameover: the room editor opens it, with the pose choice", ed.edit_view.visible and ed.pose_pick.visible and int(ed.room["w"]) == 13)
+	ed.pose_pick.select(1)
+	ed.pose_pick.item_selected.emit(1)
+	ed.select_brush("6")
+	ed.stroke(Vector2i(6, 2), false)
+	await _shot_if("b16_over_edit")
+	ed.close_edit()
+	_report("gameover: your version is kept", not RoomBook.over.is_empty() and RoomBook.over["pose"] == "sleep" and RoomBook.cell(RoomBook.over, 6, 2) == "6")
+	open_rooms(false)
+	await _wait(0.3)
+	lives = 1
+	start_game()
+	await _wait(0.8)
+	player.invuln = 0.0
+	player.hp = 0.0
+	await _wait_until(func() -> bool: return ending and state == PLAY, 8.0)
+	await _wait(1.5)
+	_report("gameover: and used in the real game", ending and player.has_status("sleep") and RoomBook.cell(custom_room, 6, 2) == "6")
+	ending_confirm()
+	await _wait(1.0)
+	RoomBook.over = {}
+	_pt_title()
+	await _wait(0.4)
+	open_rooms(true)
+	ed.edit_over()
+	ed.close_edit()
+	_report("gameover: leaving the default untouched stores nothing", RoomBook.over.is_empty() and not RoomBook.persist)
+	open_rooms(false)
+
+
+# どの置きものを置いた部屋でも、エラーなく組み立てて遊べる
+func _test16_every_piece() -> void:
+	const RoomBook = preload("res://scripts/room_book.gd")
+	_pt_title()
+	await _wait(0.4)
+	var names := ""
+	var built := 0
+	var total := 0
+	var batch: Array = []
+	for item in RoomBook.PALETTE:
+		if item[0] != "S" and not RoomBook.BOSS_CH.contains(item[0]):
+			batch.append(item[0])
+	var rooms_to_try: Array = []
+	var r := RoomBook.new_room("all", 28, 24)
+	var k := 0
+	for ch in batch:
+		RoomBook.paint(r, 2 + (k % 8) * 3, 2 + (k / 8) * 2, ch)
+		k += 1
+	rooms_to_try.append(r)
+	for boss_ch in RoomBook.BOSS_CH:
+		var b := RoomBook.new_room("boss " + boss_ch, 15, 15)
+		RoomBook.paint(b, 7, 5, boss_ch)
+		rooms_to_try.append(b)
+	for room_data in rooms_to_try:
+		if state != TITLE:
+			_pt_title()
+		if not rooms_open:
+			open_rooms(true)
+		play_room(room_data, "test")
+		total += 1
+		await _wait(0.5)
+		player.invuln = 999.0
+		await _wait(2.5)
+		if state == PLAY and level.def.get("custom_room", false):
+			built += 1
+		await _shot_if("b16_pieces_%d" % total)
+		if boss != null and is_instance_valid(boss):
+			# 中ボスを倒すと魔法陣が出る
+			var guard := 0
+			while boss != null and is_instance_valid(boss) and not boss.dead and guard < 400:
+				boss.on_needle(Vector3.FORWARD)
+				guard += 1
+				if guard % 20 == 0:
+					await get_tree().process_frame
+			await _wait(1.0)
+			_report("pieces: midboss in '%s' can be beaten and opens the exit" % room_data["name"], boss == null or not is_instance_valid(boss) or boss.dead, "hits=%d" % guard)
+		back_to_rooms()
+		await _wait(0.6)
+	_report("pieces: rooms with every piece build and run", built == total, "%d/%d" % [built, total])
+	open_rooms(false)

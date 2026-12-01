@@ -194,6 +194,7 @@ var confuse_fx: Node3D           # 混乱: 頭の上をくるくる回る小さ�
 var confuse_marks: Array = []    # 混乱: ときどき出ては消える「?」
 var confuse_t := 0.0
 var ban_free := false            # いま受ける泡は、出禁の設定を受けない (見本の泡・撮影用)
+var ending_hold := false          # ゲームオーバーの部屋: いまの包まれ方からは抜け出せない (もがくと揺れるだけ)
 var sleep_bubbles: Array = []
 var head_bubble: MeshInstance3D
 var allure_ring: Node3D
@@ -480,6 +481,9 @@ func locked() -> bool:
 
 
 func _just(action: String) -> bool:
+	# 撮影でカメラを動かしている間の R は、カメラの傾きを戻すキー (香水は使わない)
+	if action == "remedy" and game != null and game.get("photo") != null and game.photo.cam_mode != game.photo.CAM_PLAYER:
+		return false
 	return not locked() and Input.is_action_just_pressed(action)
 
 
@@ -693,6 +697,8 @@ func _physics_process(delta: float) -> void:
 		if global_position.y < -1.4 and not captured:
 			game.level.on_player_fall(self)
 	ext_vel = Vector3.ZERO
+	if ending_hold:
+		hp = max_hp
 	if hp <= 0.0:
 		hp = 0.0
 		game.on_player_defeated()
@@ -1334,7 +1340,7 @@ func _struggle_input(delta: float) -> bool:
 	cap_pulse = move_toward(cap_pulse, 0.0, delta * 4.0)
 	cap_mat.set_shader_parameter("pulse", cap_pulse)
 
-	if _just("charm"):
+	if _just("charm") and not ending_hold:
 		if charms > 0:
 			charms -= 1
 			game.message("泡除けの護符が輝き、シャボン玉がはじけ飛んだ!")
@@ -1434,7 +1440,7 @@ func swallow(by: Node3D, dur: float, escape_power: float = SWALLOW_POWER) -> boo
 
 # オプションの「スライムの自動解放」(オンなら少したつと吐き出される)
 func auto_release() -> bool:
-	return _opt("slime_hold") == 0
+	return _opt("slime_hold") == 0 and not ending_hold
 
 
 # 中にいる間: 気力は減る。護符ならすぐ抜け出せる。
@@ -1457,7 +1463,7 @@ func _swallowed_move(delta: float) -> void:
 	if not auto_release():
 		cap_progress = maxf(0.0, cap_progress - 1.5 * delta * (HYPNO_DECAY if has_status("hypno") else 1.0))
 	cap_pulse = move_toward(cap_pulse, 0.0, delta * 4.0)
-	if _just("charm"):
+	if _just("charm") and not ending_hold:
 		if charms > 0:
 			charms -= 1
 			if swallower.is_in_group("jelly"):
@@ -1821,8 +1827,19 @@ func reinforce(amount: float) -> void:
 	game.message("泡が重なって、シャボン玉の膜が厚くなった…!")
 
 
+# ゲームオーバーの部屋の、抜け出せない包まれ方か
+func held_forever() -> bool:
+	if not ending_hold or not captured:
+		return false
+	if squeeze != null:
+		return is_instance_valid(squeeze) and squeeze.forever
+	if swallowed:
+		return swallow_total > 1.0e8
+	return cap_strength > 1.0e8
+
+
 func escape() -> void:
-	if not captured:
+	if not captured or held_forever():
 		return
 	if squeeze != null:
 		squeeze.finish("released")
@@ -1961,6 +1978,8 @@ func has_removable_bubbles() -> bool:
 
 # ギャラリーの C キー / 清めの泉: 体についた泡 (閉じ込め・手錠足かせ・状態異常) をぜんぶはじく
 func clear_bubbles() -> bool:
+	if ending_hold:
+		return false
 	var had := captured or bind_count() > 0 or land_stick > 0.0
 	for k in status.keys():
 		if k != gimmick():
@@ -1995,6 +2014,8 @@ func removable_list() -> Array:
 # R: 泡ほどきの香水。体についた泡のうち、ランダムに 1 つ〜全部がほどける (閉じ込めている泡そのものは割れない)
 #  count: テスト用 (0 ならランダム)
 func use_remedy(count: int = 0) -> bool:
+	if ending_hold:
+		return false
 	if remedies <= 0:
 		game.message("泡ほどきの香水を持っていない!", 1.8)
 		return false

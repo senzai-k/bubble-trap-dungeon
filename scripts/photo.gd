@@ -136,7 +136,7 @@ func handle_key(code: Key) -> bool:
 		KEY_F2:
 			save_shot()
 		_:
-			if game.gallery_mode and GALLERY_KEYS.has(code):
+			if game.sandbox() and GALLERY_KEYS.has(code):
 				give_bubble(GALLERY_KEYS[code])
 				return true
 			return false
@@ -432,7 +432,7 @@ func help_text() -> String:
 		tr("フリーカメラ中: WASD・SPACE・SHIFT で移動 (右クリックでゆっくり)"),
 		tr("O : 自分を隠す    Y : 明かり    U : 構図の線"),
 	]
-	if game.gallery_mode:
+	if game.sandbox():
 		lines.append(tr("ギャラリー: 1 閉じ込め / 2 手錠・足かせ / 3 鈍足 / 4 浮遊 / 5 縮小"))
 		lines.append(tr("6 粘着 / 7 泡視界 / 8 泡魅了 / 9 催眠 / 0 ぜんぶはずす"))
 	return "\n".join(PackedStringArray(lines))

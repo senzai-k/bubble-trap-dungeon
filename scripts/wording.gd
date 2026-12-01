@@ -53,4 +53,16 @@ const OXY := {
 		"This is the Gallery. Touch and try out the bubbles and traps freely (if your oxygen runs out, it refills). C clears every bubble stuck to you. ESC → T returns to the title."],
 	"桜色の泡\n泡魅了 (閉じ込められると気力の減りが速い)": ["桜色の泡\n泡魅了 (閉じ込められると酸素の減りが速い)", "Cherry pink bubble\nBubble Allure (oxygen runs down faster)"],
 	"気力の薬": ["酸素の泡びん", "Oxygen Bottle"],
+	"部屋づくりの部屋では力尽きない… 気力が満タンに戻った。": [
+		"部屋づくりの部屋では力尽きない… 酸素が満タンに戻った。",
+		"You can't be defeated in your own rooms… your oxygen is back to full."],
+	"部屋づくりで作った部屋。力尽きても気力が満タンに戻る。ESC → 「部屋づくりにもどる」で戻れる。": [
+		"部屋づくりで作った部屋。力尽きても酸素が満タンに戻る。ESC → 「部屋づくりにもどる」で戻れる。",
+		"A room made in the Room Maker. If your oxygen runs out, it refills. ESC → \"Back to Room Maker\" to return."],
+	"● クラゲのかさの中!  気力が減っていく…": [
+		"● クラゲのかさの中!  酸素が減っていく…",
+		"● Inside the jellyfish!  Oxygen is running down…"],
+	"すぽんっ… 小さくなった体ごと、%sのかさの中へ呑み込まれた! (中にいる間も気力は減る)": [
+		"すぽんっ… 小さくなった体ごと、%sのかさの中へ呑み込まれた! (中にいる間も酸素は減る)",
+		"Shlup… tiny as you are, you've been swallowed into the bell of the %s! (your oxygen still runs down in there)"],
 }

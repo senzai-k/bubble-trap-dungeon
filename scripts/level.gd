@@ -55,6 +55,8 @@ const HollowScript = preload("res://scripts/hollow.gd")
 const LoopScript = preload("res://scripts/bubble_loop.gd")
 const MidSlimeScript = preload("res://scripts/mid_slime.gd")
 const FountainScript = preload("res://scripts/fountain.gd")
+const DecorScript = preload("res://scripts/decor.gd")
+const DECOR_CH := {"5": "cluster", "6": "big", "7": "lamp", "8": "bed"}
 
 # 中泡スライム入りの罠泡の数 (オプション 0 なし / 1 ふつう / 2 多い): [少ないとき, 多いとき]
 const MIMIC_COUNT := [[0, 0], [1, 2], [4, 5]]
@@ -440,7 +442,9 @@ func build(d: Dictionary, index: int, seed_value: int) -> void:
 	_place_mimics()
 	_track("ring", _add(SlimeRingScript, Vector3.ZERO))
 	_build_lights()
-	validate()
+	# 部屋づくりの部屋は、行けない場所があってもよい
+	if not def.get("custom_room", false):
+		validate()
 
 
 # 固定マップ: "%" は穴か床をランダムに (島がつながるように)
@@ -996,6 +1000,8 @@ func _spawn(s: String, c: Vector2i) -> void:
 			_track("d", _add(MidSlimeScript, pos))
 		"R":
 			_track("spring", _add(FountainScript, pos))   # "R" は転がる坂が使っている
+		"5", "6", "7", "8":
+			_track("decor", _add(DecorScript, pos, {"kind": DECOR_CH[s]}))
 		"B":
 			boss = _add(BossScript, pos)
 			_track("B", boss)
