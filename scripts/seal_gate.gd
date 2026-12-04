@@ -1,7 +1,8 @@
 extends Node3D
 # 封印の間: 層の出口の魔法陣が、虹の膜に封じられている部屋 (ランダムの層の出口の部屋)。
 #  まわりの 3 つの「封印の泡」(seal_orb.gd) を針で割ると膜がはじけて、魔法陣に入れるようになる。
-#  封印の泡をひとつ割るたびに、魔法陣から床をはう泡の波紋が広がる (1 つ目は 1 回、2 つ目は 2 回…)。
+#  部屋に入ると、魔法陣から床をはう泡の波紋が、リズムに乗ってくり返し広がる (封印が解けるまで出つづける)。
+#  1 拍 (BEAT) ごとに小さな音が鳴り、波紋は GAPS の拍の数ずつあけて出る。封印を割るほど、並びが忙しく、波紋も速くなる。
 #  波紋はジャンプで跳びこえる。当たると泡の効果を受ける。割った封印は、灯火へ戻っても割れたまま。
 
 const FX = preload("res://scripts/fx.gd")
@@ -13,7 +14,10 @@ const ORB_COLORS := [Color(1.0, 0.55, 0.75), Color(0.5, 0.95, 0.7), Color(0.65, 
 const DOME_R := 2.5
 const WAVE_SPEED := 5.5      # 波紋の広がる速さ (m/秒)
 const WAVE_MAX := 15.0       # ここまで広がると消える
-const WAVE_GAP := 1.1        # 続けて出る波紋の間隔 (秒)
+const BEAT := 0.5            # 1 拍の長さ (秒)
+const GAPS := [[2, 2, 2, 3], [2, 2, 3, 2, 2, 4], [2, 2, 2, 2, 3, 2, 4]]   # 波紋の間隔 (拍の数)。残りの封印が 3 つ / 2 つ / 1 つのときの並び (くり返す)
+const SPEEDS := [1.0, 1.08, 1.16]                                        # 同じく、波紋の広がる速さの倍率
+const COUNT_IN := 4          # 部屋に入ってから、最初の波紋までの拍の数
 const WAVE_JUMP := 0.4       # 足がこれより高ければ、跳びこえられる
 const ROOM_HALF := 14.0      # 部屋 (7x7 マス) の半分の長さ
 
@@ -28,8 +32,12 @@ var dome: MeshInstance3D
 var dome_mat: ShaderMaterial
 var board: Label3D
 var waves: Array = []        # {r, node, mat, kind, hit}
-var wave_queue := 0
-var wave_t := 0.0
+var rhythm := false          # 波紋がリズムに乗って出つづけている
+var beat_t := 0.0
+var beat_n := 0              # 数えた拍の数
+var gap_left := 0            # 次の波紋まであと何拍か
+var gap_i := 0               # GAPS の何番目か
+var pulse := 0.0             # 拍ごとに魔法陣の膜がぷるんとする量
 var t := 0.0
 
 
@@ -87,18 +95,17 @@ func on_orb_popped() -> void:
 		_open()
 		return
 	_update_board()
-	# 割った数だけ、波紋が続けて広がる
-	wave_queue += orbs.size() - left
-	wave_t = maxf(wave_t, 0.8)
+	# 割るほど、波紋のリズムが忙しくなる
+	gap_i = 0
 	if left == orbs.size() - 1:
-		game.message("封印の泡が割れた! 魔法陣から泡の波紋が広がってくる… ジャンプで跳びこえよう!", 4.0)
+		game.message("封印の泡が割れた! 波紋のリズムが少し速くなった… 跳びこえながら、つぎの封印を狙おう!", 4.0)
 	else:
 		game.message(tr("封印はあと %d つ! 波紋に気をつけて") % left, 3.0)
 
 
 func _open() -> void:
 	opened = true
-	wave_queue = 0
+	rhythm = false
 	for w in waves:
 		(w["node"] as Node3D).queue_free()
 	waves.clear()
@@ -136,12 +143,35 @@ func _wave_kind() -> String:
 	return pool[randi() % pool.size()] if not pool.is_empty() else "bind"
 
 
+# いまの封印の数に合った並びと速さ (残り 3 つ → 0 番目)
+func _stage() -> int:
+	return clampi(orbs.size() - left, 0, GAPS.size() - 1)
+
+
+func _speed() -> float:
+	return float(SPEEDS[_stage()]) * WAVE_SPEED
+
+
+# 1 拍ぶん進める。拍の数が 0 になったら波紋を出す
+func _tick_beat() -> void:
+	beat_n += 1
+	game.sfx.play_at("click", global_position, -17.0)
+	gap_left -= 1
+	if gap_left > 0:
+		return
+	_emit_wave()
+	var list: Array = GAPS[_stage()]
+	gap_left = int(list[gap_i % list.size()])
+	gap_i += 1
+
+
 func _emit_wave() -> void:
 	var kind := _wave_kind()
+	pulse = 1.0
 	var m := FX.mat(Color(FX.kind_color(kind), 0.85), 0.35, 0.0, 1.8)
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	var ring := FX.mesh(self, FX.torus(0.93, 1.07), m, Vector3(0, 0.22, 0))
-	waves.append({"r": DOME_R, "node": ring, "mat": m, "kind": kind, "hit": false})
+	waves.append({"r": DOME_R, "node": ring, "mat": m, "kind": kind, "hit": false, "speed": _speed()})
 	ring.scale = Vector3(DOME_R, 1.6, DOME_R)
 	game.sfx.play_at("blub", global_position, -2.0)
 
@@ -155,11 +185,14 @@ func _process(delta: float) -> void:
 	push_msg_cd = maxf(0.0, push_msg_cd - delta)
 	if opened:
 		return
-	dome.scale = Vector3.ONE * DOME_R * (1.0 + sin(t * 2.1) * 0.012)
+	dome.scale = Vector3.ONE * DOME_R * (1.0 + sin(t * 2.1) * 0.012 + pulse * 0.05)
 	var inside := absf(rel.x) < ROOM_HALF and absf(rel.z) < ROOM_HALF
 	if inside and not greeted and not p.frozen:
 		greeted = true
-		game.message("魔法陣は虹の膜に封じられている… まわりの 3 つの「封印の泡」を針で割ろう!", 4.5)
+		rhythm = true
+		beat_t = 0.0
+		gap_left = COUNT_IN
+		game.message("魔法陣は虹の膜に封じられている… 泡の波紋がリズムに乗って広がってくる! ジャンプで跳びこえながら、まわりの 3 つの「封印の泡」を針で割ろう!", 5.0)
 	# 膜には入れない (ぷるんと押し返される)
 	if d < DOME_R + 0.35 and pp.y < DOME_R and not p.captured and not p.frozen:
 		var out := rel / d if d > 0.05 else Vector3.BACK
@@ -168,17 +201,17 @@ func _process(delta: float) -> void:
 			push_msg_cd = 5.0
 			game.sfx.play_at("boing", global_position, -4.0)
 			game.message("虹の膜に ぷるんと押し返された。先に「封印の泡」を割らないと入れない", 2.5)
-	# 泡の波紋
-	if wave_queue > 0:
-		wave_t -= delta
-		if wave_t <= 0.0:
-			wave_t = WAVE_GAP
-			wave_queue -= 1
-			_emit_wave()
+	# 泡の波紋 (部屋の中にいる間、リズムに乗って出つづける)
+	pulse = move_toward(pulse, 0.0, delta * 4.0)
+	if rhythm and inside and not p.frozen:
+		beat_t -= delta
+		if beat_t <= 0.0:
+			beat_t += BEAT
+			_tick_beat()
 	var done: Array = []
 	for w in waves:
 		var before: float = w["r"]
-		var r: float = before + WAVE_SPEED * delta
+		var r: float = before + float(w.get("speed", WAVE_SPEED)) * delta
 		w["r"] = r
 		var ring: MeshInstance3D = w["node"]
 		ring.scale = Vector3(r, 1.6, r)

@@ -20,6 +20,9 @@ const KINDS := {
 	"allure": {"color": Color(1.0, 0.78, 0.93), "tint": 0.75},
 	"sticky": {"color": Color(0.98, 0.9, 0.62), "tint": 0.8},
 	"hypno": {"color": Color(0.58, 0.6, 1.0), "tint": 0.75},
+	# 偽宝箱のフーセンガム (呪い) と、泡羊の眠気シャボン。どちらも効果つきシャボン玉の全種類 (EFFECT_KINDS) には入れない
+	"gum": {"color": Color(1.0, 0.55, 0.78), "tint": 0.7},
+	"sleepy": {"color": Color(0.6, 0.95, 0.86), "tint": 0.7},
 }
 
 # 効果つきシャボン玉の全種類 (虹色のシャボン玉はこの中からランダム)

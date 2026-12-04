@@ -6,7 +6,7 @@ extends RefCounted
 const PATH := "user://faces.json"
 
 const SITUATIONS := ["normal", "status", "bubble", "squeeze", "swallow", "sleep", "over"]
-const NAMES := {"normal": "ふだん", "status": "泡がついた", "bubble": "泡の中", "squeeze": "ぎゅむぎゅむ",
+const NAMES := {"normal": "ふだん", "status": "泡がついた", "bubble": "泡の中", "squeeze": "挟まれ",
 	"swallow": "丸呑み", "sleep": "ねむり", "over": "ゲームオーバー"}
 # その場面の表がないときに使う場面
 const FALLBACK := {"status": "normal", "bubble": "status", "squeeze": "bubble", "swallow": "bubble", "sleep": "status", "over": "bubble", "normal": ""}

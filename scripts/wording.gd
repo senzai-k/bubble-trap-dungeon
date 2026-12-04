@@ -21,6 +21,10 @@ const OXY := {
 		"Your oxygen ran out and you gently dozed off… one of the flames in your heart went out.  (Flames left: %d)"],
 	"● 閉じ込め中!  気力が減っていく…": ["● 閉じ込め中!  酸素が減っていく…", "● Trapped!  Your oxygen is running down…"],
 	"● スライムの中!  気力が減っていく…": ["● スライムの中!  酸素が減っていく…", "● Inside the slime!  Oxygen is running down…"],
+	"● タコの頭の中!  気力が吸われていく…": ["● タコの頭の中!  酸素が減っていく…", "● Inside the octopus's head!  Oxygen is running down…"],
+	"ぬるるんっ… シャボンオクトパスの頭の中に取り込まれた! 気力がどんどん吸われる! (連打で抜け出そう)": [
+		"ぬるるんっ… シャボンオクトパスの頭の中に取り込まれた! 酸素がどんどん減っていく! (連打で抜け出そう)",
+		"Slurp… swallowed into the Bubble Octopus's head! Your oxygen drops fast! (Mash to escape)"],
 
 	# ---- 状態異常・敵 ----
 	"甘い香りの泡… 頭がぼうっとする… シャボン玉に包まれると気力がどんどん減る!【泡魅了】": [
@@ -53,12 +57,10 @@ const OXY := {
 		"This is the Gallery. Touch and try out the bubbles and traps freely (if your oxygen runs out, it refills). C clears every bubble stuck to you. ESC → T returns to the title."],
 	"桜色の泡\n泡魅了 (閉じ込められると気力の減りが速い)": ["桜色の泡\n泡魅了 (閉じ込められると酸素の減りが速い)", "Cherry pink bubble\nBubble Allure (oxygen runs down faster)"],
 	"気力の薬": ["酸素の泡びん", "Oxygen Bottle"],
+	"気力を回復する薬。": ["酸素を回復する泡びん。", "A bottle that restores your oxygen."],
 	"部屋づくりの部屋では力尽きない… 気力が満タンに戻った。": [
 		"部屋づくりの部屋では力尽きない… 酸素が満タンに戻った。",
 		"You can't be defeated in your own rooms… your oxygen is back to full."],
-	"部屋づくりで作った部屋。力尽きても気力が満タンに戻る。ESC → 「部屋づくりにもどる」で戻れる。": [
-		"部屋づくりで作った部屋。力尽きても酸素が満タンに戻る。ESC → 「部屋づくりにもどる」で戻れる。",
-		"A room made in the Room Maker. If your oxygen runs out, it refills. ESC → \"Back to Room Maker\" to return."],
 	"● クラゲのかさの中!  気力が減っていく…": [
 		"● クラゲのかさの中!  酸素が減っていく…",
 		"● Inside the jellyfish!  Oxygen is running down…"],

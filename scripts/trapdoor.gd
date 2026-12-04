@@ -2,7 +2,8 @@ extends Node3D
 # 床タイル
 #  mode 0: 落とし穴。よく見ると少し暗い石畳。踏むと崩れて、下の泡だまりに落ちる。
 #  mode 1: 崩れる石けん床 (中ボスの浮き島)。ボスの攻撃で一時的に崩れる。
-#  mode 2: 崩れる石の床 (泡クラゲの女王の浮島)。
+#  mode 2: 崩れる石の床 (泡クラゲの女王の浮島と、シャボンオクトパスの浮島)。
+#  シャボンオクトパスの触手は、床を崩して穴から生えてくる (warn → 崩れる → on_open)。生えている間は hold で穴を開けたままにする。
 
 const FX = preload("res://scripts/fx.gd")
 const FILM = preload("res://shaders/film.gdshader")
@@ -21,6 +22,8 @@ var vis: Node3D
 var warn_mat: StandardMaterial3D
 var warn_mesh: MeshInstance3D
 var crack: Node3D
+var hold := false                 # true の間は、穴が元に戻らない (触手が生えている間)
+var on_open := Callable()         # 穴があいた瞬間に呼ぶ (一度だけ)
 
 
 func _ready() -> void:
@@ -78,12 +81,20 @@ func is_safe() -> bool:
 
 
 # 崩れる予告 (中ボスが呼ぶ)
-func warn(delay: float) -> void:
+func warn(delay: float, opened: Callable = Callable()) -> void:
 	if state != 0:
 		return
 	state = 1
 	t = delay
+	on_open = opened
 	warn_mesh.visible = true
+
+
+# 触手が引っこんだあと、穴を少しだけ開けておいて元に戻す
+func release_hold(linger: float = 2.5) -> void:
+	hold = false
+	if state == 2:
+		t = minf(t, linger)
 
 
 func _process(delta: float) -> void:
@@ -104,7 +115,8 @@ func _process(delta: float) -> void:
 			if t <= 0.0:
 				_open()
 		2:
-			t -= delta
+			if not hold:
+				t -= delta
 			if t <= 0.0:
 				restore()
 
@@ -122,12 +134,18 @@ func _open() -> void:
 	game.sfx.play_at("crumble", global_position)
 	if mode == 0:
 		revealed = true
+	if on_open.is_valid():
+		var f := on_open
+		on_open = Callable()
+		f.call()
 
 
 func restore() -> void:
 	if state == 0:
 		return
 	state = 0
+	hold = false
+	on_open = Callable()
 	warn_mesh.visible = false
 	shape.set_deferred("disabled", false)
 	vis.visible = true

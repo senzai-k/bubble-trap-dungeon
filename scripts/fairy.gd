@@ -239,7 +239,7 @@ func on_needle(_dir: Vector3) -> void:
 	game.sfx.play_at("hit", global_position)
 	var lv = game.level
 	if hp <= 0:
-		game.stat_kills += 1
+		game.add_kill(self)
 		_break_ring()
 		FX.pop(lv, aim_point(), Color(1.0, 0.8, 0.95), 0.9)
 		game.sfx.play_at("bigpop", global_position, -3.0)

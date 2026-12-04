@@ -5,6 +5,7 @@ extends Node3D
 #                                   別々の方向から順番に泡を撃ってくる。しばらくすると消える。
 
 const FX = preload("res://scripts/fx.gd")
+const WitchSkin = preload("res://scripts/witch_skin.gd")
 
 var game
 var phantom := false
@@ -14,6 +15,8 @@ var cast_t := 1.4
 var orbit := 0.0
 var bob := 0.0
 var fig: Node3D
+var witch_doll: Node3D = null    # 魔女のモデルを選んでいるときの姿
+var look: Node3D
 
 
 func _ready() -> void:
@@ -29,7 +32,11 @@ func _ready() -> void:
 	var robe := FX.mat(Color(0.95, 0.5, 0.85, 0.55), 0.6, 0.0, 0.4)
 	if phantom:
 		robe = FX.mat(Color(0.55, 0.35, 1.0, 0.35), 0.6, 0.0, 1.2)
-	FX.witch_figure(fig, robe, 0.55 if not phantom else 0.3)
+	look = Node3D.new()
+	fig.add_child(look)
+	FX.witch_figure(look, robe, 0.55 if not phantom else 0.3)
+	witch_doll = WitchSkin.build(game, fig, 0.55 if not phantom else 0.3)
+	look.visible = witch_doll == null
 	bob = randf() * 6.0
 	if not phantom:
 		cast_t = randf_range(1.0, 2.0)
@@ -42,6 +49,8 @@ func aim_point() -> Vector3:
 func _process(delta: float) -> void:
 	bob += delta
 	fig.position.y = 0.5 + sin(bob * 1.6) * 0.18
+	if witch_doll != null:
+		WitchSkin.animate(witch_doll, "idle", 1, delta, bob)
 	life -= delta
 	if life <= 0.0:
 		_vanish()
@@ -88,7 +97,7 @@ func _orbit(delta: float, p) -> void:
 func on_needle(_dir: Vector3) -> void:
 	if phantom:
 		return
-	game.stat_kills += 1
+	game.add_kill(self)
 	_vanish()
 
 

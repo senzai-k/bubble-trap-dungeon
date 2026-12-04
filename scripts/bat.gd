@@ -122,7 +122,7 @@ func on_needle(_dir: Vector3) -> void:
 	hp -= 1
 	game.sfx.play_at("hit", global_position)
 	if hp <= 0:
-		game.stat_kills += 1
+		game.add_kill(self)
 		FX.pop(game.level, global_position, FX.kind_color(kind), 0.6)
 		game.sfx.play_at("pop", global_position)
 		queue_free()

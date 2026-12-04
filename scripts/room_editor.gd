@@ -8,6 +8,7 @@ const FX = preload("res://scripts/fx.gd")
 const RoomBook = preload("res://scripts/room_book.gd")
 const SkinLoader = preload("res://scripts/skin_loader.gd")
 const Motion = preload("res://scripts/motion.gd")
+const RoomPreview = preload("res://scripts/room_preview.gd")
 
 const OVER := -2          # edit_index: ゲームオーバーの部屋を編集中
 const UNDO_MAX := 60
@@ -133,6 +134,11 @@ var spawn_every: SpinBox
 var spawn_max: SpinBox
 var spawn_break: CheckBox
 var tip_label: Label
+var gate_brush: Dictionary = {"to": ""}   # これから置くゲームの中身 (to = 行き先の部屋の名前。空なら一覧の次の部屋)
+var gate_bar: HBoxContainer
+var gate_pick: OptionButton
+var gate_names: Array = []     # gate_pick の項目に対応する行き先の名前 (先頭の "" = 一覧の次の部屋)
+var gate_note: Label
 var char_brush: Dictionary = RoomBook.CHAR_STD.duplicate()   # これから置くキャラクター
 var char_bar: HBoxContainer
 var char_who: OptionButton
@@ -165,8 +171,25 @@ var cat_buttons: Dictionary = {}
 var item_box: GridContainer
 var item_buttons: Dictionary = {}
 var brush_label: Label
+var detail_preview: RoomPreview  # 選んだもの (にマウスを乗せたもの) の 3D の見た目と説明
+var detail_name: Label
+var detail_text: Label
+var detail_note: Label
 var status_label: Label
 var edit_back: Button
+var rules_button: Button
+var rules_panel: Control          # 「ルール設定」の画面 (ゴール・次へ進む条件・部屋の異変)
+var goal_pick: OptionButton
+var cond_pick: OptionButton
+var foe_pick: OptionButton
+var foe_row: HBoxContainer
+var count_row: HBoxContainer
+var count_spin: SpinBox
+var count_unit: Label
+var gimmick_pick: OptionButton
+var gimmick_note: Label
+var rules_warn: Label
+var rules_foes: Array = []         # foe_pick の項目に対応する敵の記号
 
 
 func _ready() -> void:
@@ -240,12 +263,15 @@ func _build_list() -> void:
 		var a: Array = acts[i]
 		action_buttons[a[0]] = _btn(v, a[1], 22, a[2], 740 + (i % 3) * 266, 188 + (i / 3) * 60, 252, 48)
 
-	_place(v, _text(v, "ゲームオーバーの部屋", 24, Color(1.0, 0.95, 0.75)), 740, 330, 600, 32)
+	var play_note := _text(v, "※「遊ぶ」は本編と同じ (灯が尽きるとゲームオーバー)。編集画面の「試しに遊ぶ」は力尽きません。", 16, Color(0.75, 1.0, 0.9))
+	_place(v, play_note, 740, 286, 784, 40)
+	play_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_place(v, _text(v, "ゲームオーバーの部屋", 24, Color(1.0, 0.95, 0.75)), 740, 336, 600, 32)
 	var note := _text(v, "灯がすべて消えたときに行く部屋です。ここも自由に作りかえられます。", 18, Color(0.8, 0.88, 1.0))
-	_place(v, note, 740, 366, 780, 28)
-	_btn(v, "この部屋を編集する", 22, edit_over, 740, 400, 252, 48)
-	_btn(v, "ようすを見る", 22, try_over, 1006, 400, 252, 48)
-	over_reset = _btn(v, "はじめの形にもどす", 22, reset_over, 1272, 400, 252, 48)
+	_place(v, note, 740, 372, 780, 28)
+	_btn(v, "この部屋を編集する", 22, edit_over, 740, 404, 252, 48)
+	_btn(v, "ようすを見る", 22, try_over, 1006, 404, 252, 48)
+	over_reset = _btn(v, "はじめの形にもどす", 22, reset_over, 1272, 404, 252, 48)
 
 	_place(v, _text(v, "共有コード", 24, Color(1.0, 0.95, 0.75)), 740, 488, 400, 32)
 	code_in = _line("もらった共有コードを、ここに貼りつけてください")
@@ -321,11 +347,25 @@ func _build_edit() -> void:
 		cat_buttons[c] = b
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_place(v, scroll, 24, 256, 330, 520)
+	_place(v, scroll, 24, 256, 330, 232)
 	item_box = GridContainer.new()
 	item_box.columns = 1
 	item_box.add_theme_constant_override("v_separation", 5)
 	scroll.add_child(item_box)
+
+	# 選んだものの見た目と説明
+	detail_preview = RoomPreview.new()
+	_place(v, detail_preview, 24, 494, 150, 150)
+	detail_name = _text(v, "", 21, Color(1.0, 0.95, 0.75))
+	_place(v, detail_name, 182, 494, 172, 150)
+	detail_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	detail_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	detail_text = _text(v, "", 17, Color(0.9, 0.95, 1.0))
+	_place(v, detail_text, 24, 650, 330, 92)
+	detail_text.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	detail_note = _text(v, "", 16, Color(0.75, 1.0, 0.9))
+	_place(v, detail_note, 24, 746, 330, 48)
+	detail_note.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 
 	canvas = Canvas.new()
 	canvas.editor = self
@@ -341,12 +381,169 @@ func _build_edit() -> void:
 	_place(v, tip_label, 24, 798, 1100, 26)
 	_build_spawn_bar(v)
 	_build_char_bar(v)
+	_build_gate_bar(v)
 
 	_btn(v, "元に戻す", 21, undo_step, 24, 836, 170, 48)
 	_btn(v, "ぜんぶ床にする", 21, clear_all, 206, 836, 220, 48)
-	_btn(v, "試しに遊ぶ", 24, play_editing, 438, 836, 250, 48)
+	_btn(v, "試しに遊ぶ (力尽きない)", 20, play_editing, 438, 836, 250, 48)
 	_btn(v, "共有コードをコピー", 21, copy_editing, 700, 836, 260, 48)
+	rules_button = _btn(v, "ルール設定…", 21, open_rules, 972, 836, 250, 48)
 	edit_back = _btn(v, "保存して一覧へ (ESC)", 24, close_edit, 1236, 832, 340, 52)
+	_build_rules(v)
+
+
+# 部屋のルール (ゴール・次へ進む条件・部屋の異変) の画面。編集の画面の上に重ねる
+func _build_rules(v: Control) -> void:
+	rules_panel = Panel.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.09, 0.08, 0.2, 0.97)
+	sb.border_color = Color(0.7, 0.6, 1.0)
+	sb.set_border_width_all(3)
+	sb.set_corner_radius_all(16)
+	rules_panel.add_theme_stylebox_override("panel", sb)
+	rules_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_place(v, rules_panel, 300, 130, 1000, 660)
+	_place(rules_panel, _text(rules_panel, "部屋のルール", 28, Color(1.0, 0.95, 0.75)), 340, 16, 600, 40)
+	var note := _text(rules_panel, "この部屋を「遊ぶ」「試しに遊ぶ」ときのルールです。ゲームオーバーの部屋には効きません。", 17, Color(0.8, 0.88, 1.0))
+	_place(rules_panel, note, 340, 58, 920, 26)
+	var y := 102.0
+	# ゴール
+	_place(rules_panel, _text(rules_panel, "ゴール", 22, Color(1.0, 0.95, 0.75)), 340, y, 180, 36)
+	goal_pick = _rule_pick(RoomBook.GOALS.map(func(g: String) -> String: return RoomBook.GOAL_NAMES[g]))
+	goal_pick.item_selected.connect(func(_i: int) -> void: _rules_edited())
+	_place(rules_panel, goal_pick, 520, y - 2, 740, 40)
+	var gn := _text(rules_panel, "「出口」は、置いた出口の魔法陣かゲートに乗ること。「すぐ終わる」は、次の条件を満たした時点で、出口に行かなくてもクリアになります。", 16, Color(0.75, 1.0, 0.9))
+	_place(rules_panel, gn, 520, y + 40, 740, 44)
+	gn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	y += 100.0
+	# 次へ進む条件
+	_place(rules_panel, _text(rules_panel, "次へ進む条件", 22, Color(1.0, 0.95, 0.75)), 340, y, 180, 36)
+	cond_pick = _rule_pick(RoomBook.CONDS.map(func(c: String) -> String: return RoomBook.COND_NAMES[c]))
+	cond_pick.item_selected.connect(func(_i: int) -> void: _rules_edited())
+	_place(rules_panel, cond_pick, 520, y - 2, 740, 40)
+	y += 52.0
+	foe_row = HBoxContainer.new()
+	foe_row.add_theme_constant_override("separation", 12)
+	_place(rules_panel, foe_row, 520, y, 740, 40)
+	_text(foe_row, "倒す敵", 20, Color(1.0, 0.95, 0.75))
+	foe_pick = OptionButton.new()
+	foe_pick.add_theme_font_size_override("font_size", 19)
+	foe_pick.custom_minimum_size = Vector2(400, 38)
+	foe_pick.clip_text = true
+	rules_foes = []
+	for ch in RoomBook.ENEMY_CH:
+		rules_foes.append(ch)
+		foe_pick.add_item(RoomBook.info(ch)[1])
+	foe_pick.item_selected.connect(func(_i: int) -> void: _rules_edited())
+	foe_row.add_child(foe_pick)
+	count_row = HBoxContainer.new()
+	count_row.add_theme_constant_override("separation", 12)
+	_place(rules_panel, count_row, 520, y + 46, 740, 40)
+	_text(count_row, "数", 20, Color(1.0, 0.95, 0.75))
+	count_spin = SpinBox.new()
+	count_spin.min_value = 1
+	count_spin.max_value = 99
+	count_spin.step = 1
+	count_spin.rounded = true
+	count_spin.custom_minimum_size = Vector2(130, 38)
+	count_spin.get_line_edit().add_theme_font_size_override("font_size", 20)
+	count_spin.value_changed.connect(func(_v: float) -> void: _rules_edited())
+	count_row.add_child(count_spin)
+	count_unit = _text(count_row, "", 20, Color(0.75, 1.0, 0.9))
+	y += 106.0
+	# 部屋の異変
+	_place(rules_panel, _text(rules_panel, "部屋の異変", 22, Color(1.0, 0.95, 0.75)), 340, y, 180, 36)
+	gimmick_pick = OptionButton.new()
+	gimmick_pick.add_theme_font_size_override("font_size", 19)
+	gimmick_pick.custom_minimum_size = Vector2(740, 38)
+	gimmick_pick.add_item("なし")
+	for k in RoomBook.GIMMICK_KEYS:
+		gimmick_pick.add_item(game.GIMMICKS[k][0])
+	gimmick_pick.item_selected.connect(func(_i: int) -> void: _rules_edited())
+	_place(rules_panel, gimmick_pick, 520, y - 2, 740, 40)
+	gimmick_note = _text(rules_panel, "", 16, Color(0.75, 1.0, 0.9))
+	_place(rules_panel, gimmick_note, 520, y + 42, 740, 44)
+	gimmick_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	y += 100.0
+	rules_warn = _text(rules_panel, "", 18, Color(1.0, 0.75, 0.6))
+	_place(rules_panel, rules_warn, 340, y, 920, 50)
+	rules_warn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_btn(rules_panel, "とじる", 24, close_rules, 1040, 596, 220, 48)
+	rules_panel.visible = false
+
+
+func _rule_pick(names: Array) -> OptionButton:
+	var o := OptionButton.new()
+	o.add_theme_font_size_override("font_size", 19)
+	o.custom_minimum_size = Vector2(740, 38)
+	for n in names:
+		o.add_item(String(n))
+	return o
+
+
+func open_rules() -> void:
+	if room.is_empty() or edit_index == OVER:
+		return
+	_sync_rules()
+	rules_panel.visible = true
+
+
+func close_rules() -> void:
+	rules_panel.visible = false
+	game.sfx.play("click")
+
+
+# 画面の値を部屋に書き込む
+func _rules_edited() -> void:
+	if syncing or room.is_empty():
+		return
+	var cond: String = RoomBook.CONDS[maxi(0, cond_pick.selected)]
+	var span: Array = RoomBook.COUNT_SPAN.get(cond, [1, 99])
+	room["rules"] = RoomBook.clean_rules({
+		"goal": RoomBook.GOALS[maxi(0, goal_pick.selected)], "cond": cond,
+		"enemy": rules_foes[maxi(0, foe_pick.selected)], "count": clampi(int(count_spin.value), span[0], span[1]),
+		"gimmick": "" if gimmick_pick.selected <= 0 else RoomBook.GIMMICK_KEYS[gimmick_pick.selected - 1]})
+	_sync_rules()
+
+
+# 部屋の値を画面に出す
+func _sync_rules() -> void:
+	syncing = true
+	var r := RoomBook.rules_of(room)
+	var cond := String(r["cond"])
+	goal_pick.select(RoomBook.GOALS.find(r["goal"]))
+	goal_pick.disabled = cond == "none"
+	cond_pick.select(RoomBook.CONDS.find(cond))
+	foe_pick.select(maxi(0, rules_foes.find(r["enemy"])))
+	foe_row.visible = cond == "type"
+	var span: Array = RoomBook.COUNT_SPAN.get(cond, [1, 99])
+	count_row.visible = RoomBook.COUNT_SPAN.has(cond)
+	count_spin.min_value = span[0]
+	count_spin.max_value = span[1]
+	count_spin.set_value_no_signal(r["count"])
+	count_unit.text = tr(String(RoomBook.COUNT_UNIT.get(cond, "")))
+	var gi := RoomBook.GIMMICK_KEYS.find(r["gimmick"])
+	gimmick_pick.select(gi + 1)
+	gimmick_note.text = tr(String(game.GIMMICKS[r["gimmick"]][1])) if gi >= 0 else tr("異変のない、ふつうの部屋です。")
+	var warn := RoomBook.rule_warning(room)
+	rules_warn.text = ("⚠ " + tr(warn)) if warn != "" else ""
+	syncing = false
+
+
+# 部屋の一覧に出す、ルールの要約 (なければ "")
+func rules_summary(r: Dictionary) -> String:
+	var rl := RoomBook.rules_of(r)
+	var parts: Array = []
+	if String(rl["cond"]) != "none":
+		var c := tr(String(RoomBook.COND_NAMES[rl["cond"]]))
+		if String(rl["cond"]) == "type":
+			c = tr("%s を倒す") % tr(String(RoomBook.info(String(rl["enemy"]))[1]))
+		if RoomBook.COUNT_SPAN.has(rl["cond"]):
+			c += (" %d %s" % [rl["count"], tr(String(RoomBook.COUNT_UNIT[rl["cond"]]))]).strip_edges(false, true)
+		parts.append(tr("条件") + ": " + c)
+	if String(rl["gimmick"]) != "":
+		parts.append(tr("異変") + ": " + tr(String(game.GIMMICKS[rl["gimmick"]][0])))
+	return "      ".join(parts)
 
 
 # スポナーを選んでいる間だけ出る、中身の設定
@@ -408,6 +605,51 @@ func _build_char_bar(v: Control) -> void:
 	char_bar.visible = false
 
 
+# ゲートを選んでいる間だけ出る、行き先の設定
+func _build_gate_bar(v: Control) -> void:
+	gate_bar = HBoxContainer.new()
+	gate_bar.add_theme_constant_override("separation", 10)
+	_place(v, gate_bar, 24, 794, 1150, 36)
+	_text(gate_bar, "行き先", 18, Color(1.0, 0.95, 0.75))
+	gate_pick = OptionButton.new()
+	gate_pick.add_theme_font_size_override("font_size", 17)
+	gate_pick.custom_minimum_size = Vector2(420, 34)
+	gate_pick.clip_text = true
+	# 部屋の名前は、翻訳しないでそのまま出す (「一覧の次の部屋」だけ、自分で訳して入れる)
+	gate_pick.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	gate_pick.item_selected.connect(func(i: int) -> void:
+		if i >= 0 and i < gate_names.size():
+			gate_brush["to"] = gate_names[i]
+			_sync_gate_note())
+	gate_bar.add_child(gate_pick)
+	gate_note = _text(gate_bar, "", 17, Color(0.75, 1.0, 0.9))
+	gate_bar.visible = false
+
+
+func _fill_gates() -> void:
+	gate_pick.clear()
+	gate_names = [""]
+	gate_pick.add_item(tr("一覧の次の部屋"))
+	for r in RoomBook.rooms:
+		var nm := String(r["name"])
+		if nm != "" and not gate_names.has(nm):
+			gate_names.append(nm)
+			gate_pick.add_item(nm)
+	if not gate_names.has(String(gate_brush["to"])):
+		gate_brush["to"] = ""
+	gate_pick.select(gate_names.find(String(gate_brush["to"])))
+	_sync_gate_note()
+
+
+func _sync_gate_note() -> void:
+	var to := String(gate_brush["to"])
+	if to == "":
+		var at := RoomBook.index_of(String(room.get("name", "")))
+		gate_note.text = tr("(一覧で、この部屋のすぐ下の部屋へ進みます)") if at >= 0 and at + 1 < RoomBook.rooms.size() else tr("(次の部屋がないので、出口と同じ: クリア)")
+	else:
+		gate_note.text = ""
+
+
 func _option(min_size: Vector2) -> OptionButton:
 	var o := OptionButton.new()
 	o.add_theme_font_size_override("font_size", 17)
@@ -458,7 +700,10 @@ func _sync_spawn_bar() -> void:
 	spawn_break.set_pressed_no_signal(spawn_brush["break"])
 	spawn_bar.visible = brush == RoomBook.SPAWNER
 	_sync_char_bar()
-	tip_label.visible = not spawn_bar.visible and not char_bar.visible
+	gate_bar.visible = brush == RoomBook.GATE
+	if gate_bar.visible:
+		_fill_gates()
+	tip_label.visible = not spawn_bar.visible and not char_bar.visible and not gate_bar.visible
 
 
 func _size_spin(max_value: int) -> SpinBox:
@@ -497,6 +742,8 @@ func show_category(c: String) -> void:
 		b.toggle_mode = true
 		b.custom_minimum_size = Vector2(312, 36)
 		b.set_pressed_no_signal(ch == brush)
+		b.mouse_entered.connect(show_detail.bind(ch))
+		b.mouse_exited.connect(func() -> void: show_detail(brush))
 		item_buttons[ch] = b
 
 
@@ -507,8 +754,25 @@ func select_brush(ch: String) -> void:
 	_update_brush()
 
 
+# 置けるものの見た目と説明 (選んだとき・マウスを乗せたとき)
+func show_detail(ch: String) -> void:
+	var item := RoomBook.info(ch)
+	if item.is_empty() or detail_text == null:
+		return
+	detail_preview.show_item(ch, game.player.skin_path if game != null and game.player != null else "")
+	detail_name.text = "%s\n(%s)" % [tr(item[1]), tr(item[2])]
+	detail_text.text = String(RoomBook.DESC.get(ch, ""))
+	var notes: Array = []
+	if RoomBook.AIR_CH.contains(ch):
+		notes.append(tr(RoomBook.NOTE_AIR))
+	if RoomBook.ENEMY_CH.contains(ch):
+		notes.append(tr(RoomBook.NOTE_ENEMY))
+	detail_note.text = "\n".join(notes)
+
+
 func _update_brush() -> void:
 	brush_label.text = tr("置くもの: %s") % tr(RoomBook.info(brush)[1])
+	show_detail(brush)
 	_sync_spawn_bar()
 
 
@@ -521,6 +785,9 @@ func show_hover(c: Vector2i) -> void:
 	if ch == RoomBook.SPAWNER:
 		var sp := RoomBook.spawner_at(room, c.x, c.y)
 		what = tr("スポナー: %s を %d 秒ごと (同時に %d 体まで)") % [tr(RoomBook.info(sp.get("enemy", "s"))[1]), sp.get("every", 6), sp.get("max", 2)]
+	if ch == RoomBook.GATE:
+		var to := String(RoomBook.gate_at(room, c.x, c.y).get("to", ""))
+		what = tr("ゲート: → %s") % (to if to != "" else tr("一覧の次の部屋"))
 	if ch == RoomBook.CHARA:
 		var who := RoomBook.char_at(room, c.x, c.y)
 		what = tr("キャラクター: %s / %s / %s向き") % [who_name(who.get("who", "@")), tr(RoomBook.CHAR_POSE_NAMES[who.get("pose", "stand")]), tr(RoomBook.CHAR_DIR_NAMES[int(who.get("dir", 4))])]
@@ -541,7 +808,7 @@ func _count_text() -> String:
 func _snapshot() -> Dictionary:
 	return {"rows": (room["rows"] as Array).duplicate(), "w": room["w"], "h": room["h"],
 		"air": (room.get("air", []) as Array).duplicate(), "spawners": (room.get("spawners", {}) as Dictionary).duplicate(true),
-		"chars": (room.get("chars", {}) as Dictionary).duplicate(true)}
+		"chars": (room.get("chars", {}) as Dictionary).duplicate(true), "gates": (room.get("gates", {}) as Dictionary).duplicate(true)}
 
 
 func begin_stroke() -> void:
@@ -556,7 +823,12 @@ func stroke(c: Vector2i, erase: bool) -> void:
 	if why != "":
 		status_label.text = tr(why)
 		return
-	if RoomBook.paint(room, c.x, c.y, ch, char_brush if ch == RoomBook.CHARA else spawn_brush, erase):
+	var extra: Dictionary = spawn_brush
+	if ch == RoomBook.CHARA:
+		extra = char_brush
+	elif ch == RoomBook.GATE:
+		extra = gate_brush
+	if RoomBook.paint(room, c.x, c.y, ch, extra, erase):
 		canvas.queue_redraw()
 		show_hover(c)
 
@@ -593,6 +865,7 @@ func clear_all() -> void:
 	room["air"] = []
 	room["spawners"] = {}
 	room["chars"] = {}
+	room["gates"] = {}
 	canvas.queue_redraw()
 	show_hover(Vector2i(-1, -1))
 
@@ -667,6 +940,9 @@ func refresh_list() -> void:
 	else:
 		var r: Dictionary = RoomBook.rooms[selected]
 		info_label.text = tr("広さ %d × %d      敵 %d      置きもの %d") % [r["w"], r["h"], RoomBook.count_of(r, RoomBook.ENEMY_CH), RoomBook.things(r)]
+		var rs := rules_summary(r)
+		if rs != "":
+			info_label.text += "\n" + rs
 
 
 func select_room(i: int) -> void:
@@ -702,6 +978,8 @@ func _sync_fields() -> void:
 	pose_pick.select(maxi(0, RoomBook.POSES.find(room["pose"])))
 	pose_pick.visible = edit_index == OVER
 	pose_label.visible = edit_index == OVER
+	rules_button.visible = edit_index != OVER
+	rules_panel.visible = false
 	syncing = false
 
 
@@ -793,13 +1071,15 @@ func import_code() -> void:
 	if RoomBook.rooms.size() >= RoomBook.MAX_ROOMS:
 		list_note.text = "部屋はこれ以上作れません。使わない部屋を削除してください。"
 		return
-	var r: Dictionary = res["room"]
-	RoomBook.rooms.append(r)
+	var list: Array = res["rooms"]
+	if RoomBook.rooms.size() + list.size() > RoomBook.MAX_ROOMS:
+		list_note.text = "部屋はこれ以上作れません。使わない部屋を削除してください。"
+		return
+	selected = RoomBook.add_imported(list)
 	RoomBook.save_book()
-	selected = RoomBook.rooms.size() - 1
 	code_in.text = ""
 	refresh_list()
-	list_note.text = "共有コードから部屋を読み込みました。"
+	list_note.text = tr("共有コードから部屋を %d 個読み込みました (ゲートでつながっています)。") % list.size() if list.size() > 1 else "共有コードから部屋を読み込みました。"
 
 
 func duplicate_selected() -> void:

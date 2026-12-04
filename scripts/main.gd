@@ -14,6 +14,8 @@ const Lang = preload("res://scripts/lang.gd")
 const Rates = preload("res://scripts/rates.gd")
 const PhotoScript = preload("res://scripts/photo.gd")
 const Motion = preload("res://scripts/motion.gd")
+const Fit = preload("res://scripts/fit.gd")
+const Clips = preload("res://scripts/clips.gd")
 const FaceBook = preload("res://scripts/face_book.gd")
 const RoomBook = preload("res://scripts/room_book.gd")
 const SqueezeScript = preload("res://scripts/squeeze.gd")
@@ -39,6 +41,9 @@ var env: Environment
 var floor_index := 0
 var run_seed := 0
 var force_variant := -1
+var course: Array = []        # この冒険の道のり [[層の番号, 中ボスの種類 (-1 = 決めない)], …]。空ならふつう (Levels.ORDER)
+var course_pos := 0
+var course_var := -1          # いまの層の中ボスの種類 (course から。force_variant があればそちらが先)
 var shot_only: Array = []   # --only=n,r,F,mid4,boss : 撮るスクリーンショットをしぼる
 var respawn_pos := Vector3.ZERO
 var respawn_yaw := 0.0
@@ -66,14 +71,29 @@ var skins: Array = []        # skins フォルダのモデル (絶対パス)
 var skin_index := -1         # -1 = 標準の体
 var skin_busy := false
 var fav_skins: Dictionary = {}   # お気に入りのキャラクター {フォルダ/ファイル名: true}
+var witch_skin := ""             # 泡の魔女に使うモデルの名前 (ファイル名。"" はふだんの魔女。witch_skin.gd)
 var list_open := false           # キャラクターの一覧の画面
 var gallery_mode := false    # ギャラリー (見学室): ゲームオーバーなし
 var gallery_arena := ""      # ギャラリーから来た戦いの場 ("" = 見学室, "mid0".."mid4" = 中ボス, "boss" = 泡の魔女)
 var gallery_back := Vector3.ZERO
 # 部屋づくり / ゲームオーバーの部屋
 var custom_room: Dictionary = {}   # 遊んでいる部屋 (空なら、ふつうの層)
+var room_home: Dictionary = {}   # 部屋づくりで最初に入った部屋 (ゲートでほかの部屋へ進んだあと、クリアしたら戻る)
+# 部屋づくりの部屋のルール (room_book.gd の "rules")。倒した敵・集めた鍵・割った泡・時間を、部屋に入るたびに数えなおす
+const KILL_CH := {"slime.gd": "s", "mid_slime.gd": "d", "mage.gd": "m", "crab.gd": "K", "jelly.gd": "J", "bat.gd": "Z", "fairy.gd": "L",
+	"sheep.gd": "w", "golem.gd": "G", "giant_slime.gd": "H", "dragon.gd": "N", "jelly_queen.gd": "Y", "octo_boss.gd": "}"}
+const FOE_KEYS := ["s", "d", "m", "K", "J", "Z", "fy", "sh", "X", "B"]    # level.spawned の、敵が入っているキー
+var room_kills := {}          # 倒した敵 {マップの記号: 数}
+var room_killed := {}         # 倒した敵のノード {instance_id: true}
+var room_foes: Array = []     # はじめに置いてあった敵 (「すべて倒す」の判定)
+var room_keys := 0            # この部屋で集めた虹のしずく
+var room_pops0 := 0           # この部屋に入ったときの stat_pops
+var room_time := 0.0
+var room_met := false         # 条件を満たした (一度満たしたら、そのまま)
+var room_back_mode := ""      # ゲームオーバーの部屋に入る前の部屋のモード ("play"。そこから、はじめの部屋へ戻る)
 var room_play := ""           # "" ふつう / "test" 編集から試遊 / "play" 一覧から / "over" ゲームオーバー / "over_test" ゲームオーバーの部屋の試し見
 var ending := false           # ゲームオーバーの部屋にいる
+var ending_props: Array = []  # 包まれ方の相手 (スライム・クラゲ)。見学で抜けるときに片づける
 var ending_t := 0.0
 var ending_say := false       # この間だけ、ゲームオーバーの部屋でもメッセージを出す
 var rooms_open := false       # 部屋づくりの画面
@@ -93,14 +113,15 @@ var tower_fails := 0          # この冒険で泡の大塔に失敗した回数
 #   drain_pct  : 閉じ込め中の気力の減り (%)。100 = ふつう、0 = 減らない、大きいほど速い (上限は player.DRAIN_PCT_MAX)
 #   stack      : 泡効果の累積 0 オフ / 1 オン (同じ泡をもう一度受けると、残り時間が足される)
 #   slime_hold : スライムの自動解放 0 オン (少したつと吐き出される) / 1 オフ (もがいて抜け出すまで中のまま)
-#   fav_enemy  : よく出る敵 0 標準 / 1〜 rates.gd の ENEMIES の順。fav_enemy_rate : 0 少し多め / 1 多め / 2 そればかり
-#   fav_kind   : よく出る泡 0 標準 / 1〜 rates.gd の KINDS の順。  fav_kind_rate  : 同上
+#   fav_enemy_rate : よく出る敵 (いくつでも選べる。favs["enemy"]) の割合 0 少し多め / 1 多め / 2 そればかり
+#   fav_kind_rate  : よく出る泡 (favs["kind"]) の割合。同上
 #   mimic      : 中泡スライム入りの罠泡 0 なし / 1 ふつう / 2 多い (次に作る層から)
+#   course     : 冒険の道のり 0 ふつう / 1 ハード (層の間に中ボス) / 2 ボスラッシュ (中ボス全員 → 魔女)。ホーム画面で選ぶ。「ゲーム開始」で決まる (make_course)
 #   meter      : ゲージの呼び方 0 気力 / 1 酸素 (文の差し替えは wording.gd)
-#   water_look : 酸素のときの水の泡の見た目 0 頭まで / 1 腰まで / 2 オフ
+#   water_look : 酸素のときの水の泡の見た目 0 頭まで / 1 腰まで / 2 オフ / 3 満タン (画面では 頭まで・腰まで・満タン・オフ の順) / 3 満タン (画面では 頭まで・腰まで・満タン・オフ の順)
 const OPT_DEFAULTS := {"stick_time": 0, "boss": 1, "enemies": 1, "traps": 1, "film": 1, "drain_pct": 100,
-	"stack": 0, "slime_hold": 0, "fav_enemy": 0, "fav_enemy_rate": 1, "fav_kind": 0, "fav_kind_rate": 1,
-	"mimic": 1, "meter": 0, "water_look": 0,
+	"stack": 0, "slime_hold": 0, "fav_enemy_rate": 1, "fav_kind_rate": 1,
+	"mimic": 1, "meter": 0, "water_look": 0, "course": 0,
 	"squeeze_time": 0, "squeeze_input": 0, "drop_style": 0, "slime_ring": 0, "wall_wait": 8, "gameover": 0,
 	"fragile_sec": 2, "stone_sec": 7, "hints": 0, "bgm_vol": 100, "se_vol": 100}
 var opts: Dictionary = OPT_DEFAULTS.duplicate()
@@ -108,11 +129,15 @@ var rates: Dictionary = {}    # 出現率の高度な設定 (rates.gd。settings
 var rates_rev := 0            # 出現率を変えた回数 (覚えている一覧を作り直す合図)
 var bans: Dictionary = {}     # 出禁の泡 {種類: true} (settings.cfg の [bans])
 var bans_open := false        # オプションの中の「出る泡・出禁の泡」の画面
+var favs := {"enemy": {}, "kind": {}}   # よく出る敵 {記号: true}・よく出る泡 {種類: true} (settings.cfg の [favs]。いくつでも選べる)
+var favs_open := false        # オプションの中の「よく出る敵・泡」の画面
 var item_keep: Dictionary = {}   # 敗北して戻されるときに戻すアイテムの数 (keep_items)
 var options_open := false
 var rates_open := false       # オプションの中の「出現率の高度な設定」の画面
 var motion_open := false      # オプションの中の「モーションの設定」の画面
 var face_open := false        # オプションの中の「表情の設定」の画面
+var clips_open := false       # オプションの中の「タイムラインの動き」の画面
+var fit_open := false         # オプションの中の「泡のあわせ方」の画面 (モデルの大きさ・泡の大きさと位置)
 var lines_open := false       # オプションの中の「セリフの変更」の画面
 var say_next: Dictionary = {}   # ひとりごと: 場面ごとの、次に言えるようになる時刻
 
@@ -138,6 +163,11 @@ func _ready() -> void:
 			run_seed = int(a.split("=")[1])
 		elif a.begins_with("--only="):
 			shot_only = Array(a.split("=")[1].split(","))
+		elif a.begins_with("--speed="):
+			# 自動テストを N 倍の速さで流す (時間の進みと物理をまとめて速める。1 より大きい値だけ)
+			var sp := clampf(float(a.split("=")[1]), 1.0, 4.0)
+			Engine.time_scale = sp
+			Engine.max_physics_steps_per_frame = int(8.0 * sp)
 		elif a.begins_with("--autotest") or a.begins_with("--playtest") or a.begins_with("--gentest") or a.begins_with("--perftest") or a.begins_with("--skintest"):
 			mode = a.split("=")[0]
 			mode_arg = a.split("=", true, 1)[1] if a.contains("=") else ""
@@ -151,11 +181,15 @@ func _ready() -> void:
 	if mode == "":
 		LineBook.load_file(Lang.EN)
 		Motion.load_book()
+		Fit.load_book()
+		Clips.load_book()
 		FaceBook.load_book()
 		RoomBook.load_book()
 	else:
 		LineBook.clear_all()
 		Motion.book.clear()
+		Fit.book.clear()
+		Clips.book.clear()
 		FaceBook.book.clear()
 		RoomBook.rooms.clear()
 		RoomBook.over = {}
@@ -176,6 +210,7 @@ func _ready() -> void:
 	player.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(player)
 	player.motion = Motion.set_for(Motion.STANDARD_KEY)
+	player.fit = Fit.set_for(Fit.key_of(""))
 
 	hud = HudScript.new()
 	hud.game = self
@@ -191,6 +226,11 @@ func _ready() -> void:
 	_enter_title()
 	if mode == "":
 		_load_settings()
+		if RoomBook.go_edit_over:
+			# ギャラリーのゲームオーバーの部屋から来た: 部屋づくりで、その部屋の編集を開く
+			RoomBook.go_edit_over = false
+			open_rooms(true)
+			hud.room_editor.edit_over()
 	else:
 		_update_skin_label()
 	if mode == "--skintest":
@@ -203,38 +243,50 @@ func _ready() -> void:
 		if mode_arg == "quick":
 			_playtest_quick()
 		elif mode_arg == "new":
-			_playtest_batch18()
+			_playtest_batch24()
 		elif mode_arg == "prev":
-			_playtest_batch17()
+			_playtest_batch23()
 		elif mode_arg == "prev2":
-			_playtest_batch16()
+			_playtest_batch22()
 		elif mode_arg == "prev3":
-			_playtest_batch15()
+			_playtest_batch21()
 		elif mode_arg == "prev4":
-			_playtest_batch14()
+			_playtest_batch20()
 		elif mode_arg == "prev5":
-			_playtest_batch13()
+			_playtest_batch19()
 		elif mode_arg == "prev6":
-			_playtest_batch12()
+			_playtest_batch18()
 		elif mode_arg == "prev7":
-			_playtest_batch11()
+			_playtest_batch17()
 		elif mode_arg == "prev8":
-			_playtest_batch10()
+			_playtest_batch16()
 		elif mode_arg == "prev9":
-			_playtest_batch9()
+			_playtest_batch15()
 		elif mode_arg == "prev10":
-			_playtest_batch8()
+			_playtest_batch14()
 		elif mode_arg == "prev11":
-			_playtest_batch7()
+			_playtest_batch13()
 		elif mode_arg == "prev12":
-			_playtest_batch6()
+			_playtest_batch12()
 		elif mode_arg == "prev13":
-			_playtest_batch5()
+			_playtest_batch11()
 		elif mode_arg == "prev14":
-			_playtest_batch4()
+			_playtest_batch10()
 		elif mode_arg == "prev15":
-			_playtest_batch3()
+			_playtest_batch9()
 		elif mode_arg == "prev16":
+			_playtest_batch8()
+		elif mode_arg == "prev17":
+			_playtest_batch7()
+		elif mode_arg == "prev18":
+			_playtest_batch6()
+		elif mode_arg == "prev19":
+			_playtest_batch5()
+		elif mode_arg == "prev20":
+			_playtest_batch4()
+		elif mode_arg == "prev21":
+			_playtest_batch3()
+		elif mode_arg == "prev22":
 			_playtest_new()
 		elif mode_arg == "lang":
 			_playtest_lang()
@@ -287,7 +339,10 @@ func floor_seed(i: int) -> int:
 # 層の設定 ("variants" の層は種で1つ選ぶ)
 func floor_def(i: int) -> Dictionary:
 	if not custom_room.is_empty():
-		return RoomBook.make_def(custom_room, ending)
+		var rd: Dictionary = RoomBook.make_def(custom_room, ending or gallery_arena == "over")
+		if gallery_arena == "over":
+			rd["gallery_arena"] = true     # ギャラリーへ戻る光を置く
+		return rd
 	if gallery_mode:
 		if gallery_arena != "":
 			return _arena_def(gallery_arena)
@@ -295,9 +350,50 @@ func floor_def(i: int) -> Dictionary:
 	var d: Dictionary = Levels.FLOORS[i]
 	if d.has("variants"):
 		var vs: Array = d["variants"]
-		var vi := force_variant if force_variant >= 0 else floor_seed(i) % vs.size()
+		var vi := force_variant if force_variant >= 0 else (course_var if course_var >= 0 else floor_seed(i) % vs.size())
 		return vs[vi % vs.size()]
 	return d
+
+
+# ---- 冒険の道のり (オプションの「冒険の道のり」) ----
+#  ふつう       : 第1層 → 第2層 → 中ボス → 第3層 → 泡の大塔 → 魔女
+#  ハード       : 第1層 → 中ボス → 第2層 → 中ボス → 泡の大塔 → 中ボス → 第3層 → 魔女 (中ボスは 3 体とも別の種類。冒険の種で決まる)
+#  ボスラッシュ : 中ボスと続けて戦う (全 6 体。戦う順は冒険の種でランダムに決まる) → 魔女
+
+static func make_course(kind: int, seed_value: int) -> Array:
+	var n: int = (Levels.FLOORS[2]["variants"] as Array).size()
+	if kind == 1 or kind == 2:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = seed_value
+		var ids: Array = range(n)
+		for i in range(n - 1, 0, -1):
+			var j := rng.randi_range(0, i)
+			var tmp = ids[i]
+			ids[i] = ids[j]
+			ids[j] = tmp
+		if kind == 1:
+			return [[0, -1], [2, ids[0]], [1, -1], [2, ids[1]], [Levels.TOWER, -1], [2, ids[2]], [3, -1], [4, -1]]
+		var out: Array = []
+		for v in ids:
+			out.append([2, v])
+		out.append([4, -1])
+		return out
+	return []
+
+
+# 新しい冒険のはじめ: 道のりを決めて、最初の層の番号を返す
+func begin_course() -> int:
+	course = make_course(opt("course"), run_seed)
+	course_pos = 0
+	course_var = -1
+	if course.is_empty():
+		return 0
+	course_var = int(course[0][1])
+	return int(course[0][0])
+
+
+func course_name() -> String:
+	return ["ふつう", "ハード", "ボスラッシュ"][clampi(opt("course"), 0, 2)] if not course.is_empty() else "ふつう"
 
 
 # ギャラリーから行く中ボス / ラスボスの戦いの場 (本来の層の地図そのまま。力尽きない)
@@ -368,6 +464,13 @@ func gallery_travel(a: String, back: Vector3 = Vector3.INF) -> void:
 	player.hp = player.max_hp
 	var was := gallery_arena
 	gallery_arena = a
+	# ゲームオーバーの部屋 (見学): 部屋づくりで決めたゲームオーバーの部屋をそのまま開く。出るときは片づける
+	if was == "over":
+		_gallery_over_release()
+	if a == "over":
+		custom_room = RoomBook.over_room()
+	elif was == "over":
+		custom_room = {}
 	if a != "" and back != Vector3.INF:
 		gallery_back = back
 	load_floor(_arena_floor(a))
@@ -376,7 +479,12 @@ func gallery_travel(a: String, back: Vector3 = Vector3.INF) -> void:
 	await hud.fade_to(0.0, 0.5)
 	player.frozen = false
 	state = PLAY
-	if a != "":
+	if a == "over":
+		hud.show_banner(floor_title(level.def))
+		message("ゲームオーバーの部屋 (見学)。Enter : 部屋で決めた包まれ方になる / 抜ける
+X : 分身を置く  Z : 分身を片づける  C : 泡を全解除  K : キャラクター切り替え  1〜9 : 好きな泡  Tab : この部屋を部屋づくりで編集
+泡の中の分身を何体も並べれば、全滅の場面も作れる。T → 1 でギャラリーへ戻る", 12.0)
+	elif a != "":
 		_floor_intro()
 	else:
 		hud.show_banner(floor_title(level.def))
@@ -508,7 +616,10 @@ func load_floor(i: int) -> void:
 	event_text = ""
 	_pick_gimmick(i, def)
 	if def.get("custom_room", false):
-		gimmick = ""
+		# 部屋づくりの部屋は、部屋のルールで決めた異変だけ (出禁にした泡の香りは、異変なし)
+		gimmick = String(def.get("gimmick", ""))
+		if not GIMMICKS.has(gimmick) or bans.has(gimmick):
+			gimmick = ""
 	env.ambient_light_color = def["ambient"]
 	env.fog_light_color = def["fog"]
 	env.background_color = (def["fog"] as Color).darkened(0.3)
@@ -533,8 +644,129 @@ func load_floor(i: int) -> void:
 	player.place(level.start_pos, respawn_yaw)
 	item_keep = {}
 	keep_items()
+	_reset_room_rules()
 	hud.set_floor(floor_title(def))
 	sfx.play_bgm(def["bgm"])
+
+
+# ---- 部屋づくりの部屋のルール (ゴール・次へ進む条件) ----
+
+# 敵を倒した (各敵のスクリプトから)。n = 倒された敵
+func add_kill(n: Node = null) -> void:
+	stat_kills += 1
+	if n == null or not is_instance_valid(n):
+		return
+	room_killed[n.get_instance_id()] = true
+	var sc: Script = n.get_script()
+	var ch := String(KILL_CH.get(sc.resource_path.get_file() if sc != null else "", ""))
+	if ch != "":
+		room_kills[ch] = int(room_kills.get(ch, 0)) + 1
+
+
+func _reset_room_rules() -> void:
+	room_kills = {}
+	room_killed = {}
+	room_foes = []
+	room_keys = 0
+	room_pops0 = stat_pops
+	room_time = 0.0
+	room_met = false
+	if level == null or not level.def.get("custom_room", false):
+		return
+	for k in FOE_KEYS:
+		for n in level.spawned.get(k, []):
+			room_foes.append(n)
+
+
+# 遊んでいる部屋に、守るべき条件があるか (ゲームオーバーの部屋・ギャラリーにはない)
+func room_ruled() -> bool:
+	if ending or gallery_mode or (room_play != "play" and room_play != "test") or custom_room.is_empty():
+		return false
+	return String(RoomBook.rules_of(custom_room)["cond"]) != "none"
+
+
+# 出口・ゲートが閉じているか
+func room_locked() -> bool:
+	return room_ruled() and not room_met
+
+
+# 条件の [いまの数, 必要な数]
+func room_progress() -> Array:
+	var r := RoomBook.rules_of(custom_room)
+	match String(r["cond"]):
+		"all":
+			var left := 0
+			for n in room_foes:
+				if not is_instance_valid(n) or room_killed.has(n.get_instance_id()) or n.is_queued_for_deletion():
+					continue
+				var gone = n.get("dead")     # ボスは倒れても少しの間ノードが残る
+				if not (gone is bool and gone):
+					left += 1
+			return [room_foes.size() - left, room_foes.size()]
+		"type":
+			return [mini(int(room_kills.get(String(r["enemy"]), 0)), int(r["count"])), int(r["count"])]
+		"keys":
+			return [mini(room_keys, int(r["count"])), int(r["count"])]
+		"pop":
+			return [mini(stat_pops - room_pops0, int(r["count"])), int(r["count"])]
+		"time":
+			return [mini(int(room_time), int(r["count"])), int(r["count"])]
+	return [0, 0]
+
+
+# 条件の文 (進み具合つき。訳したもの)。条件がなければ ""
+func room_rule_text() -> String:
+	if not room_ruled():
+		return ""
+	var r := RoomBook.rules_of(custom_room)
+	var pr := room_progress()
+	if room_met:
+		return tr("条件を達成した!")
+	match String(r["cond"]):
+		"all":
+			return tr("部屋の敵をすべて倒す  %d / %d") % pr
+		"type":
+			return tr("%s を倒す  %d / %d") % [tr(String(RoomBook.info(String(r["enemy"]))[1])), pr[0], pr[1]]
+		"keys":
+			return tr("虹のしずくを集める  %d / %d") % pr
+		"pop":
+			return tr("シャボン玉を割る  %d / %d") % pr
+		"time":
+			return tr("生き残る  %d / %d 秒") % pr
+	return ""
+
+
+func _tick_room_rules(delta: float) -> void:
+	if not room_ruled() or room_met:
+		return
+	room_time += delta
+	var pr := room_progress()
+	if pr[1] <= 0 or pr[0] < pr[1]:
+		return
+	room_met = true
+	sfx.play("clear", -4.0)
+	var r := RoomBook.rules_of(custom_room)
+	if String(r["goal"]) == "clear":
+		notice("条件を達成した! この部屋をクリアした。", 3.0)
+		_room_goal_reached()
+	else:
+		notice("条件を達成した! 出口が開いた。", 4.0)
+
+
+# 「条件を満たすとすぐ終わる」ゴール: ゲートがあれば最初のゲートの先へ、なければクリア
+func _room_goal_reached() -> void:
+	var gates: Dictionary = custom_room.get("gates", {})
+	if not gates.is_empty():
+		var ks: Array = gates.keys()
+		ks.sort()
+		room_gate(gates[ks[0]])
+	else:
+		_room_cleared()
+
+
+# 出口やゲートに近づいたときの、閉じている理由
+func room_lock_text() -> String:
+	return tr("出口はまだ閉じている…  %s") % room_rule_text()
 
 
 # ---- オプション ----
@@ -567,7 +799,7 @@ func apply_meter() -> void:
 func gen_cfg(cfg: Dictionary) -> Dictionary:
 	var c := cfg
 	var base: Dictionary = cfg.get("enemies", {})
-	var table: Dictionary = Rates.enemy_table(base, rates.get("enemy", {}), _fav("fav_enemy", Rates.ENEMIES), _fav_share("fav_enemy_rate"))
+	var table: Dictionary = Rates.enemy_table(base, rates.get("enemy", {}), fav_keys("enemy"), _fav_share("fav_enemy_rate"))
 	if table != base:
 		c = cfg.duplicate(true)
 		c["enemies"] = table
@@ -576,9 +808,43 @@ func gen_cfg(cfg: Dictionary) -> Dictionary:
 
 # ---- 出現率 ----
 
-func _fav(k: String, list: Array) -> String:
-	var i := opt(k)
-	return String(list[i - 1]) if i >= 1 and i <= list.size() else ""
+# よく出る敵 ("enemy") / 泡 ("kind") に選んだもの (rates.gd の並びの順)
+func fav_keys(group: String) -> Array:
+	var chosen: Dictionary = favs[group]
+	var list: Array = Rates.ENEMIES if group == "enemy" else Rates.KINDS
+	return list.filter(func(k: String) -> bool: return chosen.has(k))
+
+
+func set_fav(group: String, key: String, on: bool) -> void:
+	var chosen: Dictionary = favs[group]
+	if not (Rates.ENEMIES if group == "enemy" else Rates.KINDS).has(key) or chosen.has(key) == on:
+		return
+	if on:
+		chosen[key] = true
+	else:
+		chosen.erase(key)
+	_favs_changed()
+
+
+func clear_favs(group: String) -> void:
+	(favs[group] as Dictionary).clear()
+	_favs_changed()
+
+
+func _favs_changed() -> void:
+	rates_rev += 1
+	if OS.get_cmdline_user_args().is_empty():
+		_save_settings()
+
+
+func open_favs(on: bool, group: String = "kind") -> void:
+	if on == favs_open or not options_open:
+		return
+	favs_open = on
+	if on:
+		hud.fav_group = group
+	sfx.play("click")
+	hud.show_screen("favs" if on else "options")
 
 
 func _fav_share(k: String) -> float:
@@ -587,7 +853,7 @@ func _fav_share(k: String) -> float:
 
 # target (rates.gd の TARGETS) が使う泡の一覧。base は層ごとの標準の一覧。出禁の泡はここで抜く
 func bubble_kinds(target: String, base: Array) -> Array:
-	var out: Array = Rates.kinds(base, rates.get(target, {}), _fav("fav_kind", Rates.KINDS), _fav_share("fav_kind_rate"))
+	var out: Array = Rates.kinds(base, rates.get(target, {}), fav_keys("kind"), _fav_share("fav_kind_rate"))
 	if bans.is_empty():
 		return out
 	var left := Rates.without(out, bans)
@@ -656,7 +922,7 @@ func open_bans(on: bool) -> void:
 
 # 泡の種類を指定しているか (決まった泡を使う撃ち方も、指定に合わせる)
 func custom_kinds(target: String) -> bool:
-	return Rates.total(rates.get(target, {})) > 0.0 or _fav("fav_kind", Rates.KINDS) != ""
+	return Rates.total(rates.get(target, {})) > 0.0 or not (favs["kind"] as Dictionary).is_empty()
 
 
 func set_rate(group: String, key: String, v: int) -> void:
@@ -728,9 +994,42 @@ func open_face(on: bool) -> void:
 	hud.show_screen("face" if on else "options")
 
 
+func open_fit(on: bool) -> void:
+	if not options_open or on == fit_open:
+		return
+	fit_open = on
+	if not on:
+		hud.fit_editor.close()
+	sfx.play("click")
+	hud.show_screen("fit" if on else "options")
+
+
+# 変えた泡のあわせ方を覚えて保存する (自動テスト中は保存しない)
+func save_fit() -> void:
+	Fit.remember(Fit.key_of(player.skin_path), player.fit, OS.get_cmdline_user_args().is_empty())
+
+
 # 変えた動きを覚えて保存する (自動テスト中は保存しない)
 func save_motion() -> void:
 	Motion.remember(Motion.key_of(player.skin_path), player.motion, OS.get_cmdline_user_args().is_empty())
+
+
+func open_clips(on: bool) -> void:
+	if not options_open or on == clips_open:
+		return
+	clips_open = on
+	if not on:
+		hud.clip_editor.close()
+	sfx.play("click")
+	hud.show_screen("clips" if on else "options")
+
+
+# 変えたタイムラインの動きを覚えて保存する (自動テスト中は保存しない)。key = モデルの保存名 (魔女のモデルの組も、ここで保存する)
+func save_clips(key: String = "", cset: Dictionary = {}) -> void:
+	if key == "":
+		key = Clips.key_of(player.skin_path)
+		cset = player.clips
+	Clips.remember(key, cset, OS.get_cmdline_user_args().is_empty())
 
 
 func open_lines(on: bool) -> void:
@@ -787,6 +1086,7 @@ func _load_settings() -> void:
 		read_options(cf)
 		hud.sync_options()
 		var want := String(cf.get_value("player", "skin", ""))
+		witch_skin = String(cf.get_value("player", "witch_skin", ""))
 		player.first_person = bool(cf.get_value("player", "first_person", false))
 		player.cam_dist = clampf(float(cf.get_value("player", "cam_dist", 5.0)), player.CAM_MIN, player.CAM_MAX)
 		fav_skins.clear()
@@ -814,6 +1114,21 @@ func read_options(cf: ConfigFile) -> void:
 		for k in cf.get_section_keys("rates"):
 			saved[k] = cf.get_value("rates", k)
 	rates = Rates.sanitize(saved)
+	# よく出る敵・泡 (v1.6 までは 1 つだけ選ぶ設定 fav_enemy / fav_kind だった → その 1 つを引き継ぐ)
+	for g in ["enemy", "kind"]:
+		var list: Array = Rates.ENEMIES if g == "enemy" else Rates.KINDS
+		var key := "enemies" if g == "enemy" else "kinds"
+		var chosen := {}
+		if cf.has_section_key("favs", key):
+			var saved_list = cf.get_value("favs", key, [])
+			for k in (saved_list if saved_list is Array else []):
+				if list.has(k):
+					chosen[k] = true
+		else:
+			var old := int(cf.get_value("options", "fav_enemy" if g == "enemy" else "fav_kind", 0))
+			if old >= 1 and old <= list.size():
+				chosen[list[old - 1]] = true
+		favs[g] = chosen
 	bans.clear()
 	for k in cf.get_value("bans", "kinds", []):
 		if Rates.BANNABLE.has(k):
@@ -832,8 +1147,11 @@ func _save_settings() -> void:
 	for k in rates:
 		cf.set_value("rates", k, rates[k])
 	cf.set_value("bans", "kinds", bans.keys())
+	cf.set_value("favs", "enemies", fav_keys("enemy"))
+	cf.set_value("favs", "kinds", fav_keys("kind"))
 	cf.set_value("player", "skin", String(skins[skin_index]).get_file() if skin_index >= 0 else "")
 	cf.set_value("player", "favorites", fav_skins.keys())
+	cf.set_value("player", "witch_skin", witch_skin)
 	cf.set_value("player", "first_person", player.first_person)
 	cf.set_value("player", "cam_dist", player.cam_dist)
 	cf.save(SETTINGS_PATH)
@@ -901,6 +1219,23 @@ func current_skin() -> String:
 	return String(skins[skin_index]) if skin_index >= 0 and skin_index < skins.size() else ""
 
 
+# 魔女のモデルのファイル (絶対パス)。ふだんの魔女 / 見つからないときは ""
+func witch_skin_path() -> String:
+	if witch_skin == "":
+		return ""
+	for p in SkinLoader.list_skins():
+		if Motion.key_of(String(p)) == witch_skin:
+			return String(p)
+	return ""
+
+
+# 泡の魔女に使うモデルを決める ("" でふだんの魔女に戻す)
+func set_witch_skin(path: String) -> void:
+	witch_skin = "" if path == "" else Motion.key_of(path)
+	if OS.get_cmdline_user_args().is_empty():
+		_save_settings()
+
+
 # 一覧で選んだキャラクターに切り替える ("" は標準の体)
 func choose_skin(path: String) -> String:
 	if skin_busy:
@@ -923,7 +1258,7 @@ func set_favorite(key: String, on: bool) -> void:
 
 # ホーム画面・ポーズ・オプションから開く。閉じると元の画面へ
 func open_skin_list(on: bool) -> void:
-	if on == list_open or (state != TITLE and state != PAUSE) or motion_open or face_open or lines_open or rates_open or bans_open:
+	if on == list_open or (state != TITLE and state != PAUSE) or motion_open or face_open or fit_open or clips_open or lines_open or rates_open or bans_open or favs_open:
 		return
 	list_open = on
 	sfx.play("click")
@@ -1058,6 +1393,13 @@ func start_game() -> void:
 	hud.show_screen("")
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if gallery_mode:
+		course = []            # ギャラリーは道のりを使わない
+		course_var = -1
+	else:
+		var first := begin_course()
+		if not course.is_empty() and (first != floor_index or course_var >= 0 or floor_index != 0):
+			load_floor(first)
 	player.place(level.start_pos, level.start_yaw)
 	state = PLAY
 	sfx.play("pickup")
@@ -1069,6 +1411,8 @@ func start_gallery() -> void:
 	if state != TITLE:
 		return
 	gallery_mode = true
+	course = []
+	course_var = -1
 	load_floor(0)
 	start_game()
 
@@ -1094,11 +1438,20 @@ func next_floor() -> void:
 		# ギャラリーの戦いの場で中ボスを倒した → 魔法陣でギャラリーへ戻る
 		gallery_travel("")
 		return
-	var at := Levels.ORDER.find(floor_index)
-	if at < 0 or at + 1 >= Levels.ORDER.size():
-		show_clear()
-		return
-	var to: int = Levels.ORDER[at + 1]
+	var to := -1
+	if not course.is_empty():
+		if course_pos + 1 >= course.size():
+			show_clear()
+			return
+		course_pos += 1
+		to = int(course[course_pos][0])
+		course_var = int(course[course_pos][1])
+	else:
+		var at := Levels.ORDER.find(floor_index)
+		if at < 0 or at + 1 >= Levels.ORDER.size():
+			show_clear()
+			return
+		to = Levels.ORDER[at + 1]
 	state = TRANSITION
 	photo.reset_camera()
 	player.frozen = true
@@ -1282,7 +1635,7 @@ func restart_run() -> void:
 	player.shield = 0
 	player.spread_t = 0.0
 	player.hp = player.max_hp
-	load_floor(0)
+	load_floor(begin_course())
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	state = PLAY
@@ -1294,6 +1647,9 @@ func retry() -> void:
 		return
 	choosing = false
 	if lives <= 0:
+		if room_play == "play" and not room_home.is_empty():
+			restart_room("play", room_home)
+			return
 		restart_run()
 		return
 	hud.show_screen("")
@@ -1389,7 +1745,8 @@ func show_clear() -> void:
 		rank = "A  泡まみれの冒険者"
 	if stat_defeats > 2 or stat_captures > 40:
 		rank = "B  シャボン玉のお気に入り"
-	var text := tr("クリアタイム   %d分 %02d秒\n閉じ込められた回数   %d 回\n自力で脱出した回数   %d 回\n割ったシャボン玉   %d 個\n倒した敵   %d 体\n力尽きた回数   %d 回\n迷宮の種   %d\n\nランク :  %s") % [m, s, stat_captures, stat_escapes, stat_pops, stat_kills, stat_defeats, run_seed, tr(rank)]
+	var text := tr("コース   %s\n") % tr(course_name()) if not course.is_empty() else ""
+	text += tr("クリアタイム   %d分 %02d秒\n閉じ込められた回数   %d 回\n自力で脱出した回数   %d 回\n割ったシャボン玉   %d 個\n倒した敵   %d 体\n力尽きた回数   %d 回\n迷宮の種   %d\n\nランク :  %s") % [m, s, stat_captures, stat_escapes, stat_pops, stat_kills, stat_defeats, run_seed, tr(rank)]
 	hud.set_clear_stats(text)
 	hud.show_screen("clear")
 	sfx.play("clear")
@@ -1407,6 +1764,7 @@ func set_pause(on: bool) -> void:
 	elif not on and state == PAUSE:
 		options_open = false
 		rates_open = false
+		favs_open = false
 		state = PLAY
 		# 撮影で時間を止めていたら、止めたまま戻る
 		get_tree().paused = photo.frozen
@@ -1494,14 +1852,20 @@ func _input(event: InputEvent) -> void:
 		if event.is_action_pressed("pause"):
 			if motion_open:
 				open_motion(false)
+			elif clips_open:
+				open_clips(false)
 			elif face_open:
 				open_face(false)
+			elif fit_open:
+				open_fit(false)
 			elif lines_open:
 				open_lines(false)
 			elif rates_open:
 				open_rates(false)
 			elif bans_open:
 				open_bans(false)
+			elif favs_open:
+				open_favs(false)
 			else:
 				open_options(false)
 			get_viewport().set_input_as_handled()
@@ -1532,6 +1896,10 @@ func _input(event: InputEvent) -> void:
 			elif ending and key and event.is_action_pressed("confirm"):
 				if ending_t >= ENDING_WAIT:
 					ending_confirm()
+			elif gallery_arena == "over" and key and event.is_action_pressed("confirm"):
+				gallery_over_pose()
+			elif gallery_arena == "over" and key and event.physical_keycode == KEY_TAB:
+				gallery_over_to_editor()
 			elif key and photo.handle_key(event.physical_keycode):
 				get_viewport().set_input_as_handled()
 			elif event.is_action_pressed("view"):
@@ -1683,7 +2051,7 @@ func warp_keep(pos: Vector3, yaw: float) -> void:
 
 # 力尽きない見学の部屋にいる (ギャラリー / 部屋づくりの部屋)。分身や泡の解除が使える
 func sandbox() -> bool:
-	return gallery_mode or room_play == "test" or room_play == "play"
+	return gallery_mode or room_play == "test"
 
 
 # タイトル画面から開く / もどる
@@ -1695,6 +2063,17 @@ func open_rooms(on: bool) -> void:
 	rooms_open = on
 	sfx.play("click")
 	hud.show_screen("rooms" if on else "title")
+
+
+# 部屋を遊びはじめる (やりなおす) ときの数え直し
+func _reset_room_stats() -> void:
+	tower_fails = 0
+	stat_time = 0.0
+	stat_captures = 0
+	stat_escapes = 0
+	stat_pops = 0
+	stat_kills = 0
+	stat_defeats = 0
 
 
 # 部屋に入るときの持ち物
@@ -1717,9 +2096,12 @@ func play_room(data: Dictionary, mode: String) -> void:
 		return
 	rooms_open = false
 	custom_room = checked
+	room_home = checked.duplicate(true)
 	room_play = mode
+	room_back_mode = ""
 	ending = mode == "over_test"
 	_fresh_items()
+	_reset_room_stats()
 	load_floor(0)
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -1730,6 +2112,16 @@ func play_room(data: Dictionary, mode: String) -> void:
 		hud.show_screen("")
 		sfx.play("pickup")
 		_floor_intro()
+		_announce_rules()
+
+
+# 条件のある部屋に入ったとき、その条件を知らせる
+func _announce_rules() -> void:
+	if not room_ruled():
+		return
+	var clear: bool = String(RoomBook.rules_of(custom_room)["goal"]) == "clear"
+	var tail := tr("条件を満たすと、すぐクリアになる。") if clear else tr("条件を満たすと、出口とゲートが開く。")
+	notice(tr("この部屋の条件:  %s") % room_rule_text() + "\n" + tail, 6.0)
 
 
 # 部屋から、部屋づくりの画面へもどる
@@ -1749,7 +2141,9 @@ func _leave_room() -> void:
 	player.situation_override = ""
 	player.clear_effects()
 	custom_room = {}
+	room_home = {}
 	room_play = ""
+	room_back_mode = ""
 	ending = false
 	ending_witch = false
 
@@ -1765,12 +2159,52 @@ func _room_cleared() -> void:
 	await hud.fade_to(1.0, 0.4)
 	for s in get_tree().get_nodes_in_group("shot"):
 		s.queue_free()
+	# ゲートでほかの部屋へ進んでいたら、最初に入った部屋にもどる
+	if not room_home.is_empty():
+		custom_room = room_home.duplicate(true)
 	load_floor(0)
 	await hud.fade_to(0.0, 0.4)
 	player.frozen = false
 	state = PLAY
 	hud.show_banner("クリア!")
-	message("出口にたどり着いた! 部屋をはじめの状態にもどした。(ESC → 部屋づくりにもどる)", 6.0)
+	notice("出口にたどり着いた! 部屋をはじめの状態にもどした。(ESC → 部屋づくりにもどる)", 6.0)
+	_announce_rules()
+
+
+# ゲートのラベル (「→ 行き先の部屋の名前」)。行き先がないときは出口と同じ
+func gate_label(cfg: Dictionary) -> String:
+	var tgt := RoomBook.gate_target(custom_room, cfg)
+	if tgt.is_empty():
+		return "ゲート
+(先の部屋がない: 出口と同じ)"
+	var nm := String(tgt["name"])
+	return tr("ゲート
+→ %s") % (nm if nm != "" else tr("名前のない部屋"))
+
+
+# 部屋づくりのゲートに乗った: 行き先の部屋へ進む (行き先がなければ、出口と同じ)
+func room_gate(cfg: Dictionary) -> void:
+	if state != PLAY or room_play == "" or room_play == "over" or room_play == "over_test":
+		return
+	var tgt := RoomBook.gate_target(custom_room, cfg)
+	if tgt.is_empty():
+		_room_cleared()
+		return
+	state = TRANSITION
+	photo.reset_camera()
+	player.frozen = true
+	sfx.play("warp")
+	await hud.fade_to(1.0, 0.4)
+	for s in get_tree().get_nodes_in_group("shot"):
+		s.queue_free()
+	custom_room = RoomBook.clean(tgt)
+	load_floor(0)
+	await hud.fade_to(0.0, 0.4)
+	player.frozen = false
+	state = PLAY
+	hud.show_banner(String(custom_room.get("name", "")) if String(custom_room.get("name", "")) != "" else "名前のない部屋")
+	message("ゲートをくぐって、別の部屋へ進んだ。(出口に着くと、はじめの部屋にもどる)", 5.0)
+	_announce_rules()
 
 
 # ---- 泡の大塔: 天井に追いつかれたら、泡に包まれたまま てっぺんへ ----
@@ -1823,6 +2257,9 @@ func enter_game_over(by_witch: bool = false) -> void:
 	await hud.fade_to(1.0, 1.4)
 	for s in get_tree().get_nodes_in_group("shot"):
 		s.queue_free()
+	# 部屋づくりの部屋で灯が尽きたら、ゲームオーバーの部屋のあと、その部屋のはじめに戻る
+	if room_play == "play":
+		room_back_mode = "play"
 	custom_room = RoomBook.over_room()
 	room_play = "over"
 	ending = true
@@ -1848,10 +2285,18 @@ func _apply_ending() -> void:
 	hud.show_message("", 0.0)
 	hud.set_ending(room_play == "over_test", ending_witch and room_play == "over")
 	hud.show_screen("ending")
-	var at: Vector3 = level.start_pos
+	_apply_ending_pose(false)
+	sfx.play("blub", -2.0, 0.7)
+	say("gameover")
+
+
+# 部屋で決めた包まれ方にする。here: いる場所のまま (ギャラリーの見学。ふだんは部屋のまん中へ運ぶ)
+func _apply_ending_pose(here: bool) -> void:
+	var at: Vector3 = player.global_position if here else level.start_pos
+	ending_props.clear()
 	match String(custom_room.get("pose", "bubble")):
 		"sleep":
-			_hold_in_bubble()
+			_hold_in_bubble(here)
 			player.status["sleep"] = HOLD
 		"bound":
 			for i in 4:
@@ -1861,15 +2306,17 @@ func _apply_ending() -> void:
 			var s: Node3D = SqueezeScript.make(self, "converge", at, {"yaw": player.face_yaw, "forever": true,
 				"colors": [Color(1.0, 0.78, 0.94), Color(0.72, 0.9, 1.0), Color(0.88, 0.8, 1.0)]})
 			if not player.start_squeeze(s):
-				_hold_in_bubble()
+				_hold_in_bubble(here)
 		"slime":
 			var m: Node3D = level._add(level.MidSlimeScript, at)
+			ending_props.append(m)
 			if player.swallow(m, HOLD, HOLD):
 				m.mode = "hold"
 				m.air = -0.7
 				player.global_position = m.belly_pos()
 		"jelly":
 			var j: Node3D = level._add(level.JellyScript, at)
+			ending_props.append(j)
 			player.status["shrink"] = HOLD
 			player.size_scale = 0.5
 			if player.swallow(j, HOLD, HOLD):
@@ -1878,16 +2325,56 @@ func _apply_ending() -> void:
 				j.gulp.size = float(j.gulp.cfg["grow"])
 				player.global_position = j.belly_pos()
 		_:
-			_hold_in_bubble()
-	sfx.play("blub", -2.0, 0.7)
-	say("gameover")
+			_hold_in_bubble(here)
 
 
-func _hold_in_bubble() -> void:
+func _hold_in_bubble(here: bool = false) -> void:
 	player.capture(30.0, "", {"force": true})
 	player.cap_strength = HOLD
 	player.cap_base = HOLD
-	player.global_position = level.start_pos + Vector3(0, 0.9, 0)
+	if not here:
+		player.global_position = level.start_pos + Vector3(0, 0.9, 0)
+
+
+# ギャラリーのゲームオーバーの部屋 (見学) で Enter: 部屋で決めた包まれ方になる / 抜ける
+func gallery_over_pose() -> void:
+	if player.frozen or gallery_arena != "over" or state != PLAY:
+		return
+	if player.ending_hold:
+		_gallery_over_release()
+		sfx.play("pop")
+		message("泡から抜けた。(Enter でまたゲームオーバーの姿になる)", 2.5)
+		return
+	if player.captured or player.squeeze != null:
+		player.clear_effects()
+	player.ending_hold = true
+	player.situation_override = "over"
+	player.pitch = -0.28
+	_apply_ending_pose(true)
+	sfx.play("blub", -2.0, 0.7)
+	message("ゲームオーバーの姿になった。X で分身を置いて、Enter で抜けて、別の場所やキャラクターで繰り返せる", 4.0)
+
+
+# Tab: この部屋を、部屋づくりで編集する (ホーム画面の部屋づくりへ移って、ゲームオーバーの部屋の編集を開く)
+func gallery_over_to_editor() -> void:
+	if player.frozen or gallery_arena != "over" or state != PLAY:
+		return
+	RoomBook.go_edit_over = OS.get_cmdline_user_args().is_empty()
+	sfx.play("click")
+	to_title()
+
+
+# 見学のゲームオーバーの姿から抜ける (出てきた丸呑みの相手も片づける)
+func _gallery_over_release() -> void:
+	if not player.ending_hold:
+		return
+	player.ending_hold = false
+	player.situation_override = ""
+	player.clear_effects()
+	for n in ending_props:
+		if is_instance_valid(n):
+			n.queue_free()
+	ending_props.clear()
 
 
 # ゲームオーバーの部屋で Enter / やり直し: はじめから挑戦する (試し見なら編集にもどる)
@@ -1898,9 +2385,38 @@ func ending_confirm() -> void:
 		back_to_rooms()
 		return
 	photo.reset_all()
+	var back := room_back_mode
+	var home := room_home.duplicate(true)
 	_leave_room()
 	options_open = false
+	if back != "" and not home.is_empty():
+		restart_room(back, home)
+		return
 	restart_run()
+
+
+# 部屋づくりの部屋を、灯も持ち物も最初に戻して、はじめの部屋から遊びなおす
+func restart_room(mode: String, home: Dictionary) -> void:
+	hud.show_screen("")
+	for s in get_tree().get_nodes_in_group("shot"):
+		s.queue_free()
+	for s in get_tree().get_nodes_in_group("summoned") + get_tree().get_nodes_in_group("boss_prop"):
+		s.queue_free()
+	custom_room = home.duplicate(true)
+	room_home = home.duplicate(true)
+	room_play = mode
+	room_back_mode = ""
+	ending = false
+	ending_witch = false
+	choosing = false
+	_fresh_items()
+	_reset_room_stats()
+	load_floor(0)
+	get_tree().paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	state = PLAY
+	_floor_intro()
+	_announce_rules()
 
 
 # ---- ギャラリーの分身 ----
@@ -1964,6 +2480,7 @@ func _process(delta: float) -> void:
 	if state == PLAY and not photo.frozen:
 		stat_time += delta
 		_tick_gimmick(delta)
+		_tick_room_rules(delta)
 		prompt_t -= delta
 		if prompt_t <= 0.0:
 			prompt_text = ""
@@ -2068,7 +2585,7 @@ func _gentest(n: int) -> void:
 			continue
 		for code in GenScript.Rates.ENEMIES:
 			var cfg3: Dictionary = def["gen"].duplicate(true)
-			cfg3["enemies"] = GenScript.Rates.enemy_table(cfg3["enemies"], {code: 100}, "", 0.0)
+			cfg3["enemies"] = GenScript.Rates.enemy_table(cfg3["enemies"], {code: 100}, [], 0.0)
 			for sd in range(1, 6):
 				var r3: Dictionary = GenScript.generate(cfg3, sd * 31337 + fi)
 				var other := false
@@ -3881,14 +4398,19 @@ func _test_seal_room() -> void:
 	player.place(gp + Vector3(6.0, 0, 0), 0.0)
 	await _wait(0.4)
 	player.invuln = 0.0
-	# 2 つ目: 波紋は 2 回。跳びこえれば当たらない
+	# 2 つ目: 波紋はリズムに乗って出つづける。跳びこえれば当たらない
 	var o2: Node3D = gate.orbs[1]
 	for i in 6:
 		o2.on_needle(Vector3.FORWARD)
 	var waves_seen := {}
 	var jumped := {}
 	var time := 0.0
-	while time < 6.0:
+	var cleared := false
+	while time < 7.5:
+		if time > 1.6 and not cleared:
+			cleared = true       # 跳ぶ前に当たった分は数えない (波紋はもう出つづけている)
+			player.clear_effects()
+			player.invuln = 0.0
 		if player.velocity.y < 0.0:
 			Input.action_release("jump")   # 離しておかないと、次の「押した」にならない
 		for w in gate.waves:
@@ -3903,8 +4425,8 @@ func _test_seal_room() -> void:
 		await get_tree().physics_frame
 		time += get_physics_process_delta_time()
 	Input.action_release("jump")
-	_report("seal room: the second seal sends two ripples", waves_seen.size() == 2, str(waves_seen.size()))
-	_report("seal room: jumping over the ripples avoids them", _pt_clean() and jumped.size() == 2, _pt_hit_state())
+	_report("seal room: the ripples keep coming in rhythm", waves_seen.size() >= 3, str(waves_seen.size()))
+	_report("seal room: jumping over the ripples avoids them", _pt_clean() and jumped.size() >= 3, _pt_hit_state())
 	# 灯火へ戻っても、割った封印はそのまま
 	return_to_checkpoint()
 	await _wait(1.5)
@@ -4824,8 +5346,8 @@ func _playtest_batch10() -> void:
 	(hud.menu_buttons[2] as Button).pressed.emit()
 	await _wait(0.3)
 	_report("options: two pages, new rows exist", (hud.opt_pages[0] as Control).visible and not (hud.opt_pages[1] as Control).visible
-		and hud.opt_controls.has("stack") and hud.opt_controls.has("slime_hold") and hud.opt_controls.has("fav_kind"))
-	_report("defaults: stacking off, slime lets go, standard rates", opt("stack") == 0 and opt("slime_hold") == 0 and opt("fav_enemy") == 0 and opt("fav_kind") == 0 and rates.is_empty())
+		and hud.opt_controls.has("stack") and hud.opt_controls.has("slime_hold") and hud.opt_controls.has("fav_kind_rate"))
+	_report("defaults: stacking off, slime lets go, standard rates", opt("stack") == 0 and opt("slime_hold") == 0 and fav_keys("enemy").is_empty() and fav_keys("kind").is_empty() and rates.is_empty())
 	await _pt_shot("b10_00_options")
 	(hud.opt_tabs[1] as Button).pressed.emit()
 	await _wait(0.3)
@@ -4860,22 +5382,22 @@ func _playtest_batch10() -> void:
 	var fk: Array = bubble_kinds("fairy", ["bind"])
 	_report("fairy 60/40", absf(count.call(fk, "capture") - 0.6) < 0.02 and absf(count.call(fk, "hiccup") - 0.4) < 0.02, "n=%d" % fk.size())
 	_report("untouched target keeps the floor list", bubble_kinds("crab", ["bind", "heavy"]) == ["bind", "heavy"] and not custom_kinds("crab"))
-	opts["fav_kind"] = 6   # 泡視界
+	set_fav("kind", "blind", true)   # 泡視界
 	opts["fav_kind_rate"] = 1
 	var ck: Array = bubble_kinds("crab", ["bind", "heavy"])
 	_report("simple setting: favored bubble 70%", absf(count.call(ck, "blind") - 0.7) < 0.03 and absf(count.call(ck, "bind") - 0.15) < 0.03, "blind=%.2f" % count.call(ck, "blind"))
 	_report("advanced setting wins over the simple one", count.call(bubble_kinds("slime", ["bind"]), "heavy") == 1.0)
-	opts["fav_kind"] = 0
+	clear_favs("kind")
 	var base: Dictionary = Levels.FLOORS[0]["gen"]
 	set_rate("enemy", "J", 100)
 	var tb: Dictionary = gen_cfg(base)["enemies"]
 	_report("enemy mix replaces the floor's enemies (empty slots kept)", tb.keys().filter(func(k: String) -> bool: return k != ".") == ["J"] and tb.has("."), str(tb))
 	clear_rates("enemy")
-	opts["fav_enemy"] = 7   # 妖精
+	set_fav("enemy", "L", true)   # 妖精
 	opts["fav_enemy_rate"] = 0
 	tb = gen_cfg(base)["enemies"]
 	_report("favored enemy is added to the floor", float(tb.get("L", 0.0)) > 0.0 and float(tb.get("s", 0.0)) > 0.0, str(tb))
-	opts["fav_enemy"] = 0
+	clear_favs("enemy")
 	_report("standard again", gen_cfg(base) == base)
 	var cf := ConfigFile.new()
 	cf.set_value("rates", "slime", {"heavy": 500, "nope": 3, "bind": -2})
@@ -6505,7 +7027,7 @@ func _playtest_batch5() -> void:
 	var GalleryScript = load("res://scripts/gallery.gd")
 	_report("gallery has an enemy room", not level.enemy_room.is_empty(), str(level.enemy_room))
 	_report("enemy room buttons", level.spawned.get("gb", []).size() == GalleryScript.ENEMY_BUTTONS.size() + 1, "n=%d" % level.spawned.get("gb", []).size())
-	_report("gallery warp lights", level.spawned.get("gw", []).size() == 11, "n=%d" % level.spawned.get("gw", []).size())
+	_report("gallery warp lights", level.spawned.get("gw", []).size() == GalleryScript.build()["set_pieces"].filter(func(pc) -> bool: return pc["type"] == "gwarp").size(), "n=%d" % level.spawned.get("gw", []).size())
 	_report("enemy room starts empty", get_tree().get_nodes_in_group("gallery_enemy").is_empty() and get_tree().get_nodes_in_group("enemy").is_empty(),
 		"enemies=%d" % get_tree().get_nodes_in_group("enemy").size())
 	# ---- 送風機: 風の泡が風下へ流れ、壁の手前で消える ----
@@ -8253,7 +8775,7 @@ func _test16_remedy() -> void:
 	await _tap_key(KEY_R)
 	await _wait(0.4)
 	var n1: int = player.removable_list().size()
-	_report("remedy: R removes between one and all of them", n0 == 5 and n1 < n0 and player.remedies == 0, "%d -> %d" % [n0, n1])
+	_report("remedy: R removes between one and all of them", n0 == 5 and n1 < n0 and (player.remedies == 0 or player.unlimited_items()), "%d -> %d" % [n0, n1])
 	await _shot_if("b16_remedy_used")
 	# ランダムの幅
 	var seen := {}
@@ -8366,7 +8888,7 @@ func _test16_jelly() -> void:
 	await _wait(0.4)
 	await _tap_action("charm")
 	await _wait(0.5)
-	_report("jelly: a charm gets you out", ate and not player.swallowed and not player.captured and player.charms == 0)
+	_report("jelly: a charm gets you out", ate and not player.swallowed and not player.captured and (player.charms == 0 or player.unlimited_items()))
 	# 呑んでいる間に倒されても残らない
 	player.place(at, 0.0)
 	player.invuln = 0.0
@@ -8713,7 +9235,9 @@ func _test16_rooms() -> void:
 	ed.select_room(0)
 	ed.play_selected()
 	await _wait(1.2)
-	_report("rooms: the room can be played", state == PLAY and room_play == "play" and sandbox() and level.w == 18 and level.h == 14 and not get_tree().paused)
+	_report("rooms: the room can be played", state == PLAY and room_play == "play" and not sandbox() and level.w == 18 and level.h == 14 and not get_tree().paused)
+	# ここから先は「試しに遊ぶ」(力尽きない) の確認
+	room_play = "test"
 	_report("rooms: the pieces are placed", level.spawned.has("s") and level.spawned.has("J") and level.spawned.has("decor") and level.spawned.has("T") and level.spawned.has("l") and level.spawned.has("spring") and level.spawned.has(">"),
 		str(level.spawned.keys()))
 	for n in get_tree().get_nodes_in_group("enemy"):
@@ -8734,7 +9258,7 @@ func _test16_rooms() -> void:
 	_report("rooms: C clears the bubbles like the gallery", player.status.is_empty())
 	player.place(level.center(level.exit_cell), 0.0)
 	var done: bool = await _wait_until(func() -> bool: return state == PLAY and player.global_position.distance_to(level.start_pos) < 1.0, 5.0)
-	_report("rooms: reaching the exit says it's cleared and returns you to the start", done and room_play == "play")
+	_report("rooms: reaching the exit says it's cleared and returns you to the start", done and room_play == "test")
 	await _tap_key(KEY_ESCAPE)
 	await _wait(0.4)
 	_report("rooms: the pause menu offers going back", state == PAUSE and hud.pause_back_rooms.visible and hud.pause_restart.visible and not hud.pause_retry_run.visible)
@@ -9194,9 +9718,9 @@ func _test17_tower() -> void:
 	_pt_title()
 	await _wait(0.3)
 	open_options(true)
-	hud.show_option_page(3)
+	hud.show_option_page(0)
 	await _wait(0.3)
-	_report("tower option: the two times are on the squeeze page, showing their values", hud.opt_controls.has("fragile_sec") and hud.opt_controls.has("stone_sec") and (hud.opt_controls["stone_sec"] as Control).is_visible_in_tree()
+	_report("tower option: the two times are on the play-settings page, showing their values", hud.opt_controls.has("fragile_sec") and hud.opt_controls.has("stone_sec") and (hud.opt_controls["stone_sec"] as Control).is_visible_in_tree()
 		and int((hud.opt_controls["fragile_sec"] as SpinBox).value) == 2 and int((hud.opt_controls["stone_sec"] as SpinBox).value) == 7)
 	await _shot_if("b17_options")
 	open_options(false)
@@ -9462,19 +9986,26 @@ func _test17_air() -> void:
 	back_to_rooms()
 	await _wait(0.8)
 	# どの敵のスポナーも沸かせられる
-	var each := RoomBook.new_room("each", 22, 12)
-	var k := 0
-	for e in RoomBook.SPAWN_ENEMIES:
-		RoomBook.paint(each, 2 + k * 2, 3, "9", {"enemy": e, "every": 60, "max": 1, "break": true})
-		k += 1
-	play_room(each, "test")
-	await _wait(0.4)
-	player.invuln = 999.0
 	var ok_n := 0
-	for s in get_tree().get_nodes_in_group("spawner"):
-		if s.spawn_now() != null:
-			ok_n += 1
-	await _wait(3.0)
+	var list: Array = RoomBook.SPAWN_ENEMIES
+	for chunk in [list.slice(0, RoomBook.MAX_SPAWNERS), list.slice(RoomBook.MAX_SPAWNERS)]:
+		if chunk.is_empty():
+			continue
+		if state == PLAY:
+			back_to_rooms()
+			await _wait(0.8)
+		var each := RoomBook.new_room("each", 22, 12)
+		var k := 0
+		for e in chunk:
+			RoomBook.paint(each, 2 + k * 2, 3, "9", {"enemy": e, "every": 60, "max": 1, "break": true})
+			k += 1
+		play_room(each, "test")
+		await _wait(0.4)
+		player.invuln = 999.0
+		for s in get_tree().get_nodes_in_group("spawner"):
+			if s.spawn_now() != null:
+				ok_n += 1
+		await _wait(3.0)
 	_report("spawner: every enemy kind can come out", ok_n == RoomBook.SPAWN_ENEMIES.size(), "%d/%d" % [ok_n, RoomBook.SPAWN_ENEMIES.size()])
 	back_to_rooms()
 	await _wait(0.8)
@@ -9940,7 +10471,7 @@ func _test18_warp() -> void:
 	player.clear_effects()
 	await _tap_key(KEY_T)
 	await _tap_key(KEY_5)
-	await _tap_key(KEY_6)
+	await _tap_key(KEY_7)      # 中ボス 6 体のあと 7 番目が魔女
 	var went: bool = await _wait_until(func() -> bool: return gallery_arena == "boss" and state == PLAY, 6.0)
 	_report("warp: to a boss arena", went and not warp_menu)
 	await _wait(0.5)
@@ -10136,3 +10667,1793 @@ func _test18_chars() -> void:
 	back_to_rooms()
 	await _wait(0.8)
 	open_rooms(false)
+
+
+# 第19弾の確認 (--playtest=prev): よく出る泡・敵を複数選ぶ / 横歩きの動き / 集まる泡の速さ。
+#  (シャボンオクトパス・冒険の道のりは第20弾へ)。--only= で分けられる (fav, side, conv)
+func _playtest_batch19() -> void:
+	print("[playtest] batch19 start  seed=%d" % run_seed)
+	await _wait(0.8)
+	var parts := [["fav", _test19_fav], ["side", _test19_side], ["conv", _test19_conv]]
+	for pair in parts:
+		if shot_only.is_empty() or shot_only.has(pair[0]):
+			await (pair[1] as Callable).call()
+	print("[playtest] done")
+	get_tree().quit()
+
+
+# ---- よく出る泡・敵を、いくつでも選べる ----
+func _test19_fav() -> void:
+	_pt_title()
+	opts = OPT_DEFAULTS.duplicate()
+	clear_favs("kind")
+	clear_favs("enemy")
+	(hud.menu_buttons[2] as Button).pressed.emit()
+	await _wait(0.3)
+	(hud.opt_tabs[1] as Button).pressed.emit()
+	await _wait(0.3)
+	_report("favs: the options page has a button for each", hud.fav_open_buttons.has("enemy") and hud.fav_open_buttons.has("kind")
+		and hud.opt_controls.has("fav_kind_rate") and hud.opt_controls.has("fav_enemy_rate"))
+	_report("favs: nothing chosen at first", fav_keys("kind").is_empty() and fav_keys("enemy").is_empty() and (hud.fav_open_buttons["kind"] as Button).text.contains("標準"))
+	await _pt_shot("b19_00_options_favs")
+	(hud.fav_open_buttons["kind"] as Button).pressed.emit()
+	await _wait(0.3)
+	_report("favs: the screen opens", favs_open and hud.screen_name == "favs" and hud.fav_group == "kind")
+	var visible_n := 0
+	for b in hud.fav_buttons:
+		if (b as Button).visible:
+			visible_n += 1
+	_report("favs: one button per bubble kind", visible_n == Rates.KINDS.size(), str(visible_n))
+	for b in hud.fav_buttons:
+		var key: String = (b as Button).get_meta("key", "")
+		if key == "blind" or key == "hiccup":
+			(b as Button).pressed.emit()
+	await _wait(0.2)
+	_report("favs: several can be chosen", fav_keys("kind") == ["blind", "hiccup"], str(fav_keys("kind")))
+	await _pt_shot("b19_01_favs_kinds")
+	var count := func(list: Array, k: String) -> float: return list.count(k) / float(maxi(list.size(), 1))
+	opts["fav_kind_rate"] = 1
+	var ck: Array = bubble_kinds("crab", ["bind", "heavy"])
+	_report("favs: the extra share is split between them", absf(count.call(ck, "blind") - 0.35) < 0.04 and absf(count.call(ck, "hiccup") - 0.35) < 0.04
+		and absf(count.call(ck, "bind") - 0.15) < 0.04, "blind=%.2f hiccup=%.2f bind=%.2f" % [count.call(ck, "blind"), count.call(ck, "hiccup"), count.call(ck, "bind")])
+	opts["fav_kind_rate"] = 2
+	ck = bubble_kinds("crab", ["bind", "heavy"])
+	_report("favs: 'only these' uses just the chosen ones", absf(count.call(ck, "blind") - 0.5) < 0.04 and absf(count.call(ck, "hiccup") - 0.5) < 0.04 and count.call(ck, "bind") == 0.0)
+	_report("favs: decided-kind shots follow them too", custom_kinds("crab"))
+	opts["fav_kind_rate"] = 1
+	var summary: String = hud.fav_summary.text
+	_report("favs: the screen says what is chosen", summary.contains("泡視界") and summary.contains("しゃっくり"), summary)
+	(hud.favs_focus as Button).pressed.emit()
+	await _wait(0.2)
+	_report("favs: 'clear' puts it back to standard", fav_keys("kind").is_empty() and not custom_kinds("crab"))
+	for b in hud.fav_buttons:
+		if (b as Button).get_meta("key", "") == "float":
+			(b as Button).pressed.emit()
+	await _tap_key(KEY_ESCAPE)
+	await _wait(0.2)
+	_report("favs: ESC goes back to the options", not favs_open and options_open and hud.screen_name == "options" and (hud.fav_open_buttons["kind"] as Button).text.contains("浮遊"), (hud.fav_open_buttons["kind"] as Button).text)
+	# 敵も、いくつでも
+	(hud.fav_open_buttons["enemy"] as Button).pressed.emit()
+	await _wait(0.3)
+	_report("favs: the enemy screen lists every enemy", favs_open and hud.fav_group == "enemy" and hud.fav_buttons.filter(func(b: Button) -> bool: return b.visible).size() == Rates.ENEMIES.size())
+	for b in hud.fav_buttons:
+		var key: String = (b as Button).get_meta("key", "")
+		if (b as Button).visible and (key == "L" or key == "d"):
+			(b as Button).pressed.emit()
+	await _pt_shot("b19_02_favs_enemies")
+	_report("favs: two enemies chosen", fav_keys("enemy") == ["L", "d"], str(fav_keys("enemy")))
+	opts["fav_enemy_rate"] = 0
+	var base: Dictionary = Levels.FLOORS[1]["gen"]
+	var tb: Dictionary = gen_cfg(base)["enemies"]
+	_report("favs: both are added to the floor's enemies", float(tb.get("L", 0.0)) > float(base["enemies"].get("L", 0.0)) and float(tb.get("d", 0.0)) > float(base["enemies"].get("d", 0.0)) and tb.has("s"), str(tb))
+	await _tap_key(KEY_ESCAPE)
+	await _wait(0.2)
+	# 保存したものを読む / v1.6 までの 1 つだけの設定を引き継ぐ
+	var cf := ConfigFile.new()
+	cf.set_value("favs", "kinds", ["hypno", "nonsense", "dark"])
+	cf.set_value("favs", "enemies", ["d"])
+	read_options(cf)
+	_report("favs: saved choices are read safely", fav_keys("kind") == ["dark", "hypno"] and fav_keys("enemy") == ["d"], "%s %s" % [str(fav_keys("kind")), str(fav_keys("enemy"))])
+	var old := ConfigFile.new()
+	old.set_value("options", "fav_kind", 6)
+	old.set_value("options", "fav_enemy", 7)
+	read_options(old)
+	_report("favs: the old single choice carries over", fav_keys("kind") == ["blind"] and fav_keys("enemy") == ["L"], "%s %s" % [str(fav_keys("kind")), str(fav_keys("enemy"))])
+	read_options(ConfigFile.new())
+	_report("favs: nothing saved means standard", fav_keys("kind").is_empty() and fav_keys("enemy").is_empty())
+	await _tap_key(KEY_ESCAPE)
+	await _wait(0.2)
+	opts = OPT_DEFAULTS.duplicate()
+
+
+# ---- 横歩きの動きを、モーションの設定で変えられる ----
+func _test19_side() -> void:
+	_pt_title()
+	_report("side: a fifth motion called 横歩き", Motion.KINDS.has("side") and Motion.KIND_NAMES["side"] == "横歩き" and Motion.defaults().has("side"))
+	var std := Motion.defaults()
+	_report("side: the standard pose is the old one (hands on the film, legs apart)", (std["side"]["arm_r"]["base"] as Vector3).is_equal_approx(Vector3(0.75, 0, 0.7))
+		and bool(std["side"]["leg_r"]["half"]) and (std["side"]["elbow_r"]["base"] as Vector3).is_equal_approx(Vector3(1.0, 0, 0)))
+	var pose0 := Motion.pose(std, "side", 0.0, 0.0)
+	_report("side: standing still in the corridor is the base pose", (pose0["arm_r"] as Vector3).is_equal_approx(Vector3(0.75, 0, 0.7)) and (pose0["leg_l"] as Vector3).is_equal_approx(Vector3(0, 0, -0.08)))
+	var pose1 := Motion.pose(std, "side", PI * 0.5, 1.0)
+	_report("side: stepping moves one leg out at a time", (pose1["leg_r"] as Vector3).z > 0.3 and (pose1["leg_l"] as Vector3).z > -0.1 and (pose1["knee_r"] as Vector3).x < -0.3, str(pose1["leg_r"]))
+	# 保存と読み込みで残る
+	var edited := Motion.defaults()
+	edited["side"]["arm_r"]["base"] = Vector3(1.3, 0.2, 0.4)
+	var again := Motion.from_data(Motion.to_data(edited))
+	_report("side: edits are saved and read back", (again["side"]["arm_r"]["base"] as Vector3).is_equal_approx(Vector3(1.3, 0.2, 0.4)) and not Motion.is_standard(edited))
+	var old_data := Motion.to_data(Motion.defaults())
+	old_data.erase("side")
+	_report("side: a saved set from before has the standard 横歩き", Motion.is_standard(Motion.from_data(old_data)))
+	# 画面
+	(hud.menu_buttons[2] as Button).pressed.emit()
+	await _wait(0.3)
+	open_motion(true)
+	await _wait(0.4)
+	var ed: Control = hud.motion_editor
+	_report("side: the editor has a 横歩き button", ed.kind_buttons.has("side") and (ed.kind_buttons["side"] as Button).text == "横歩き")
+	ed.show_kind("side")
+	await _wait(0.3)
+	_report("side: its hint is shown", ed.hint_label.visible and ed.hint_label.text.contains("横歩き"), ed.hint_label.text)
+	await _pt_shot("b19_03_motion_side")
+	ed.show_joint("arm_r")
+	await _wait(0.2)
+	var before: Vector3 = player.motion["side"]["arm_r"]["base"]
+	for row in ed.sliders:
+		if row["spec"][1] == "base" and row["spec"][2] == 0:
+			(row["slider"] as HSlider).value = 90.0
+	await _wait(0.2)
+	var after: Vector3 = player.motion["side"]["arm_r"]["base"]
+	_report("side: a slider changes the sidestep pose", absf(after.x - deg_to_rad(90.0)) < 0.02 and absf(after.x - before.x) > 0.3, "%s -> %s" % [str(before), str(after)])
+	ed.reset_kind()
+	await _wait(0.2)
+	_report("side: reset puts it back", (player.motion["side"]["arm_r"]["base"] as Vector3).is_equal_approx(Vector3(0.75, 0, 0.7)))
+	open_motion(false)
+	await _wait(0.2)
+	await _tap_key(KEY_ESCAPE)
+	await _wait(0.2)
+	# 実際に横歩きの姿勢に反映される
+	await _goto_floor(0)
+	hud.show_screen("")
+	await _wait(0.3)
+	player.cramp_center = player.global_position
+	player.cramp_axis = Vector3.RIGHT
+	player.cramped = level
+	player.motion["side"]["arm_r"]["base"] = Vector3(1.2, 0.0, 0.3)
+	await _wait(0.6)
+	_report("side: the corridor pose follows the table", absf(player.arm_r.rotation.x - 1.2) < 0.12 and absf(player.arm_r.rotation.z - 0.3) < 0.12, str(player.arm_r.rotation))
+	player.cramped = null
+	player.motion = Motion.defaults()
+	await _wait(0.2)
+
+
+# ---- 集まる泡は、速く取り込む ----
+func _test19_conv() -> void:
+	_pt_title()
+	opts = OPT_DEFAULTS.duplicate()
+	(hud.menu_buttons[1] as Button).pressed.emit()
+	await _wait(1.2)
+	var trap: Node3D = _first("{")
+	_report("gathering bubbles: the trap is in the gallery", trap != null)
+	if trap == null:
+		return
+	_report("gathering bubbles: the gathering time is short", trap.GATHER_T <= 1.4 and trap.CLOSE_EASE < 0.7)
+	level.gallery_clear()
+	player.clear_effects()
+	player.place(trap.global_position + Vector3(0, 0, 3.5), 0.0)
+	await _wait(0.3)
+	player.invuln = 0.0
+	player.global_position = trap.global_position + Vector3(0, 0.05, 0)
+	var t0 := Time.get_ticks_msec()
+	var got: bool = await _wait_until(func() -> bool: return player.squeeze != null and is_instance_valid(player.squeeze), 4.0)
+	var gather := float(Time.get_ticks_msec() - t0) / 1000.0
+	_report("gathering bubbles: you are caught within about two seconds", got and gather < 2.2, "%.2f s" % gather)
+	if not got:
+		return
+	var sq: Node3D = player.squeeze
+	var expect: float = sq.FILL_T[0] * trap.CLOSE_EASE * (1.0 - sq.press) / (1.0 - sq.START)
+	_report("gathering bubbles: the film closes faster than the plain squeeze", is_equal_approx(sq.ease, trap.CLOSE_EASE) and sq.style == "converge")
+	var t1 := Time.get_ticks_msec()
+	var done: bool = await _wait_until(func() -> bool: return player.squeeze == null, 12.0)
+	var closing := float(Time.get_ticks_msec() - t1) / 1000.0
+	_report("gathering bubbles: doing nothing wraps you in about 3 seconds", done and closing < expect + 1.0 and closing > expect - 1.0, "closing %.1f s (expected %.1f)" % [closing, expect])
+	player.clear_effects()
+	await _wait(0.3)
+
+
+# ---- シャボンオクトパス (中ボス) ----
+func _pt19_arena() -> void:
+	_pt_title()
+	await _wait(0.3)
+	opts = OPT_DEFAULTS.duplicate()
+	gallery_mode = false
+	gallery_arena = ""
+	lives = START_LIVES
+	force_variant = 5
+	await _goto_floor(2)
+	force_variant = -1
+	hud.show_screen("")
+
+
+# ---- 冒険の道のり: ハード / ボスラッシュ ----
+func _pt19_stop(k: int, floor_i: int) -> bool:
+	return await _wait_until(func() -> bool: return state == PLAY and course_pos == k and floor_index == floor_i and not player.frozen, 9.0)
+
+
+# 第20弾の確認 (--playtest=new): シャボンオクトパス (床が崩れて触手が生える / 足をとらえる / 巻きつく / 取り込みは静か) /
+#  ホーム画面で選ぶ冒険の道のり (ボスラッシュはランダム順) / 部屋づくりの詳しい説明。(各層の最後の部屋の波紋は batch13 の「seal room」)
+#  --only= で分けられる (boss, course, rooms)。--speed=N で、N 倍の速さで流せる
+func _playtest_batch20() -> void:
+	print("[playtest] batch20 start  seed=%d" % run_seed)
+	await _wait(0.8)
+	var parts := [["boss", _test20_boss], ["course", _test20_course], ["rooms", _test20_rooms]]
+	for pair in parts:
+		if shot_only.is_empty() or shot_only.has(pair[0]):
+			await (pair[1] as Callable).call()
+	print("[playtest] done")
+	get_tree().quit()
+
+
+func _pt20_props(action: String = "") -> Array:
+	return get_tree().get_nodes_in_group("boss_prop").filter(func(n: Node) -> bool:
+		return n.get("action") != null and not n.is_queued_for_deletion() and (action == "" or n.get("action") == action))
+
+
+func _pt20_clear_props() -> void:
+	for n in get_tree().get_nodes_in_group("boss_prop"):
+		n.queue_free()
+	for sh in get_tree().get_nodes_in_group("shot"):
+		sh.queue_free()
+
+
+func _test20_boss() -> void:
+	await _pt19_arena()
+	var b: Node3D = boss
+	_report("octopus boss: it is the midboss of this floor (tougher now)", b != null and is_instance_valid(b) and b.display_name == "シャボンオクトパス" and b.max_hp == 58)
+	if b == null or not is_instance_valid(b):
+		return
+	_report("octopus boss: the octopus enemy is gone", not Rates.ENEMIES.has("F") and not RoomBook.ENEMY_CH.contains("F") and not Lang.EN.has("シャボンタコ"))
+	var ys: int = level.tiles.size()
+	_report("octopus boss: the island is crumbly stone floor", ys >= 40 and level.def.get("tile_ground", false) == true, "tiles=%d" % ys)
+	_report("octopus boss: the gallery lists it and the palette allows it", GalleryScript.BOSS_LIGHTS.any(func(l: Array) -> bool: return l[0] == "mid5")
+		and RoomBook.BOSS_CH.contains("}") and Levels.FLOORS[2]["variants"].size() == 6)
+	_report("octopus boss: it waits until you come in", not b.active)
+	b.phase_t = 999.0
+	b.pit_t = 999.0
+	var mid: Vector3 = level.center(Vector2i(8, 11))
+	player.place(mid, 0.0)
+	var woke: bool = await _wait_until(func() -> bool: return b.active, 3.0)
+	_report("octopus boss: it wakes when you step into the arena", woke)
+	b.phase_t = 999.0
+	b.pit_t = 999.0
+	player.invuln = 0.0
+	await _pt_shot("b20_00_boss_wake")
+
+	# ---- 床がひび割れて崩れ、穴から触手が生える ----
+	player.place(mid, 0.0)
+	player.hp = player.max_hp
+	var cracked_before := 0
+	for c in level.tiles:
+		if level.tiles[c].state != 0:
+			cracked_before += 1
+	_report("octopus boss: a sweeping tentacle is called up", b._do_pit("sweep", player.global_position))
+	var warned := 0
+	for c in level.tiles:
+		if level.tiles[c].state == 1:
+			warned += 1
+	_report("octopus boss: first a floor tile cracks (red warning)", warned >= 1 and cracked_before == 0, "warned=%d" % warned)
+	await _wait(1.2)
+	var tn: Node3D = null
+	for n in _pt20_props("sweep"):
+		tn = n
+	_report("octopus boss: then a tentacle grows out of the hole", tn != null and tn.tile != null and tn.tile.state == 2 and tn.tile.hold)
+	await _pt_shot("b20_01_boss_hole")
+	var swept: bool = await _wait_until(func() -> bool: return not is_instance_valid(tn) or tn.hit_done, 4.0)
+	_report("octopus boss: standing still, the sweep catches you", swept and is_instance_valid(tn) and tn.hit_done)
+	_report("octopus boss: it knocks you sideways, not up into the air", player.velocity.y < 6.0)
+	await _wait_until(func() -> bool: return _pt20_props().is_empty(), 6.0)
+	_report("octopus boss: the tentacle sinks back", _pt20_props().is_empty())
+	_report("octopus boss: the hole stays open a little while", level.tiles.values().any(func(t: Node3D) -> bool: return t.state == 2))
+	# 歩き回っていても、薙ぎ払いのねらいはプレイヤーを追う (ふり抜く直前までは向きを変える)
+	player.clear_effects()
+	player.invuln = 0.0
+	player.place(mid, 0.0)
+	b._do_pit("sweep", player.global_position)
+	await _wait_until(func() -> bool: return _pt20_props("sweep").any(func(n: Node) -> bool: return n.state == "aim"), 4.0)
+	var tn2: Node3D = null
+	for n in _pt20_props("sweep"):
+		if n.state == "aim":
+			tn2 = n
+	if tn2 != null:
+		var side_pos: Vector3 = player.global_position + Vector3(0, 0, -3.0).rotated(Vector3.UP, tn2._yaw_to(player.global_position))
+		player.place(player.global_position + Vector3(3.5, 0, 0) if absf(angle_difference(tn2._yaw_to(player.global_position + Vector3(3.5, 0, 0)), tn2._yaw_to(player.global_position))) > 0.3 else side_pos, 0.0)
+		await _wait(0.4)
+		var want: float = tn2._yaw_to(player.global_position)
+		var got: float = (tn2.yaw_a + tn2.yaw_b) * 0.5
+		_report("octopus boss: the sweep follows you while you walk about", absf(angle_difference(want, got)) < 0.4, "%.2f" % angle_difference(want, got))
+	else:
+		_report("octopus boss: the sweep follows you while you walk about", false, "no tentacle in aim")
+	_pt20_clear_props()
+	level.reset_tiles()
+	player.clear_effects()
+	await _wait(0.4)
+	# 高く跳べば越えられる
+	player.clear_effects()
+	player.place(mid, 0.0)
+	player.invuln = 0.0
+	b._do_pit("sweep", player.global_position)
+	await _wait(1.6)
+	var cleared := true
+	var t_end2 := Time.get_ticks_msec() + 2600
+	while Time.get_ticks_msec() < t_end2 and not _pt20_props("sweep").is_empty():
+		player.global_position.y = 3.2
+		player.velocity = Vector3.ZERO
+		await _wait(0.05)
+		for n in _pt20_props("sweep"):
+			if n.hit_done:
+				cleared = false
+	_report("octopus boss: jumping high enough clears the sweep", cleared)
+	_pt20_clear_props()
+	level.reset_tiles()
+	player.place(mid, 0.0)
+	player.clear_effects()
+	await _wait(0.3)
+
+	# ---- 足をとらえる ----
+	player.invuln = 0.0
+	_report("octopus boss: a snaring tentacle is called up", b._do_pit("snare", player.global_position))
+	var snared: bool = await _wait_until(func() -> bool: return player.snare_t > 0.0, 5.0)
+	_report("octopus boss: it catches your feet", snared)
+	await _pt_shot("b20_02_boss_snare")
+	var p0: Vector3 = player.global_position
+	Input.action_press("move_f")
+	await _wait(1.0)
+	Input.action_release("move_f")
+	var moved := Vector2(player.global_position.x - p0.x, player.global_position.z - p0.z).length()
+	_report("octopus boss: you can barely move while caught", moved < 1.6, "%.2f" % moved)
+	var y0: float = player.global_position.y
+	await _tap_action("jump")
+	await _wait(0.1)
+	_report("octopus boss: and you cannot jump", player.global_position.y - y0 < 0.3 or player.snare_t <= 0.0)
+	var freed := false
+	for i in 40:
+		await _tap_action("jump")
+		await _wait(0.05)
+		if player.snare_t <= 0.0:
+			freed = true
+			break
+	_report("octopus boss: mashing shakes it off", freed)
+	_pt20_clear_props()
+	level.reset_tiles()
+	player.clear_effects()
+	await _wait(0.3)
+
+	# ---- 巻きついて、あちこちから押す ----
+	player.place(mid, 0.0)
+	player.invuln = 0.0
+	b.position = level.center(Vector2i(8, 4))
+	var made: bool = b._do_pit("coil", player.global_position)
+	_report("octopus boss: several tentacles come up around you", made)
+	var coiled: bool = await _wait_until(func() -> bool: return player.squeeze != null and is_instance_valid(player.squeeze), 7.0)
+	_report("octopus boss: they coil round your body and press from every side", coiled and player.squeeze.style == "coil")
+	await _wait(0.4)
+	await _pt_shot("b20_03_boss_coil")
+	var n_coil := _pt20_props("coil").size()
+	_report("octopus boss: at least three of them", n_coil >= 3, str(n_coil))
+	await _pt_mash(14.0)
+	_report("octopus boss: mashing pushes them off", player.squeeze == null and not player.captured)
+	await _wait_until(func() -> bool: return _pt20_props().is_empty(), 6.0)
+	player.clear_effects()
+	level.reset_tiles()
+	player.place(mid, 0.0)
+	player.invuln = 0.0
+	b.position = level.center(Vector2i(8, 4))
+	b._do_pit("coil", player.global_position)
+	var again: bool = await _wait_until(func() -> bool: return player.squeeze != null, 7.0)
+	var wrapped: bool = await _wait_until(func() -> bool: return player.squeeze == null and player.captured, 10.0)
+	_report("octopus boss: not resisting wraps you in a bubble", again and wrapped)
+	player.escape()
+	player.clear_effects()
+	_pt20_clear_props()
+	level.reset_tiles()
+	await _wait(0.3)
+
+	# ---- 吸盤から泡 ----
+	player.invuln = 99.0
+	var free_tiles: Array = b._free_tiles(4.0, 12.0, player.global_position)
+	_report("octopus boss: a shooting tentacle", not free_tiles.is_empty() and b._do_pit("shoot", player.global_position))
+	var ids := {}
+	for i in 60:
+		await _wait(0.1)
+		for sh in get_tree().get_nodes_in_group("shot"):
+			ids[sh.get_instance_id()] = true
+		if ids.size() >= 4:
+			break
+	_report("octopus boss: suckers fire several bubbles", ids.size() >= 3, "fired=%d" % ids.size())
+	_pt20_clear_props()
+	level.reset_tiles()
+
+	# ---- 本体: 飛びかかっても、取り込んだあとは静か ----
+	player.place(level.center(Vector2i(8, 10)), 0.0)
+	player.invuln = 0.0
+	player.clear_effects()
+	player.hp = player.max_hp
+	b.position = level.center(Vector2i(8, 7))
+	b.mode = "idle"
+	b.swallow_cd = 0.0
+	b._start_windup()
+	var swallowed: bool = await _wait_until(func() -> bool: return player.swallowed, 6.0)
+	_report("octopus boss: landing on you swallows you into its head", swallowed and player.swallower == b and b.mode == "hold")
+	await _wait(1.0)
+	await _pt_shot("b20_04_boss_inside")
+	var lo := 99.0
+	var hi := -99.0
+	var blo := 99.0
+	var bhi := -99.0
+	var hp1: float = player.hp
+	for i in 20:
+		await _wait(0.05)
+		lo = minf(lo, float(b.body.head.global_position.y))
+		hi = maxf(hi, float(b.body.head.global_position.y))
+		blo = minf(blo, player.global_position.y)
+		bhi = maxf(bhi, player.global_position.y)
+	_report("octopus boss: the head barely moves while you are inside", hi - lo < 0.45, "%.2f" % (hi - lo))
+	_report("octopus boss: the one inside stays put", bhi - blo < 0.2 and player.global_position.distance_to(b.belly_pos()) < 0.7, "%.2f" % (bhi - blo))
+	_report("octopus boss: spirit is drained hard", hp1 - player.hp > player.DRAIN * 1.0 * player.drain_mult() * 1.2, "%.1f" % (hp1 - player.hp))
+	var out: bool = await _wait_until(func() -> bool: return not player.swallowed, 9.0)
+	_report("octopus boss: spat out of the funnel in a bubble", out and player.captured and player.status.is_empty())
+	player.escape()
+	player.clear_effects()
+	# 外すと倒れる
+	b.position = level.center(Vector2i(8, 7))
+	b.mode = "idle"
+	b.swallow_cd = 0.0
+	player.place(level.center(Vector2i(8, 10)), 0.0)
+	b._start_windup()
+	await _wait_until(func() -> bool: return b.mode == "leap", 3.0)
+	player.place(level.center(Vector2i(3, 12)), 0.0)
+	var flopped: bool = await _wait_until(func() -> bool: return b.mode == "stun", 3.0)
+	_report("octopus boss: dodging the ring leaves it flopped", flopped and not player.swallowed)
+	var h0: int = b.hp
+	b.on_needle(Vector3.RIGHT)
+	_report("octopus boss: a flopped boss takes double damage", b.hp == h0 - 2)
+
+	# ---- 倒す ----
+	_report("octopus boss: at half health it gets angrier", (func() -> bool:
+		b.hp = b.max_hp / 2 + 1
+		b.on_needle(Vector3.RIGHT)
+		return b.enraged()).call())
+	b.phase_t = 999.0
+	b.pit_t = 999.0
+	b.hp = 1
+	b.mode = "idle"
+	b.on_needle(Vector3.RIGHT)
+	await _wait(1.2)
+	_report("octopus boss: beaten, and the tentacles are gone", _pt20_props().is_empty() and (boss == null or not is_instance_valid(boss) or boss.dead))
+	# 重ねて戦っても、やり直しで元に戻る
+	await _pt19_arena()
+	b = boss
+	b.active = true
+	b.hp = 5
+	b._do_pit("sweep", player.global_position)
+	b.reset_fight()
+	var closed := true
+	for c in level.tiles:
+		if level.tiles[c].state != 0:
+			closed = false
+	_report("octopus boss: restarting the fight resets it and the floor", b.hp == b.max_hp and not b.active and b.mode == "idle" and closed)
+
+
+# ---- 冒険の道のり: ホーム画面で選ぶ ----
+func _test20_course() -> void:
+	_pt_title()
+	opts = OPT_DEFAULTS.duplicate()
+	await _wait(0.4)
+	var n: int = (Levels.FLOORS[2]["variants"] as Array).size()
+	_report("course: the title screen has the three buttons", hud.course_buttons.size() == 3 and (hud.course_buttons[0] as Button).is_visible_in_tree())
+	await _pt_shot("b20_10_title_course")
+	_report("course: the options page no longer has it", not hud.opt_controls.has("course"))
+	(hud.course_buttons[1] as Button).pressed.emit()
+	await _wait(0.2)
+	_report("course: choosing 'hard' on the title sets it", opt("course") == 1 and hud.course_hint.text.contains("中ボス"), hud.course_hint.text)
+	(hud.course_buttons[2] as Button).pressed.emit()
+	await _wait(0.2)
+	_report("course: choosing 'boss rush' on the title sets it", opt("course") == 2 and hud.course_hint.text.contains("ランダム"), hud.course_hint.text)
+	await _pt_shot("b20_11_title_rush")
+	(hud.course_buttons[0] as Button).pressed.emit()
+	_report("course: back to normal", opt("course") == 0 and make_course(0, 5).is_empty())
+	# ボスラッシュはランダムな順 (冒険の種で決まる)
+	var orders := {}
+	var all_ok := true
+	for sd in range(1, 25):
+		var r := make_course(2, sd)
+		var ids: Array = r.filter(func(s: Array) -> bool: return s[0] == 2).map(func(s: Array) -> int: return s[1])
+		var sorted := ids.duplicate()
+		sorted.sort()
+		if r.size() != n + 1 or sorted != range(n) or r[n][0] != 4:
+			all_ok = false
+		orders[str(ids)] = true
+	_report("course: every boss rush has each midboss once, then the witch", all_ok)
+	_report("course: the boss rush order changes with the seed", orders.size() >= 8, "%d different orders" % orders.size())
+	_report("course: the same seed gives the same order", make_course(2, 31) == make_course(2, 31))
+	var hard := make_course(1, 777)
+	_report("course: hard is 1 - boss - 2 - boss - tower - boss - 3 - witch", hard.map(func(s: Array) -> int: return s[0]) == [0, 2, 1, 2, Levels.TOWER, 2, 3, 4])
+	# 実際に始める
+	opts["course"] = 2
+	run_seed = 4242
+	start_game()
+	await _wait(1.0)
+	var want: Array = make_course(2, 4242)
+	_report("course: a boss rush starts at its first boss", course.size() == n + 1 and floor_index == 2 and course_pos == 0 and course_name() == "ボスラッシュ"
+		and level.def["name"] == String(((Levels.FLOORS[2]["variants"] as Array)[int(want[0][1])] as Dictionary)["name"]), str(level.def["name"]))
+	next_floor()
+	var ok: bool = await _pt19_stop(1, 2)
+	_report("course: and goes on to the next one", ok and level.def["name"] == String(((Levels.FLOORS[2]["variants"] as Array)[int(want[1][1])] as Dictionary)["name"]))
+	# ハード
+	_pt_title()
+	state = TITLE
+	opts["course"] = 1
+	run_seed = 777
+	start_game()
+	await _wait(0.8)
+	_report("course: a hard run builds the course", course.size() == 8 and course_pos == 0 and floor_index == 0 and course_name() == "ハード")
+	next_floor()
+	var ok2: bool = await _pt19_stop(1, 2)
+	_report("course: hard's second stop is a midboss", ok2 and level.def["name"] == String(((Levels.FLOORS[2]["variants"] as Array)[int(hard[1][1])] as Dictionary)["name"]))
+	# ギャラリーは道のりを使わない
+	get_tree().paused = false
+	_pt_title()
+	(hud.menu_buttons[1] as Button).pressed.emit()
+	await _wait(1.2)
+	_report("course: the gallery ignores the course", course.is_empty() and gallery_mode)
+	opts = OPT_DEFAULTS.duplicate()
+
+
+# ---- 部屋づくり: 置きたいものを選ぶと、見た目と説明が出る ----
+func _test20_rooms() -> void:
+	_pt_title()
+	await _wait(0.4)
+	RoomBook.rooms.clear()
+	RoomBook.over = {}
+	(hud.menu_buttons[3] as Button).pressed.emit()
+	await _wait(0.4)
+	var ed: Control = hud.room_editor
+	ed.new_room()
+	await _wait(0.4)
+	var missing := []
+	for it in RoomBook.PALETTE:
+		if String(RoomBook.DESC.get(it[0], "")) == "":
+			missing.append(it[0])
+	_report("room details: every item has a description", missing.is_empty(), str(missing))
+	ed.select_brush("d")
+	await _wait(0.2)
+	_report("room details: choosing an item shows its name and what it does", ed.detail_name.text.contains("中泡スライム") and ed.detail_text.text.length() > 10, ed.detail_name.text)
+	_report("room details: the preview shows the picked item", ed.detail_preview.ch == "d")
+	await _pt_shot("b20_20_room_detail")
+	ed.select_brush("#")
+	await _wait(0.2)
+	_report("room details: it changes with the pick", ed.detail_preview.ch == "#" and ed.detail_name.text.contains("壁"))
+	ed.show_detail("}")
+	_report("room details: hovering shows another one without picking it", ed.detail_preview.ch == "}" and ed.brush == "#")
+	ed.show_detail("s")
+	var enemy_note: String = ed.detail_note.text
+	ed.show_detail("#")
+	_report("room details: enemies carry a note, terrain does not", enemy_note != "" and ed.detail_note.text == "")
+	await _tap_key(KEY_ESCAPE)
+	await _wait(0.3)
+	_pt_title()
+
+
+# 第21弾の確認 (--playtest=new): 水の泡「満タン」 / ギャラリーのゲームオーバーの部屋 (分身を並べる) /
+#  フーセンガムの呪い (偽宝箱) / 泡羊と眠気・うとうと催眠 / オクトパスの触手の「包囲」(上・横・斜めから挟む)。
+#  --only= で分けられる (water, over, gum, sheep, press)
+func _playtest_batch21() -> void:
+	print("[playtest] batch21 start  seed=%d" % run_seed)
+	await _wait(0.8)
+	var parts := [["water", _test21_water], ["over", _test21_over], ["gum", _test21_gum], ["sheep", _test21_sheep], ["press", _test21_press], ["follow", _test21_follow]]
+	for pair in parts:
+		if shot_only.is_empty() or shot_only.has(pair[0]):
+			await (pair[1] as Callable).call()
+	print("[playtest] done")
+	get_tree().quit()
+
+
+# ギャラリーを開いた状態にする
+func _pt21_gallery() -> void:
+	_pt_title()
+	custom_room = {}
+	room_play = ""
+	ending = false
+	opts = OPT_DEFAULTS.duplicate()
+	gallery_mode = true
+	load_floor(0)
+	hud.show_screen("")
+	state = PLAY
+	get_tree().paused = false
+	await _wait(0.6)
+
+
+func _test21_water() -> void:
+	await _pt21_gallery()
+	player.place(_pt_arena(11, 3), 0.0)
+	await _pt_reset()
+	player.cam_dist = 4.2
+	player.pitch = -0.15
+	set_opt("meter", 1)
+	player.invuln = 0.0
+	player.capture(60.0)
+	await _wait(0.8)
+	set_opt("water_look", 3)
+	await _wait(0.4)
+	_report("water full: the whole bubble is water", player.water.visible and player.water.level >= 1.0 and not player.water.surface.visible, "level=%.2f" % player.water.level)
+	player.face_yaw = PI
+	await _pt_shot("b21_00_water_full")
+	var ob := hud.opt_controls["water_look"] as OptionButton
+	hud.sync_options()
+	_report("water full: the option row lists it before 'off' and shows it selected", ob.item_count == 4 and ob.get_item_text(2) == "満タン" and ob.get_item_text(3) == "オフ" and ob.selected == 2)
+	ob.item_selected.emit(3)
+	await _wait(0.3)
+	_report("water full: picking 'off' in the list still turns the look off (saved values keep their meaning)", opt("water_look") == 2 and not player.water.visible)
+	ob.item_selected.emit(2)
+	_report("water full: picking the third row selects full", opt("water_look") == 3)
+	set_opt("water_look", 0)
+	await _wait(0.3)
+	_report("water full: the head-high level comes back", player.water.level < 1.0 and player.water.surface.visible)
+	player.escape()
+	set_opt("meter", 0)
+	await _wait(0.5)
+
+
+func _test21_over() -> void:
+	await _pt21_gallery()
+	var groups: Array = GalleryScript.warp_groups()
+	var warp_items: Array = groups[3]["items"]
+	_report("gallery over: the warp list has the Game Over room", warp_items.any(func(e: Dictionary) -> bool: return e.get("arena", "") == "over") and warp_items.size() <= 9)
+	var lights: Array = level.spawned.get("gw", [])
+	_report("gallery over: there is a light for it in the first lobby", lights.any(func(n: Node) -> bool: return is_instance_valid(n) and n.get("arena") == "over"))
+	gallery_travel("over")
+	var went: bool = await _wait_until(func() -> bool: return state == PLAY and gallery_arena == "over" and level.def.get("custom_room", false) and not player.frozen, 6.0)
+	_report("gallery over: it opens the Game Over room", went and not custom_room.is_empty() and sandbox())
+	_report("gallery over: you walk about freely at first (no game over screen, not held)", not ending and not player.ending_hold and not player.captured and hud.screen_name != "ending")
+	var back_lights: Array = level.spawned.get("gw", [])
+	_report("gallery over: a light to return to the Gallery", back_lights.any(func(n: Node) -> bool: return is_instance_valid(n) and n.get("arena") == ""))
+	await _pt_shot("b21_01_over_free")
+	gallery_over_pose()
+	await _wait(0.6)
+	_report("gallery over: Enter wraps you the way the room says", player.ending_hold and player.captured and player.held_forever())
+	place_doll()
+	await _wait(0.3)
+	_report("gallery over: a double of you in a bubble stays", dolls().size() == 1 and dolls()[0].bubbled)
+	gallery_over_pose()
+	await _wait(0.5)
+	_report("gallery over: Enter again lets you out", not player.ending_hold and not player.captured and player.situation_override == "")
+	player.place(level.start_pos + Vector3(0, 0, 3.0), 0.0)
+	await _wait(0.3)
+	gallery_over_pose()
+	await _wait(0.4)
+	place_doll()
+	await _wait(0.3)
+	_report("gallery over: a second double, somewhere else", dolls().size() == 2 and dolls()[0].global_position.distance_to(dolls()[1].global_position) > 1.5)
+	await _pt_shot("b21_02_over_party")
+	gallery_over_pose()
+	await _wait(0.4)
+	gallery_travel("")
+	var home: bool = await _wait_until(func() -> bool: return state == PLAY and gallery_arena == "" and level.def.get("gallery", false) and not player.frozen, 6.0)
+	_report("gallery over: back in the Gallery the room and doubles are gone", home and custom_room.is_empty() and dolls().is_empty() and not player.ending_hold and not player.captured)
+	# 本編のゲームオーバーは、いつもどおり (抜け出せない)
+	gallery_mode = false
+	gallery_arena = ""
+	_pt_title()
+
+
+func _pt21_chest(gum: int) -> Node3D:
+	var pos: Vector3 = player.global_position + Vector3(0, 0, -1.3)
+	var ch: Node3D = level._add(level.ChestScript, pos, {"mimic": true, "force_gum": gum})
+	return ch
+
+
+func _test21_gum() -> void:
+	await _pt21_gallery()
+	player.place(_pt_arena(11, 3), 0.0)
+	await _pt_reset()
+	player.invuln = 0.0
+	_report("gum: chance is between never and always", 0.0 < level.ChestScript.GUM_CHANCE and level.ChestScript.GUM_CHANCE < 1.0)
+	var ch: Node3D = _pt21_chest(1)
+	ch._open(player)
+	var got: bool = await _wait_until(func() -> bool: return player.has_status("gum"), 3.0)
+	_report("gum: a mimic can spit bubble gum onto your mouth instead of a bubble", got and not player.captured, str(player.status.keys()))
+	var p0: float = player.gum_progress()
+	var r0: float = player.gum_bubble.scale.x
+	await _wait(2.5)
+	_report("gum: it swells slowly", player.gum_progress() > p0 + 0.05 and player.gum_bubble.visible and player.gum_bubble.scale.x > r0, "%.2f -> %.2f" % [p0, player.gum_progress()])
+	player.cam_dist = 3.5
+	player.face_yaw = PI
+	player.status["gum"] = player.gum_total * 0.55
+	await _pt_shot("b21_03_gum_half")
+	# 小さいうちに敵の攻撃を受けても、ガムはそのまま
+	player.status["gum"] = player.gum_total * 0.9
+	player.invuln = 0.0
+	var hit1: bool = player.hit_by_bubble("bind", 10.0)
+	_report("gum: a hit while it is still small does not pop it", hit1 and player.has_status("gum") and player.bind_count() == 1)
+	player.clear_bubbles()
+	player.invuln = 0.0
+	player.apply_gum()
+	player.status["gum"] = player.gum_total * 0.4
+	player.invuln = 0.0
+	var hit2: bool = player.hit_by_bubble("bind", 10.0)
+	_report("gum: a hit once it is big pops it, cures the curse and takes the attack", hit2 and not player.has_status("gum") and player.bind_count() == 0 and not player.captured and player.invuln > 0.0)
+	# 時間切れで包まれる
+	player.clear_effects()
+	player.invuln = 0.0
+	player.apply_gum()
+	player.status["gum"] = 0.05
+	await _wait(0.5)
+	_report("gum: when time runs out it wraps your whole body", player.captured and player.cap_tint == player.GUM_COLOR and not player.has_status("gum"))
+	await _pt_shot("b21_04_gum_wrapped")
+	player.escape()
+	await _wait(0.4)
+	# 閉じ込められている間は、ふくらまない
+	player.clear_effects()
+	player.invuln = 0.0
+	player.apply_gum()
+	player.invuln = 0.0
+	player.capture(60.0)
+	var t0: float = player.status["gum"]
+	await _wait(0.6)
+	_report("gum: it waits while another bubble holds you", absf(float(player.status["gum"]) - t0) < 0.05 and not player.gum_bubble.visible)
+	player.escape()
+	player.clear_effects()
+	# 香水・撮影キー・もう片方の宝箱
+	player.invuln = 0.0
+	player.apply_gum()
+	player.remedies = 1
+	player.use_remedy(1)
+	_report("gum: a perfume washes it away", not player.has_status("gum"))
+	photo.give_bubble("gum")
+	_report("gum: the Gallery key (-) puts it on you", player.has_status("gum"))
+	player.clear_bubbles()
+	photo.give_bubble("doze")
+	_report("gum: the Gallery key (^) starts the drowsy trance", player.has_status("doze") and player.has_status("hypno"))
+	player.clear_bubbles()
+	await _wait(0.3)
+	player.invuln = 0.0
+	var ch2: Node3D = _pt21_chest(0)
+	ch2._open(player)
+	var cap: bool = await _wait_until(func() -> bool: return player.captured, 3.0)
+	_report("gum: the other mimic outcome is still the thick bubble", cap and not player.has_status("gum"))
+	player.escape()
+	player.clear_effects()
+
+
+func _test21_sheep() -> void:
+	await _pt21_gallery()
+	player.place(_pt_arena(10, 4), -PI * 0.5)
+	await _pt_reset()
+	player.cam_dist = 3.2
+	var sh: Node3D = level.spawn_enemy("w", _pt_arena(12, 4))
+	sh.add_to_group("gallery_enemy")
+	_report("sheep: it exists, low health, a target and an enemy", sh != null and sh.hp == 2 and sh.is_in_group("target") and sh.is_in_group("enemy"))
+	_report("sheep: registered everywhere (rates, spawner, palette, gallery, floors)", Rates.ENEMIES.has("w") and Rates.TARGETS.has("sheep") and RoomBook.SPAWN_ENEMIES.has("w")
+		and RoomBook.ENEMY_CH.contains("w") and GalleryScript.ENEMY_BUTTONS.any(func(b: Array) -> bool: return b[0] == "w")
+		and Levels.FLOORS.filter(func(f: Dictionary) -> bool: return f.has("gen") and (f["gen"]["enemies"] as Dictionary).has("w")).size() >= 2)
+	await _pt_shot("b21_05_sheep")
+	sh.cast_t = 0.0
+	var seen := {}
+	for i in 60:
+		await _wait(0.1)
+		for s0 in get_tree().get_nodes_in_group("shot"):
+			# ギャラリーのほかの大砲の泡は数えない (羊の近くで生まれた泡だけ)
+			if is_instance_valid(sh) and s0.global_position.distance_to(sh.global_position) < 3.0:
+				seen[String(s0.kind)] = true
+		if seen.size() >= 1 and i > 25:
+			break
+	_report("sheep: it lobs sleepy and hypnosis bubbles", not seen.is_empty() and seen.keys().all(func(k: String) -> bool: return k == "sleepy" or k == "hypno"), str(seen.keys()))
+	for s1 in get_tree().get_nodes_in_group("shot"):
+		s1.queue_free()
+	var sk: Array = bubble_kinds("sheep", ["sleepy", "hypno"])
+	_report("sheep: the rates screen can pick its bubbles", sk.has("sleepy") and Rates.KINDS.has("sleepy") and Rates.BANNABLE.has("sleepy"))
+	sh.on_needle(Vector3.FORWARD)
+	_report("sheep: one needle is not enough", is_instance_valid(sh) and sh.hp == 1)
+	sh.on_needle(Vector3.FORWARD)
+	await _wait(0.2)
+	_report("sheep: two needles pop it", not is_instance_valid(sh) or sh.is_queued_for_deletion())
+	# 眠気 → うとうと催眠
+	player.clear_effects()
+	player.invuln = 0.0
+	player.hit_by_bubble("sleepy", 10.0)
+	player.hit_by_bubble("sleepy", 10.0)
+	_report("sheep: two drowsy bubbles only make you sleepy", player.has_status("sleepy") and player.sleepy_n == 2 and not player.has_status("doze"))
+	player.hit_by_bubble("sleepy", 10.0)
+	_report("sheep: the third in time starts the drowsy trance (hypnosis too)", player.has_status("doze") and player.has_status("hypno") and not player.has_status("sleepy"))
+	_report("sheep: the trance is also the gas sleep (cannot move), and it is shorter than the drowsy window", player.has_status("sleep") and player.doze_total < float(player.STATUS_DUR["sleepy"]) and float(player.STATUS_DUR["sleepy"]) > 12.0)
+	_report("sheep: the trance slows you down", player.speed_mult() <= player.DOZE_SLOW + 0.01)
+	await _wait(1.0)
+	var d0: float = player.doze_progress()
+	var n0: float = player.nose_bubble.scale.x
+	player.cam_dist = 3.5
+	player.face_yaw = PI
+	player.status["doze"] = player.doze_total * 0.45
+	await _wait(0.6)
+	_report("sheep: a snot bubble swells while it lasts", player.nose_bubble.visible and player.doze_progress() > d0)
+	await _pt_shot("b21_06_doze")
+	player.status["doze"] = 0.05
+	await _wait(0.5)
+	_report("sheep: when the trance ends the big snot bubble swallows you", player.captured and player.cap_tint == FX.kind_color("sleepy") and not player.has_status("doze"))
+	await _pt_shot("b21_07_doze_wrapped")
+	player.escape()
+	player.clear_effects()
+	await _wait(0.3)
+	# 時間がたつと数え直し
+	player.invuln = 0.0
+	player.hit_by_bubble("sleepy", 10.0)
+	player.hit_by_bubble("sleepy", 10.0)
+	player.status["sleepy"] = 0.05
+	await _wait(0.4)
+	player.hit_by_bubble("sleepy", 10.0)
+	_report("sheep: after the window passes the count starts over", player.sleepy_n == 1 and not player.has_status("doze"))
+	# 出禁 (催眠) のときは、眠気も別の泡に置きかわる
+	player.clear_effects()
+	player.invuln = 0.0
+	set_ban("sleepy", true)
+	player.hit_by_bubble("sleepy", 10.0)
+	_report("sheep: banned bubbles are swapped out", not player.has_status("sleepy"))
+	set_ban("sleepy", false)
+	player.clear_effects()
+	# スポナーの部屋
+	var spawn_def: Dictionary = RoomBook.clean_spawner({"enemy": "w", "every": 6, "max": 2, "break": true})
+	_report("sheep: a spawner can bring sheep", spawn_def.get("enemy", "") == "w")
+
+
+func _test21_press() -> void:
+	await _pt19_arena()
+	var b: Node3D = boss
+	_report("press: the octopus boss is here", b != null and is_instance_valid(b) and b.display_name == "シャボンオクトパス")
+	if b == null or not is_instance_valid(b):
+		return
+	var mid: Vector3 = level.center(Vector2i(8, 11))
+	b.phase_t = 999.0
+	b.pit_t = 999.0
+	player.place(mid, 0.0)
+	await _wait_until(func() -> bool: return b.active, 3.0)
+	b.phase_t = 999.0
+	b.pit_t = 999.0
+	player.invuln = 0.0
+	player.place(mid, 0.0)
+	b.position = level.center(Vector2i(8, 4))
+	var made: bool = b._do_pit("press", player.global_position)
+	_report("press: a surrounding attack is called up", made)
+	await _wait(1.9)
+	var list: Array = _pt20_props("press")
+	_report("press: three or four tentacles rise from separate holes", list.size() >= 3 and list.size() <= 4, str(list.size()))
+	var tips_have_bubbles: bool = list.all(func(n: Node) -> bool: return n.tip_bub != null)
+	_report("press: each one carries a bubble on its tip", tips_have_bubbles)
+	var caught: bool = await _wait_until(func() -> bool: return player.squeeze != null and is_instance_valid(player.squeeze), 7.0)
+	_report("press: standing still, bubbles squeeze you ('tangle')", caught and player.squeeze.style == "tangle" and player.squeeze.membranes.size() == list.size())
+	if caught:
+		var up := 0
+		var low := 0
+		for d in player.squeeze.dirs:
+			if (d as Vector3).y > 0.75:
+				up += 1
+			if (d as Vector3).y < 0.4:
+				low += 1
+		_report("press: some press from above, some from the side, some on a slant", up >= 1 and low >= 1 and player.squeeze.dirs.size() >= 3, "up=%d low=%d" % [up, low])
+		await _wait(0.5)
+		var near_ok := true
+		for n in list:
+			if not is_instance_valid(n):
+				continue
+			var node: Node3D = player.squeeze.membranes[n.slot]["node"]
+			if n.tip().distance_to(node.global_position) > 1.4:
+				near_ok = false
+		_report("press: the tentacles push from right behind their bubbles", near_ok)
+		await _pt_shot("b21_08_press")
+		await _pt_mash(14.0)
+		_report("press: mashing pushes them back", player.squeeze == null and not player.captured)
+		var gone: bool = await _wait_until(func() -> bool: return _pt20_props().is_empty(), 6.0)
+		_report("press: the tentacles let go and sink", gone)
+	_pt20_clear_props()
+	level.reset_tiles()
+	player.clear_effects()
+	player.place(mid, 0.0)
+	player.invuln = 0.0
+	b.position = level.center(Vector2i(8, 4))
+	b._do_pit("press", player.global_position)
+	var again: bool = await _wait_until(func() -> bool: return player.squeeze != null, 8.0)
+	var wrapped: bool = await _wait_until(func() -> bool: return player.squeeze == null and player.captured, 12.0)
+	_report("press: not resisting wraps you in a bubble", again and wrapped)
+	player.escape()
+	player.clear_effects()
+	_pt20_clear_props()
+	level.reset_tiles()
+	await _wait(0.3)
+
+
+# 作者の追加の要望: 羊の体毛・ギャラリーの光の位置・ゲームオーバーの部屋から部屋づくりへ
+func _test21_follow() -> void:
+	await _pt21_gallery()
+	var stands := 0
+	var clash := false
+	var warp_cell := Vector2i(-1, -1)
+	for pc in GalleryScript.build()["set_pieces"]:
+		if pc["type"] == "gwarp" and pc.get("arena", "") == "over":
+			warp_cell = pc["cell"]
+	for pc in GalleryScript.build()["set_pieces"]:
+		if pc["type"] == "stand":
+			stands += 1
+			if pc["cell"] == warp_cell:
+				clash = true
+	_report("follow: the Game Over warp light does not sit on a sample bubble", warp_cell.x >= 0 and stands > 0 and not clash, str(warp_cell))
+	var sh: Node3D = level.spawn_enemy("w", _pt_arena(12, 4))
+	var rainbow := 0
+	for n in sh.fig.get_children():
+		if n is MeshInstance3D and n.material_override is ShaderMaterial and (n.material_override as ShaderMaterial).get_shader_parameter("rainbow") == 1.0:
+			rainbow += 1
+	_report("follow: the sheep's fleece is made of rainbow bubbles", rainbow >= 8, str(rainbow))
+	sh.queue_free()
+	_report("follow: a tentacle grab closes faster than the usual squeeze", FileAccess.get_file_as_string("res://scripts/pit_tentacle.gd").contains('"ease": 0.5'))
+	_report("follow: the editor can be opened onto the Game Over room from the gallery", RoomBook.go_edit_over == false and has_method("gallery_over_to_editor"))
+
+
+# ---- batch22: 部屋づくりの 3D の見た目 / モデルごとの泡の調整 / 魔女のモデル ----
+
+func _playtest_batch22() -> void:
+	print("[playtest] batch22 start  seed=%d" % run_seed)
+	await _wait(0.8)
+	var parts := [["room3d", _test22_room3d], ["fit", _test22_fit], ["fitplay", _test22_fitplay], ["witch", _test22_witch]]
+	for pair in parts:
+		if shot_only.is_empty() or shot_only.has(pair[0]):
+			await (pair[1] as Callable).call()
+	print("[playtest] done")
+	get_tree().quit()
+
+
+# 部屋づくりの詳細パネルが 3D の見た目になった
+func _test22_room3d() -> void:
+	_pt_title()
+	await _wait(0.5)
+	(hud.menu_buttons[3] as Button).pressed.emit()
+	await _wait(0.4)
+	var ed: Control = hud.room_editor
+	ed.new_room()
+	await _wait(0.4)
+	var pv = ed.detail_preview
+	_report("room 3d: the detail panel is a 3D viewport", pv is SubViewportContainer and pv.viewport != null and pv.viewport.own_world_3d)
+	var empty: Array = []
+	var big_err := false
+	var dir := _shot_dir()
+	if dir != "":
+		DirAccess.make_dir_recursive_absolute(dir)
+	var idx := 0
+	for it in RoomBook.PALETTE:
+		var c: String = it[0]
+		ed.show_detail(c)
+		await _wait(1.1 if dir != "" else 0.12)
+		var m: Dictionary = pv.models.get(c, {})
+		if m.is_empty() or float(m["radius"]) < 0.3:
+			empty.append(c)
+		if dir != "":
+			await RenderingServer.frame_post_draw
+			pv.viewport.get_texture().get_image().save_png(dir.path_join("pv_%02d_%s.png" % [idx, c.unicode_at(0)]))
+		idx += 1
+	_report("room 3d: every item in the palette has a model", empty.is_empty(), str(empty))
+	_report("room 3d: models are cached so revisiting does not rebuild", pv.models.size() == RoomBook.PALETTE.size())
+	ed.select_brush("d")
+	await _wait(0.2)
+	_report("room 3d: the picked item is shown", pv.ch == "d" and (pv.models["d"]["root"] as Node3D).visible and not (pv.models["#"]["root"] as Node3D).visible)
+	await _tap_key(KEY_ESCAPE)
+	await _wait(0.3)
+
+
+# 「泡のあわせ方」の画面
+func _test22_fit() -> void:
+	_pt_title()
+	await _wait(0.4)
+	(hud.menu_buttons[2] as Button).pressed.emit()
+	await _wait(0.3)
+	open_fit(true)
+	await _wait(0.6)
+	var ed: Control = hud.fit_editor
+	_report("fit: the screen opens with a preview doll", fit_open and (hud.screens["fit"] as Control).visible and ed.doll != null and not hud.play_ui.visible)
+	_report("fit: every bubble kind has a button", ed.group_buttons.size() == Fit.GROUPS.size() and Fit.GROUPS.size() == 14)
+	_report("fit: the doll shares the player's settings (edits show at once)", ed.doll.fit == player.fit)
+	# それぞれの種類を選ぶと、人形にその泡だけが出る
+	var seen: Array = []
+	var dir := _shot_dir()
+	if dir != "":
+		DirAccess.make_dir_recursive_absolute(dir)
+	var vis := {
+		"cap": func(d) -> bool: return d.cap_bubble.visible,
+		"wrist": func(d) -> bool: return d.bind_bubbles[0].visible and d.bind_bubbles[1].visible and not d.bind_bubbles[2].visible,
+		"ankle": func(d) -> bool: return d.bind_bubbles[2].visible and not d.leg_ball.visible,
+		"legball": func(d) -> bool: return d.leg_ball.visible,
+		"sticky": func(d) -> bool: return d.sticky_bits[0].visible,
+		"heavy": func(d) -> bool: return d.heavy_bits[0].visible,
+		"ring": func(d) -> bool: return d.float_ring.visible,
+		"head": func(d) -> bool: return d.head_bubble.visible,
+		"confuse": func(d) -> bool: return d.confuse_fx.visible,
+		"hypno": func(d) -> bool: return d.hypno_ring.visible,
+		"allure": func(d) -> bool: return d.allure_ring.visible,
+		"sleep": func(d) -> bool: return d.sleep_bubbles[0].visible,
+		"gum": func(d) -> bool: return d.gum_bubble.visible,
+		"nose": func(d) -> bool: return d.nose_bubble.visible,
+	}
+	for g in Fit.GROUPS:
+		ed.show_group(g)
+		await _wait(0.5)
+		if vis[g].call(ed.doll):
+			seen.append(g)
+		if dir != "":
+			await _shot(dir, "b22_fit_%s" % g)
+	_report("fit: each kind shows up on the doll when picked", seen.size() == Fit.GROUPS.size(), str(seen))
+	# 大きさと位置を変える
+	ed.show_group("wrist")
+	await _wait(0.3)
+	var r0: float = ed.doll.bind_bubbles[0].scale.x
+	var p0: Vector3 = ed.doll.bind_bubbles[0].position
+	var p1: Vector3 = ed.doll.bind_bubbles[1].position
+	for row in ed.sliders:
+		if row["spec"][1] == "size":
+			(row["slider"] as HSlider).value = 200.0
+		elif row["spec"][1] == "x":
+			(row["slider"] as HSlider).value = 10.0
+	await _wait(0.3)
+	var p0b: Vector3 = ed.doll.bind_bubbles[0].position
+	var p1b: Vector3 = ed.doll.bind_bubbles[1].position
+	_report("fit: the size slider changes the bubble at once", absf(ed.doll.bind_bubbles[0].scale.x - r0 * 2.0) < 0.01 and absf(float(player.fit["groups"]["wrist"]["size"]) - 2.0) < 0.001, "%.2f -> %.2f" % [r0, ed.doll.bind_bubbles[0].scale.x])
+	_report("fit: left and right bubbles move symmetrically", absf((p0b.x - p0.x) - 0.1) < 0.001 and absf((p1b.x - p1.x) + 0.1) < 0.001, "%.2f %.2f" % [p0b.x - p0.x, p1b.x - p1.x])
+	_report("fit: a changed kind is marked on its button", ed.group_buttons["wrist"].modulate != Color(1, 1, 1) and ed.group_buttons["ankle"].modulate == Color(1, 1, 1))
+	ed.show_group("gum")
+	await _wait(0.3)
+	for row in ed.sliders:
+		if row["spec"][1] == "size":
+			(row["slider"] as HSlider).value = 150.0
+	ed.progress_slider.value = 1.0
+	await _wait(0.4)
+	_report("fit: gum grows to about the size of the character (times the setting)", ed.doll.gum_bubble.scale.x > 1.3 and ed.doll.gum_bubble.scale.x < 1.6, "%.2f" % ed.doll.gum_bubble.scale.x)
+	ed.show_group("nose")
+	ed.progress_slider.value = 1.0
+	await _wait(0.4)
+	_report("fit: the snot bubble also grows to the character's size", ed.doll.nose_bubble.scale.x > 0.7 and ed.doll.nose_bubble.scale.x < 1.0, "%.2f" % ed.doll.nose_bubble.scale.x)
+	ed.scale_slider.value = 150.0
+	await _wait(0.3)
+	_report("fit: the model size slider scales the doll", absf(ed.doll.model.scale.x - 1.5) < 0.001 and absf(float(player.fit["scale"]) - 1.5) < 0.001)
+	await _shot_if("b22_fit_scaled")
+	# 戻す
+	ed.show_group("wrist")
+	ed.reset_group()
+	_report("fit: resetting one kind puts it back to standard (and keeps the others)", Fit.is_group_standard(player.fit, "wrist") and not Fit.is_group_standard(player.fit, "gum") and absf(float(player.fit["scale"]) - 1.5) < 0.001)
+	ed.reset_all()
+	_report("fit: resetting all puts everything back", Fit.is_standard(player.fit) and ed.doll.fit == player.fit)
+	# 保存の形
+	var mine := Fit.defaults()
+	mine["scale"] = 1.25
+	mine["groups"]["nose"]["size"] = 0.7
+	mine["groups"]["sticky"]["y"] = -0.2
+	Fit.remember("zzz.pmx", mine, false)
+	_report("fit: a changed set is remembered per model; a standard one is not kept", Fit.set_for("zzz.pmx")["groups"]["nose"]["size"] == 0.7 and Fit.set_for("nothing.pmx") == Fit.defaults())
+	var wild := Fit.from_data({"scale": 99, "groups": {"gum": {"size": -5, "x": 50, "move": "a"}, "nose": 3}})
+	_report("fit: values from a file are kept in range (shared files cannot break the look)", wild["scale"] == Fit.SCALE_MAX and wild["groups"]["gum"]["size"] == Fit.SIZE_MIN and wild["groups"]["gum"]["x"] == Fit.POS_LIM and wild["groups"]["gum"]["move"] == 1.0 and wild["groups"]["nose"] == Fit.group_std())
+	_report("fit: a standard set round-trips through the file form", Fit.is_standard(Fit.from_data(Fit.to_data(Fit.defaults()))))
+	Fit.book.erase("zzz.pmx")
+	await _tap_key(KEY_ESCAPE)
+	await _wait(0.3)
+	_report("fit: ESC goes back to the options", not fit_open and options_open)
+	open_options(false)
+	await _wait(0.2)
+
+
+# 本編のキャラクター (player) に反映される
+func _test22_fitplay() -> void:
+	await _pt21_gallery()
+	player.place(_pt_arena(11, 3), 0.0)
+	await _pt_reset()
+	player.invuln = 0.0
+	player.fit["groups"]["cap"]["size"] = 1.5
+	player.fit["groups"]["cap"]["y"] = 0.1
+	player.capture(60.0)
+	await _wait(0.8)
+	_report("fit play: the capture bubble uses the size setting", absf(player.cap_bubble.scale.x - 1.95) < 0.02 and player.cap_r() > 1.9, "%.2f" % player.cap_bubble.scale.x)
+	_report("fit play: and the height setting", absf(player.cap_bubble.position.y - (player.global_position.y * 0.0 + 0.95 + 0.1)) < 0.02, "%.2f" % player.cap_bubble.position.y)
+	player.escape()
+	await _wait(0.4)
+	player.fit = Fit.defaults()
+	player.fit["scale"] = 1.4
+	await _wait(0.3)
+	_report("fit play: the model size applies to the player", absf(player.model.scale.x - 1.4) < 0.001)
+	player.fit = Fit.defaults()
+	player.clear_effects()
+	player.apply_gum(10.0)
+	player.status["gum"] = 0.2
+	player.fit["groups"]["gum"]["size"] = 0.5
+	await _wait(0.1)
+	_report("fit play: gum size follows its setting", player.gum_bubble.visible and player.gum_bubble.scale.x < 0.6, "%.2f" % player.gum_bubble.scale.x)
+	player.clear_effects()
+	player.fit = Fit.defaults()
+	await _wait(0.3)
+
+
+# 泡の魔女に、好きなモデルを使える
+func _test22_witch() -> void:
+	const SkinTest = preload("res://scripts/skin_test.gd")
+	# skins フォルダの中に、確認用のモデルを一時的に置く (終わったら消す)
+	var dir := ProjectSettings.globalize_path("res://skins").path_join("_playtest_witch")
+	DirAccess.make_dir_recursive_absolute(dir.path_join("tex"))
+	var pmx := dir.path_join("テスト魔女.pmx")
+	SkinTest.write_test_texture(dir.path_join("tex/body.png"))
+	SkinTest.write_test_pmx(pmx, "tex\body.png")
+	skins = SkinLoader.list_skins()
+	_report("witch skin: the default is the usual witch", witch_skin == "" and witch_skin_path() == "")
+	set_witch_skin(pmx)
+	_report("witch skin: picking a model remembers its name and finds the file", witch_skin == "テスト魔女.pmx" and witch_skin_path() == pmx, witch_skin)
+	await _pt17_floor(4)
+	var b = level.boss
+	_report("witch skin: the witch wears the model (the usual look is hidden)", b != null and b.witch_doll != null and b.witch_doll.skin_path == pmx and not b.look.visible and b.look.get_child_count() > 5)
+	_look_at_node(b, 8.0)
+	player.pitch = -0.1
+	await _wait(0.8)
+	await _pt_shot("b22_witch_model")
+	b._clones()
+	await _wait(0.3)
+	var clones := get_tree().get_nodes_in_group("boss_clone")
+	_report("witch skin: the clones wear it too", clones.size() > 0 and clones.all(func(c: Node) -> bool: return c.witch_doll != null and not c.look.visible))
+	_report("witch skin: the doll idles (the model moves)", b.witch_doll.skin_sk != null)
+	# 一覧から選ぶ
+	var ptitle := func() -> void:
+		_pt_title()
+	ptitle.call()
+	await _wait(0.4)
+	open_skin_list(true)
+	await _wait(0.4)
+	var sl: Control = hud.skin_list
+	sl.selected = pmx
+	sl._update_info()
+	_report("witch skin: the list offers 'use as the witch' (and shows it is the one now)", sl.witch_button.text == "魔女のモデルをやめる" and not sl.witch_button.disabled)
+	sl.toggle_witch()
+	_report("witch skin: pressing it again puts the usual witch back", witch_skin == "" and sl.witch_button.text == "魔女のモデルにする")
+	sl.toggle_witch()
+	_report("witch skin: pressing once more picks the model", witch_skin_path() == pmx)
+	sl.selected = ""
+	sl._update_info()
+	_report("witch skin: the standard body row can put the witch back", sl.witch_button.text == "魔女を元の姿に戻す" and not sl.witch_button.disabled)
+	sl.toggle_witch()
+	_report("witch skin: and does so", witch_skin == "")
+	open_skin_list(false)
+	# モデルが見つからないときは、ふだんの魔女
+	witch_skin = "ない人.pmx"
+	await _pt17_floor(4)
+	var b2 = level.boss
+	_report("witch skin: a missing model falls back to the usual witch", b2 != null and b2.witch_doll == null and b2.look.visible)
+	witch_skin = ""
+	# 後始末
+	DirAccess.remove_absolute(pmx)
+	DirAccess.remove_absolute(dir.path_join("tex/body.png"))
+	DirAccess.remove_absolute(dir.path_join("tex"))
+	DirAccess.remove_absolute(dir)
+	skins = SkinLoader.list_skins()
+	_pt_title()
+
+
+# ---- batch23: ギャラリーの宝箱の再出現・無限の香水と護符・ワープ部屋 / 部屋づくりのゲート / 泡のあわせ方の部品・追加・色 / タイムラインの動きと魔女 ----
+
+func _playtest_batch23() -> void:
+	print("[playtest] batch23 start  seed=%d" % run_seed)
+	await _wait(0.8)
+	var parts := [["gallery", _test23_gallery], ["gate", _test23_gate], ["fitpart", _test23_fitpart], ["clips", _test23_clips], ["witchclip", _test23_witchclip]]
+	for pair in parts:
+		if shot_only.is_empty() or shot_only.has(pair[0]):
+			await (pair[1] as Callable).call()
+	print("[playtest] done")
+	get_tree().quit()
+
+
+# ギャラリー: 宝箱は 3 秒ほどでまた現れる / 香水と護符は減らない / ワープ部屋
+func _test23_gallery() -> void:
+	await _pt21_gallery()
+	player.place(_pt_arena(11, 3), 0.0)
+	await _pt_reset()
+	var spot: Vector3 = player.global_position + Vector3(6, 0, 0)
+	var chest: Node3D = level._add(level.ChestScript, spot, {"mimic": false})
+	var mimic: Node3D = level._add(level.ChestScript, spot + Vector3(0, 0, 4), {"mimic": true})
+	await _wait(0.3)
+	chest._open(player)
+	mimic._open(player)
+	await _wait(0.5)
+	_report("gallery chest: stays open at first", chest.opened and mimic.opened)
+	await _wait(3.4)
+	_report("gallery chest: a new chest appears about 3 seconds later", not chest.opened and chest.visible and chest.lid.rotation.x < 0.01)
+	_report("gallery chest: and so does the mimic (as a target again)", not mimic.opened and mimic.is_in_group("target") and mimic.hp == 3)
+	chest.queue_free()
+	mimic.queue_free()
+	# 香水と護符
+	player.remedies = 0
+	player.charms = 0
+	player.apply_status("heavy", 60.0)
+	await _wait(0.2)
+	await _tap_key(KEY_R)
+	await _wait(0.3)
+	_report("gallery items: the remedy works with none in hand", not player.has_status("heavy"))
+	player.capture(60.0)
+	await _wait(0.3)
+	await _tap_key(KEY_Q)
+	await _wait(0.4)
+	_report("gallery items: the charm works with none in hand and is not used up", not player.captured and player.charms == 0)
+	player.clear_effects()
+	# 本編では、いままでどおり減る
+	gallery_mode = false
+	_report("gallery items: outside the gallery they are limited", not player.unlimited_items())
+	gallery_mode = true
+	# ワープ部屋
+	var groups: Array = GalleryScript.warp_groups()
+	var total := 0
+	var hub_item: Dictionary = {}
+	for g in groups:
+		for it in g["items"]:
+			if it.get("hub", false):
+				hub_item = it
+			total += 1
+		_report("gallery hub: a warp group has at most 9 items (%s)" % g["name"], g["items"].size() <= 9)
+	_report("gallery hub: the warp list has the hub room", not hub_item.is_empty())
+	var pcs: Array = GalleryScript.build()["set_pieces"]
+	var in_hub := 0
+	for pc in pcs:
+		if pc["type"] == "gwarp" and pc["cell"].y >= GalleryScript.HUB_ORG.y and pc["cell"].y < GalleryScript.HUB_ORG.y + GalleryScript.HUB_SIZE.y:
+			in_hub += 1
+	_report("gallery hub: the room has a light for every place", in_hub >= total - 1, "%d / %d" % [in_hub, total])
+	player.place(level.center(hub_item["cell"]), PI)
+	await _wait(0.5)
+	_report("gallery hub: the player can stand in the hub room", level.floor_type_at(player.global_position) != "pit" and player.global_position.y > -1.0)
+	var dir := _shot_dir()
+	if dir != "":
+		await _wait(1.2)
+		player.pitch = -0.05
+		await _wait(0.4)
+		await _shot(dir, "b23_hub")
+	player.place(_pt_arena(11, 3), 0.0)
+
+
+func _test23_gate() -> void:
+	_pt_title()
+	await _wait(0.4)
+	RoomBook.rooms = []
+	var a := RoomBook.new_room("入口の間")
+	var b := RoomBook.new_room("奥の間")
+	var cx: int = a["w"] / 2
+	_report("gate: the gate is in the palette", not RoomBook.info("|").is_empty() and RoomBook.DESC.has("|"))
+	_report("gate: it can be painted", RoomBook.paint(a, cx, a["h"] - 4, "|", {"to": ""}) and RoomBook.cell(a, cx, a["h"] - 4) == "|" and (a["gates"] as Dictionary).size() == 1)
+	for i in RoomBook.MAX_GATES + 2:
+		RoomBook.paint(a, 1 + i, 2, "|", {"to": ""})
+	_report("gate: a room holds only a few gates", RoomBook.count_of(a, "|") <= RoomBook.MAX_GATES)
+	for i in range(1, 7):
+		RoomBook.paint(a, i, 2, ".", {}, true)
+	RoomBook.rooms = [a, b]
+	var cfg: Dictionary = a["gates"]["%d,%d" % [cx, a["h"] - 4]]
+	_report("gate: no target means the next room in the list", String(RoomBook.gate_target(a, cfg).get("name", "")) == "奥の間")
+	_report("gate: the last room has no next room", RoomBook.gate_target(b, {"to": ""}).is_empty())
+	_report("gate: a named target is found", String(RoomBook.gate_target(b, {"to": "入口の間"}).get("name", "")) == "入口の間" and RoomBook.gate_target(b, {"to": "ない部屋"}).is_empty())
+	var code := RoomBook.share_code(a)
+	_report("gate: linked rooms make a dungeon code", code.begins_with(RoomBook.DPREFIX))
+	var got := RoomBook.from_code(code)
+	_report("gate: the code brings back both rooms", got["error"] == "" and got["rooms"].size() == 2 and got["rooms"][1]["name"] == "奥の間", str(got["error"]))
+	_report("gate: a room without gates still uses the usual code", RoomBook.share_code(b).begins_with(RoomBook.PREFIX))
+	var n0 := RoomBook.rooms.size()
+	var first := RoomBook.add_imported(got["rooms"])
+	_report("gate: importing renames rooms with the same name and keeps the links", RoomBook.rooms.size() == n0 + 2 and RoomBook.rooms[first]["name"] != "入口の間" and RoomBook.index_of(String(RoomBook.rooms[first]["name"])) == first)
+	var imp_cfg: Dictionary = RoomBook.rooms[first]["gates"].values()[0]
+	_report("gate: the imported gate leads to the imported room", String(imp_cfg["to"]) == String(RoomBook.rooms[first + 1]["name"]), str(imp_cfg))
+	var bad := RoomBook.clean({"name": "x", "w": 5, "h": 5, "rows": ["|....", ".....", "..S..", ".....", "....E"], "gates": {"0,0": {"to": 5}, "9,9": {"to": "z"}}})
+	_report("gate: loaded data is cleaned", not bad.is_empty() and (bad["gates"] as Dictionary).size() == 1 and (bad["gates"]["0,0"]["to"] is String))
+	RoomBook.rooms = [a, b]
+	# 遊ぶ
+	rooms_open = true
+	play_room(a, "play")
+	await _wait(1.0)
+	var gate_node: Node = null
+	for n in level.get_children():
+		if "gate_cfg" in n:
+			gate_node = n
+	_report("gate: the room has a gate in it", gate_node != null and String(custom_room.get("name", "")) == "入口の間", "state=%d room=%s" % [state, str(custom_room.keys())])
+	room_gate(cfg)
+	await _wait(1.6)
+	_report("gate: going through leads to the next room", custom_room["name"] == "奥の間" and state == PLAY, str(custom_room.get("name")))
+	var home_ok: bool = String(room_home.get("name", "")) == "入口の間"
+	_report("gate: the room you began in is remembered", home_ok)
+	_leave_room()
+	_pt_title()
+	await _wait(0.4)
+	RoomBook.rooms = []
+
+
+# 泡のあわせ方: 1 つずつの泡 / 足す・消す / 色 / 左右
+func _test23_fitpart() -> void:
+	_pt_title()
+	await _wait(0.4)
+	(hud.menu_buttons[2] as Button).pressed.emit()
+	await _wait(0.3)
+	open_fit(true)
+	await _wait(0.6)
+	var ed: Control = hud.fit_editor
+	player.fit = Fit.defaults()
+	ed.sym = true
+	ed.show_group("wrist")
+	await _wait(0.4)
+	var doll: Node3D = ed.doll
+	# 部品: 1 つだけ隠す・左右対称
+	ed.sel_kind = "part"
+	ed.sel_i = 0
+	ed.refresh()
+	ed.toggle_hide()
+	await _wait(0.3)
+	var gw: Dictionary = player.fit["groups"]["wrist"]
+	_report("fit part: hiding one bubble hides its mirror too (symmetry on)", gw["parts"]["0"]["hide"] and gw["parts"]["1"]["hide"])
+	ed.toggle_hide()
+	ed.sym = false
+	ed.toggle_hide()
+	_report("fit part: with symmetry off only that one is hidden", gw["parts"].has("0") and gw["parts"]["0"]["hide"] and not (gw["parts"].has("1") and gw["parts"]["1"]["hide"]))
+	await _wait(0.3)
+	_report("fit part: the doll's bubble is hidden", not doll.bind_bubbles[0].visible and doll.bind_bubbles[1].visible)
+	ed.toggle_hide()
+	ed.sym = true
+	_report("fit part: unhiding drops the record (back to standard)", Fit.is_group_standard(player.fit, "wrist"))
+	# 位置 (左右)
+	ed.sel_kind = "part"
+	ed.sel_i = 0
+	ed.refresh()
+	var p0: Vector3 = doll.bind_bubbles[0].position
+	var p1: Vector3 = doll.bind_bubbles[1].position
+	ed._set_field("x", 0.1)
+	await _wait(0.3)
+	_report("fit part: moving one moves its mirror the opposite way", absf((doll.bind_bubbles[0].position.x - p0.x) - 0.1) < 0.01 and absf((doll.bind_bubbles[1].position.x - p1.x) + 0.1) < 0.01)
+	ed.sym = false
+	ed._set_field("x", 0.2)
+	await _wait(0.3)
+	_report("fit part: with symmetry off, the other one stays", absf((doll.bind_bubbles[1].position.x - p1.x) + 0.1) < 0.01 and absf(doll.bind_bubbles[0].position.x - p0.x - 0.2) < 0.01)
+	ed.sym = true
+	player.fit = Fit.defaults()
+	# 足す・消す
+	ed.show_group("wrist")
+	ed.add_extra()
+	await _wait(0.4)
+	var ex: Array = player.fit["groups"]["wrist"]["extras"]
+	_report("fit extra: adding on a limb adds a mirrored twin (symmetry on)", ex.size() == 2 and ex[0]["sid"] > 0 and ex[0]["sid"] == ex[1]["sid"] and Fit.mirror_at(ex[0]["at"]) == ex[1]["at"])
+	_report("fit extra: the doll shows them", doll.fit_extra_nodes.has("wrist") and doll.fit_extra_nodes["wrist"].size() == 2)
+	ed.delete_extra()
+	await _wait(0.3)
+	_report("fit extra: deleting removes the twin too", (player.fit["groups"]["wrist"]["extras"] as Array).is_empty() and (not doll.fit_extra_nodes.has("wrist") or doll.fit_extra_nodes["wrist"].is_empty()))
+	ed.sym = false
+	ed.add_extra()
+	ed.add_extra()
+	_report("fit extra: with symmetry off, each is added alone", (player.fit["groups"]["wrist"]["extras"] as Array).size() == 2 and int(player.fit["groups"]["wrist"]["extras"][0]["sid"]) == 0)
+	for i in Fit.EXTRA_MAX + 3:
+		ed.add_extra()
+	_report("fit extra: there is an upper limit", (player.fit["groups"]["wrist"]["extras"] as Array).size() == Fit.EXTRA_MAX)
+	# 色
+	ed.sel_kind = "all"
+	ed.sym = true
+	ed._apply_color("#ff3030")
+	await _wait(0.4)
+	_report("fit color: the group color is saved", player.fit["groups"]["wrist"]["color"] == "#ff3030")
+	_report("fit color: bad colors are rejected by Fit.color_of", Fit.color_of("zz") == null and Fit.color_of("#ff3030") != null)
+	ed._apply_color("")
+	# 範囲・保存形式
+	var wild := Fit.from_data({"groups": {"wrist": {"color": "not a color", "parts": {"0": {"x": 99, "hide": 1}, "77": {"x": 1}}, "extras": [{"at": "tail", "x": 50, "r": 9, "sid": -4}]}}})
+	var wg: Dictionary = wild["groups"]["wrist"]
+	_report("fit data: wild values are brought into range", wg["color"] == "" and not wg["parts"].has("77") and absf(float(wg["parts"]["0"]["x"])) <= Fit.POS_LIM and (wg["extras"] as Array).size() == 1 and Fit.EXTRA_AT.has(wg["extras"][0]["at"]) and float(wg["extras"][0]["r"]) <= Fit.EXTRA_R_MAX, str(wg))
+	var again := Fit.from_data(Fit.to_data(player.fit))
+	_report("fit data: saving and loading keeps the extras", (again["groups"]["wrist"]["extras"] as Array).size() == (player.fit["groups"]["wrist"]["extras"] as Array).size())
+	var dir := _shot_dir()
+	if dir != "":
+		ed.show_group("sticky")
+		ed.add_extra()
+		await _wait(0.5)
+		await _shot(dir, "b23_fit_panel")
+	player.fit = Fit.defaults()
+	await _tap_key(KEY_ESCAPE)
+	await _wait(0.2)
+	_pt_title()
+
+
+# タイムラインの動き
+func _test23_clips() -> void:
+	_pt_title()
+	await _wait(0.4)
+	(hud.menu_buttons[2] as Button).pressed.emit()
+	await _wait(0.3)
+	player.clips = Clips.empty_set()
+	open_clips(true)
+	await _wait(0.6)
+	var ed: Control = hud.clip_editor
+	_report("clips: the screen opens", clips_open and (hud.screens["clips"] as Control).visible and ed.doll != null and not hud.play_ui.visible)
+	ed.new_clip()
+	_report("clips: a new clip can be made", ed.clip_name != "" and not ed.clip().is_empty())
+	# キーを打つ
+	ed.show_track("arm_r")
+	ed.mirror = false
+	ed.set_time(0.0)
+	ed._on_axis(0.0, 0)
+	ed.set_time(1.0)
+	ed._on_axis(90.0, 0)
+	var track: Array = ed.clip()["tracks"]["arm_r"]
+	_report("clips: keys are put on the track", track.size() == 2)
+	var mid := Clips.track_value(track, 0.5, 2.0, true)
+	_report("clips: between keys the value is smooth", absf(rad_to_deg(mid.x) - 45.0) < 20.0 and rad_to_deg(mid.x) > 1.0)
+	ed.mirror = true
+	ed.set_time(1.0)
+	ed._on_axis(40.0, 1)
+	_report("clips: mirror ticked changes both arms (the twist goes the opposite way)", ed.clip()["tracks"].has("arm_l") and absf(float(ed.clip()["tracks"]["arm_l"][-1][2]) + deg_to_rad(40.0)) < 0.01)
+	ed.mirror = false
+	ed.set_time(0.5)
+	ed.add_key()
+	var n_keys: int = (ed.clip()["tracks"]["arm_r"] as Array).size()
+	ed.del_key()
+	_report("clips: a key can be added and deleted", n_keys == 3 and (ed.clip()["tracks"]["arm_r"] as Array).size() == 2)
+	ed.mirror = true
+	ed.set_time(1.0)
+	# 長さ
+	ed._on_len(1.0)
+	var over := false
+	for k in ed.clip()["tracks"]:
+		for e in ed.clip()["tracks"][k]:
+			if float(e[0]) > 1.0001:
+				over = true
+	_report("clips: shortening keeps every key inside the clip", not over and absf(float(ed.clip()["len"]) - 1.0) < 0.01)
+	# 場面に当てはめる → ゲーム中のプレイヤー
+	var nm: String = ed.clip_name
+	ed._on_slot(1, "idle")
+	_report("clips: the clip is attached to a scene", player.clips["slots"].get("idle", "") == nm)
+	ed.close()
+	open_clips(false)
+	await _wait(0.2)
+	_pt21_gallery_for_clip()
+	await _wait(0.8)
+	var arm: Node3D = player._joint_node("arm_r")
+	var seen := {}
+	for i in 12:
+		await get_tree().physics_frame
+		seen[snappedf(arm.rotation.x, 0.05)] = true
+		await _wait(0.12)
+	_report("clips: the idle clip moves the player's arm in play", seen.size() >= 3, str(seen.size()))
+	# 標準の動きから作る
+	_pt_title()
+	await _wait(0.3)
+	(hud.menu_buttons[2] as Button).pressed.emit()
+	await _wait(0.3)
+	open_clips(true)
+	await _wait(0.4)
+	ed.bake_from("walk")
+	_report("clips: a standard motion can be baked into a clip", not ed.clip().is_empty() and (ed.clip()["tracks"] as Dictionary).size() >= 4)
+	# データ
+	var wild := Clips.from_data({"clips": {"a": {"len": 999, "loop": 1, "tracks": {"arm_r": [[5, 99, 0, 0], [0, 0, 0, 0]], "nose": [[0, 0, 0, 0]]}}}, "slots": {"idle": "ない", "walk": "a", "zzz": "a"}, "witch": {"scale": 50, "y": -999, "aura": 0}})
+	var okw: bool = wild["witch"]["scale"] <= 3.01 and wild["witch"]["aura"] >= 0.29
+	var wc: Dictionary = wild["clips"].get("a", {})
+	_report("clips data: wild values are brought into range", okw and not wc.is_empty() and wc["len"] <= Clips.LEN_MAX and not wc["tracks"].has("nose") and wild["slots"].has("walk") and not wild["slots"].has("idle") and not wild["slots"].has("zzz"), str(wild))
+	var round := Clips.from_data(Clips.to_data(ed.cset()))
+	_report("clips data: saving and loading keeps the clips", round["clips"].size() == ed.cset()["clips"].size())
+	var dir := _shot_dir()
+	if dir != "":
+		await _shot(dir, "b23_clips_panel")
+	player.clips = Clips.empty_set()
+	open_clips(false)
+	await _tap_key(KEY_ESCAPE)
+	_pt_title()
+
+
+func _pt21_gallery_for_clip() -> void:
+	gallery_mode = true
+	load_floor(0)
+	hud.show_screen("")
+	state = PLAY
+	get_tree().paused = false
+
+
+# 魔女のモデルの大きさ・高さ・まわりの泡と、場面ごとの動き
+func _test23_witchclip() -> void:
+	const SkinTest = preload("res://scripts/skin_test.gd")
+	const WitchSkin = preload("res://scripts/witch_skin.gd")
+	var dir := ProjectSettings.globalize_path("res://skins").path_join("_playtest_witch2")
+	DirAccess.make_dir_recursive_absolute(dir.path_join("tex"))
+	var pmx := dir.path_join("テスト魔女2.pmx")
+	SkinTest.write_test_texture(dir.path_join("tex/body.png"))
+	SkinTest.write_test_pmx(pmx, "tex\body.png")
+	skins = SkinLoader.list_skins()
+	set_witch_skin(pmx)
+	# 状態の決まり方
+	var cs := Clips.empty_set()
+	_report("witch clip: no clips means the usual idle", Clips.witch_state_slot(cs, "cast", 3) == "")
+	var c1 := Clips.new_clip()
+	var c2 := Clips.new_clip()
+	cs["clips"]["ふだん"] = c1
+	cs["clips"]["怒り"] = c2
+	cs["slots"]["witch_idle"] = "ふだん"
+	_report("witch clip: with only the usual one, every scene falls back to it", Clips.witch_state_slot(cs, "cast", 3) == "witch_idle" and Clips.witch_state_slot(cs, "stun", 1) == "witch_idle")
+	cs["slots"]["witch_rage"] = "怒り"
+	_report("witch clip: stage 2 uses the second-half motion", Clips.witch_state_slot(cs, "idle", 2) == "witch_rage" and Clips.witch_state_slot(cs, "idle", 1) == "witch_idle")
+	_report("witch clip: stage 3 falls back to the second half when there is no final", Clips.witch_state_slot(cs, "idle", 3) == "witch_rage")
+	cs["slots"]["witch_cast"] = "ふだん"
+	_report("witch clip: using a skill has its own motion", Clips.witch_state_slot(cs, "cast", 2) == "witch_cast")
+	# ゲーム中の魔女
+	var key := Clips.key_of(pmx)
+	Clips.book[key] = cs
+	cs["witch"] = {"scale": 0.5, "y": 0.3, "aura": 1.5}
+	await _pt17_floor(4)
+	var b = level.boss
+	_report("witch clip: the witch wears the model", b != null and b.witch_doll != null)
+	if b != null and b.witch_doll != null:
+		await _wait(0.5)
+		_report("witch clip: the model's size and height settings apply", absf(b.witch_doll.scale.x - 0.5 * WitchSkin.SCALE) < 0.001 and absf(b.witch_doll.position.y - 0.3) < 0.001, "%.3f %.2f" % [b.witch_doll.scale.x, b.witch_doll.position.y])
+		_report("witch clip: and the bubble around her follows", absf(b.aura_r - 2.4) < 0.001 and absf(b.shield_r - 3.6) < 0.001, "%.2f %.2f" % [b.aura_r, b.shield_r])
+		b.cast_t = 1.0
+		_report("witch clip: she is in the 'skill' state while casting", b._witch_state() == "cast")
+		b.cast_t = 0.0
+		b.stun = 1.0
+		_report("witch clip: and in the 'stunned' state when the barrier is down", b._witch_state() == "stun")
+		b.stun = 0.0
+		await _wait(0.3)
+		_report("witch clip: the scene change is recorded for blending", String(b.witch_doll.get_meta("wslot", "?")) != "?")
+		_look_at_node(b, 8.0)
+		await _wait(0.6)
+		var shots := _shot_dir()
+		if shots != "":
+			await _shot(shots, "b23_witch_scaled")
+	Clips.book.erase(key)
+	set_witch_skin("")
+	DirAccess.remove_absolute(pmx)
+	DirAccess.remove_absolute(dir.path_join("tex/body.png"))
+	DirAccess.remove_absolute(dir.path_join("tex"))
+	DirAccess.remove_absolute(dir)
+	skins = SkinLoader.list_skins()
+	_pt_title()
+
+
+# ---- batch24: 部屋のルール (ゴール・次へ進む条件・部屋の異変) / 部屋は本編と同じに力尽きる / モーションの数値入力 / キーのコピー ----
+
+func _playtest_batch24() -> void:
+	print("[playtest] batch24 start  seed=%d" % run_seed)
+	await _wait(0.8)
+	var parts := [["rules", _test24_rules], ["defeat", _test24_defeat], ["motionui", _test24_motionui], ["keycopy", _test24_keycopy], ["uishot", _test24_uishot]]
+	for pair in parts:
+		if shot_only.is_empty() or shot_only.has(pair[0]):
+			await (pair[1] as Callable).call()
+	print("[playtest] done")
+	get_tree().quit()
+
+
+func _t24_room(nm: String, rules: Dictionary) -> Dictionary:
+	var r := RoomBook.new_room(nm)
+	RoomBook.paint(r, 3, 4, "s")
+	RoomBook.paint(r, 9, 4, "s")
+	RoomBook.paint(r, 6, 5, "k")
+	r["rules"] = RoomBook.clean_rules(rules)
+	return r
+
+
+func _t24_play(r: Dictionary, mode: String = "play") -> void:
+	_pt_title()
+	await _wait(0.3)
+	rooms_open = true
+	play_room(r, mode)
+	await _wait(1.0)
+
+
+func _t24_kill_all(key: String) -> void:
+	for n in (level.spawned.get(key, []) as Array).duplicate():
+		var guard := 0
+		while is_instance_valid(n) and not n.is_queued_for_deletion() and guard < 12:
+			n.on_needle(Vector3.RIGHT)
+			guard += 1
+		await _wait(0.1)
+
+
+func _test24_rules() -> void:
+	_pt_title()
+	await _wait(0.4)
+	var wild := RoomBook.clean_rules({"goal": "zzz", "cond": "type", "enemy": "Q", "count": 9999, "gimmick": "nope"})
+	_report("rules data: wild values are brought into range", wild["goal"] == "exit" and wild["cond"] == "type" and wild["enemy"] == "s" and wild["count"] == 30 and wild["gimmick"] == "", str(wild))
+	var odd := RoomBook.clean_rules({"cond": 5, "count": "x", "goal": "clear"})
+	_report("rules data: values of the wrong type are dropped", odd["cond"] == "none" and odd["goal"] == "exit" and odd["count"] is int, str(odd))
+	var none_clear := RoomBook.clean_rules({"goal": "clear", "cond": "none"})
+	_report("rules data: no condition means the goal is the exit", none_clear["goal"] == "exit")
+	var r := _t24_room("条件の間", {"goal": "exit", "cond": "type", "enemy": "s", "count": 2, "gimmick": "fog"})
+	var back := RoomBook.from_code(RoomBook.share_code(r))
+	_report("rules data: the share code keeps the rules", back["error"] == "" and back["room"]["rules"]["cond"] == "type" and back["room"]["rules"]["gimmick"] == "fog" and back["room"]["rules"]["count"] == 2, str(back["error"]))
+	var old := RoomBook.clean({"name": "古い部屋", "rows": r["rows"]})
+	_report("rules data: a room without rules still loads", not old.is_empty() and old["rules"]["cond"] == "none" and RoomBook.rule_warning(old) == "")
+	var impossible := _t24_room("むり", {"cond": "type", "enemy": "s", "count": 5})
+	_report("rules: a condition that can't be met gets a warning", RoomBook.rule_warning(impossible) != "" and RoomBook.rule_warning(r) == "")
+	_report("rules: the editor has a rules panel", hud.room_editor.rules_panel != null and hud.room_editor.cond_pick.item_count == RoomBook.CONDS.size())
+	# 遊ぶ: 条件つきの部屋
+	await _t24_play(r)
+	_report("rules: the room anomaly is on", gimmick == "fog" and env.fog_density > 0.04, gimmick)
+	_report("rules: the exit is shut at first", room_locked() and room_rule_text() != "" and hud.goal_label.text != "", room_rule_text())
+	var portal: Node3D = _first("E")
+	player.place(portal.global_position, 0.0)
+	await _wait(0.8)
+	_report("rules: stepping on the shut exit does nothing", state == PLAY and not portal.used and portal.scale.x < 0.9 and prompt_text != "", prompt_text)
+	player.place(level.start_pos, 0.0)
+	var slimes: Array = (level.spawned["s"] as Array).duplicate()
+	var first: Node = slimes[0]
+	var guard := 0
+	while is_instance_valid(first) and not first.is_queued_for_deletion() and guard < 12:
+		first.on_needle(Vector3.RIGHT)
+		guard += 1
+	await _wait(0.4)
+	_report("rules: defeating the named enemy counts", int(room_kills.get("s", 0)) == 1 and room_progress() == [1, 2] and room_locked(), str(room_kills))
+	await _t24_kill_all("s")
+	await _wait(0.5)
+	_report("rules: after the last one, the exit opens", room_met and not room_locked(), "met=%s kills=%s prog=%s state=%d" % [str(room_met), str(room_kills), str(room_progress()), state])
+	player.place(portal.global_position, 0.0)
+	var cleared: bool = await _wait_until(func() -> bool: return state == PLAY and not room_met and room_kills.is_empty() and (level.spawned.get("s", []) as Array).size() == 2, 6.0)
+	_report("rules: the open exit clears the room and it starts over", cleared and room_play == "play")
+	# すぐ終わるゴール (時間)
+	var r3 := _t24_room("時間の間", {"goal": "clear", "cond": "time", "count": 5})
+	await _t24_play(r3)
+	room_time = 4.7
+	var timed: bool = await _wait_until(func() -> bool: return room_time < 1.0 and state == PLAY and not room_met, 6.0)
+	_report("rules: 'clear at once' ends the room when the condition is met", timed)
+	# 鍵・泡を割る・すべて倒す
+	var r4 := _t24_room("鍵の間", {"cond": "keys", "count": 1})
+	await _t24_play(r4)
+	var key_node: Node3D = _first("k")
+	player.place(key_node.global_position, 0.0)
+	await _wait(0.6)
+	_report("rules: collecting a rainbow drop counts", room_keys == 1 and room_met)
+	var r5 := _t24_room("泡の間", {"cond": "pop", "count": 2})
+	await _t24_play(r5)
+	stat_pops += 2
+	await _wait(0.4)
+	_report("rules: popping bubbles counts", room_met)
+	var r6 := _t24_room("掃討の間", {"cond": "all"})
+	await _t24_play(r6)
+	_report("rules: 'all enemies' is shut while enemies remain", room_locked() and room_progress() == [0, 2], str(room_progress()))
+	await _t24_kill_all("s")
+	await _wait(0.4)
+	_report("rules: 'all enemies' opens when none are left", room_met)
+	var dir := _shot_dir()
+	if dir != "":
+		await _shot(dir, "b24_rules")
+	_leave_room()
+	_pt_title()
+
+
+func _test24_defeat() -> void:
+	var r := _t24_room("命の間", {})
+	await _t24_play(r)
+	_report("play: a played room is not a sandbox", not sandbox() and room_play == "play" and lives == START_LIVES)
+	on_player_defeated()
+	await _wait(0.4)
+	_report("play: being defeated uses up a lantern", lives == START_LIVES - 1 and state == GAMEOVER and hud.screen_name == "over", "lives=%d state=%d" % [lives, state])
+	retry()
+	await _wait(0.4)
+	_report("play: retrying puts you back in the room", state == PLAY and room_play == "play" and not player.captured)
+	lives = 1
+	on_player_defeated()
+	var over: bool = await _wait_until(func() -> bool: return ending and room_play == "over" and state == PLAY, 6.0)
+	_report("play: with no lanterns left, the game-over room opens", over and room_back_mode == "play")
+	ending_confirm()
+	await _wait(0.8)
+	_report("play: then the room starts over with fresh lanterns", not ending and room_play == "play" and lives == START_LIVES and String(custom_room.get("name", "")) == "命の間" and state == PLAY, "ending=%s play=%s lives=%d" % [str(ending), room_play, lives])
+	_leave_room()
+	# 試しに遊ぶ (test) は、力尽きない
+	await _t24_play(r, "test")
+	on_player_defeated()
+	await _wait(0.3)
+	_report("play: the trial (test) room is still a sandbox", sandbox() and lives == START_LIVES and state == PLAY)
+	_leave_room()
+	_pt_title()
+
+
+func _test24_motionui() -> void:
+	_pt_title()
+	await _wait(0.4)
+	(hud.menu_buttons[2] as Button).pressed.emit()
+	await _wait(0.3)
+	open_motion(true)
+	await _wait(0.5)
+	var ed: Control = hud.motion_editor
+	ed.show_kind("idle")
+	ed.show_joint("arm_r")
+	var row: Dictionary = ed.sliders[0]
+	_report("motion ui: the value is a number box you can type into", row["value"] is SpinBox)
+	(row["value"] as SpinBox).value = 25.0
+	await _wait(0.2)
+	var e: Dictionary = player.motion["idle"]["arm_r"]
+	_report("motion ui: typing a number moves the slider and the motion", is_equal_approx((row["slider"] as HSlider).value, 25.0) and absf(rad_to_deg((e["base"] as Vector3).x) - 25.0) < 0.6, str(e["base"]))
+	_report("motion ui: the other side follows when mirrored", absf(rad_to_deg((player.motion["idle"]["arm_l"]["base"] as Vector3).x) - 25.0) < 0.6)
+	(ed.sliders[0]["slider"] as HSlider).value = -40.0
+	await _wait(0.1)
+	_report("motion ui: dragging the slider updates the number", is_equal_approx((row["value"] as SpinBox).value, -40.0))
+	ed.reset_all()
+	open_motion(false)
+	await _wait(0.2)
+	_pt_title()
+
+
+func _test24_keycopy() -> void:
+	_pt_title()
+	await _wait(0.4)
+	(hud.menu_buttons[2] as Button).pressed.emit()
+	await _wait(0.3)
+	player.clips = Clips.empty_set()
+	open_clips(true)
+	await _wait(0.6)
+	var ed: Control = hud.clip_editor
+	ed.new_clip()
+	ed.show_track("arm_r")
+	ed.mirror = false
+	ed.set_time(0.0)
+	ed._on_axis(30.0, 0)
+	(ed.axis_rows[1]["value"] as SpinBox).value = 20.0
+	var k0: Array = ed.clip()["tracks"]["arm_r"][0]
+	_report("key copy: a number box sets the key", absf(rad_to_deg(float(k0[2])) - 20.0) < 0.6 and absf(rad_to_deg(float(k0[1])) - 30.0) < 0.6, str(k0))
+	_report("key copy: paste is off until something is copied", ed.paste_button.disabled)
+	ed.copy_key()
+	_report("key copy: after copying, paste is on", not ed.paste_button.disabled)
+	ed.set_time(1.0)
+	ed.paste_key()
+	var tr_r: Array = ed.clip()["tracks"]["arm_r"]
+	_report("key copy: pasting writes a key with the same pose at the new time", tr_r.size() == 2 and absf(float(tr_r[1][0]) - 1.0) < 0.02 and absf(rad_to_deg(float(tr_r[1][1])) - 30.0) < 0.6 and absf(rad_to_deg(float(tr_r[1][2])) - 20.0) < 0.6, str(tr_r))
+	ed.show_track("arm_l")
+	ed.set_time(1.5)
+	ed.paste_key()
+	_report("key copy: it can be pasted onto another joint", ed.clip()["tracks"].has("arm_l") and absf(rad_to_deg(float(ed.clip()["tracks"]["arm_l"][0][1])) - 30.0) < 0.6)
+	ed.mirror = true
+	ed.show_track("leg_r")
+	ed.set_time(0.5)
+	ed.paste_key()
+	var lr: Array = ed.clip()["tracks"].get("leg_l", [])
+	_report("key copy: with the mirror ticked, the other side gets the opposite twist", not lr.is_empty() and absf(rad_to_deg(float(lr[0][2])) + 20.0) < 0.6, str(lr))
+	ed.mirror = false
+	ed.all_box.button_pressed = true
+	ed.show_track("arm_r")
+	ed.set_time(0.0)
+	ed.copy_key()
+	var n_tracks: int = (ed.key_buf["vals"] as Dictionary).size()
+	ed.set_time(1.8)
+	ed.paste_key()
+	_report("key copy: 'all joints' copies and pastes every track", n_tracks >= 3 and _key_near(ed.clip()["tracks"]["arm_r"], 1.8) and _key_near(ed.clip()["tracks"]["leg_r"], 1.8), str(n_tracks))
+	ed.all_box.button_pressed = false
+	ed.close()
+	player.clips = Clips.empty_set()
+	open_clips(false)
+	await _wait(0.2)
+	_pt_title()
+
+
+func _key_near(list: Array, tm: float) -> bool:
+	for e in list:
+		if absf(float(e[0]) - tm) < 0.03:
+			return true
+	return false
+
+
+# オプションと部屋づくりの画面の見た目 (--shotdir を付けたときだけ撮る)
+func _test24_uishot() -> void:
+	if _shot_dir() == "":
+		return
+	_pt_title()
+	await _wait(0.4)
+	(hud.menu_buttons[2] as Button).pressed.emit()
+	await _wait(0.4)
+	for i in hud.opt_pages.size():
+		hud.show_option_page(i)
+		await _wait(0.2)
+		await _shot_if("b24_options_%d" % i)
+	open_options(false)
+	await _wait(0.2)
+	var r := _t24_room("撮影の間", {"cond": "type", "enemy": "s", "count": 2, "gimmick": "rain"})
+	RoomBook.rooms = [r]
+	rooms_open = true
+	hud.show_screen("rooms")
+	hud.room_editor.open()
+	hud.room_editor._edit(RoomBook.rooms[0], 0)
+	await _wait(0.4)
+	await _shot_if("b24_room_edit")
+	hud.room_editor.open_rules()
+	await _wait(0.3)
+	await _shot_if("b24_room_rules")
+	hud.room_editor.close_edit()
+	await _wait(0.3)
+	await _shot_if("b24_room_list")
+	RoomBook.rooms = []
+	rooms_open = false
+	_pt_title()

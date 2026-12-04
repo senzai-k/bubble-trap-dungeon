@@ -31,6 +31,8 @@ func copy_from(p) -> String:
 		view.make_current()
 	var err: String = body.apply_skin(p.skin_path) if p.skin_path != "" else ""
 	body.motion = p.motion.duplicate(true)
+	body.fit = p.fit.duplicate(true)
+	body.model.scale = p.model.scale
 	# 置いたときの表情のまま
 	body.set_face_now(p.face_now)
 	bubbled = p.captured and not p.swallowed and p.squeeze == null
@@ -50,7 +52,8 @@ func copy_from(p) -> String:
 	for i in p.sleep_bubbles.size():
 		_copy_look(body.sleep_bubbles[i], p.sleep_bubbles[i])
 	for pair in [[body.leg_ball, p.leg_ball], [body.head_bubble, p.head_bubble], [body.allure_ring, p.allure_ring],
-			[body.hypno_ring, p.hypno_ring], [body.confuse_fx, p.confuse_fx], [body.float_ring, p.float_ring]]:
+			[body.hypno_ring, p.hypno_ring], [body.confuse_fx, p.confuse_fx], [body.float_ring, p.float_ring],
+			[body.gum_bubble, p.gum_bubble], [body.nose_bubble, p.nose_bubble]]:
 		_copy_look(pair[0], pair[1])
 	if p.confuse_fx.visible:
 		var q: Label3D = body.confuse_marks[0]
@@ -62,7 +65,7 @@ func copy_from(p) -> String:
 	body.cap_bubble.visible = bubbled
 	if bubbled:
 		body.cap_bubble.transform = p.cap_bubble.transform
-		body.cap_bubble.scale = Vector3.ONE * 1.3
+		body.cap_bubble.scale = p.cap_bubble.scale
 		body.cap_mat.set_shader_parameter("tint", p.cap_tint)
 		body.cap_mat.set_shader_parameter("tint_amount", p.cap_tint_amount)
 	body._pose_skin()

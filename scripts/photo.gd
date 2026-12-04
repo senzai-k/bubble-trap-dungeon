@@ -6,7 +6,7 @@ extends Node
 #   F : フリーカメラ      G : カメラの固定 (位置も向きも → 位置だけ固定して自分を追う → もどす)
 #   ホイール: ズーム   Z / X: 傾き   R: ズームと傾きをもどす
 #   O : 自分の体を隠す    Y : 撮影用の明かり    U : 構図の線    F2 : 画面を保存    F1 : 操作の一覧
-#   ギャラリーでは 1〜9 で好きな泡をつけ、0 でぜんぶはずせる
+#   ギャラリーでは 1〜9 で好きな泡をつけ、0 でぜんぶはずせる (- はフーセンガム、^ はうとうと催眠)
 
 const FX = preload("res://scripts/fx.gd")
 
@@ -21,7 +21,7 @@ const FOV_STD := 72.0
 const FOV_MIN := 14.0
 const FOV_MAX := 110.0
 const GALLERY_KEYS := {KEY_1: "capture", KEY_2: "bind", KEY_3: "heavy", KEY_4: "float", KEY_5: "shrink",
-	KEY_6: "sticky", KEY_7: "blind", KEY_8: "allure", KEY_9: "hypno", KEY_0: ""}
+	KEY_6: "sticky", KEY_7: "blind", KEY_8: "allure", KEY_9: "hypno", KEY_0: "", KEY_MINUS: "gum", KEY_EQUAL: "doze"}
 
 var game
 var cam: Camera3D
@@ -253,12 +253,23 @@ func _put_bubble(p, kind: String) -> void:
 			p.invuln = 0.0
 			p.capture(14.0, "", {"force": true})
 			if frozen:
-				p.cap_bubble.scale = Vector3.ONE * 1.3
+				p.cap_bubble.scale = Vector3.ONE * p.cap_r()
 		"bind":
 			if p.captured:
 				p.escape()
 			p.invuln = 0.0
 			p.add_bind(1)
+		"gum", "doze":
+			# フーセンガム / うとうと催眠 (鼻ちょうちん): 泡の中なら、いったん出てからつける
+			if p.captured:
+				p.escape()
+			p.invuln = 0.0
+			p.status.erase("gum")
+			p.status.erase("doze")
+			if kind == "gum":
+				p.apply_gum()
+			else:
+				p._start_doze()
 		_:
 			if p.captured:
 				p.status[kind] = p.stick_dur(float(p.STATUS_DUR.get(kind, 6.0)))
@@ -435,4 +446,5 @@ func help_text() -> String:
 	if game.sandbox():
 		lines.append(tr("ギャラリー: 1 閉じ込め / 2 手錠・足かせ / 3 鈍足 / 4 浮遊 / 5 縮小"))
 		lines.append(tr("6 粘着 / 7 泡視界 / 8 泡魅了 / 9 催眠 / 0 ぜんぶはずす"))
+		lines.append(tr("- フーセンガム / ^ うとうと催眠 (鼻ちょうちん)"))
 	return "\n".join(PackedStringArray(lines))

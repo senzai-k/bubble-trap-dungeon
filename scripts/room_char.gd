@@ -64,8 +64,8 @@ func _ready() -> void:
 	var inside := pose == "bubble" or pose == "sleep"
 	body.cap_bubble.visible = inside
 	if inside:
-		body.cap_bubble.scale = Vector3.ONE * 1.3
-		body.cap_bubble.position.y = 0.95
+		body.cap_bubble.scale = Vector3.ONE * body.cap_r()
+		body.cap_bubble.position = body._cap_at(0.95)
 	if pose == "bound":
 		for b in body.bind_bubbles:
 			(b as Node3D).visible = true

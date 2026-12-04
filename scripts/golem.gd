@@ -307,7 +307,7 @@ func on_needle(dir: Vector3) -> void:
 func _die() -> void:
 	dead = true
 	remove_from_group("target")
-	game.stat_kills += 1
+	game.add_kill(self)
 	for i in 14:
 		var off := Vector3(randf_range(-2, 2), randf_range(0.5, 4.5), randf_range(-2, 2))
 		FX.pop(game.level, global_position + off, Color(0.9, 0.95, 1.0), randf_range(0.6, 1.5))

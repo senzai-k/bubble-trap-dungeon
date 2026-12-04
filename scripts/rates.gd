@@ -1,6 +1,7 @@
 extends RefCounted
 # 敵と泡の出現率 (オプションの「出現率」)。
-#  かんたん設定 : 「よく出る敵」「よく出る泡」を1つずつ選んで、どれくらい多くするかを決める (main.opts)。
+#  かんたん設定 : 「よく出る敵」「よく出る泡」をいくつでも選んで (main.favs)、どれくらい多くするかを決める (main.opts の …_rate)。
+#                 選んだものは、増やす分を同じ割合で分け合う。
 #  高度な設定   : 敵の種類ごとの出やすさと、泡を使うものごとの泡の割合を数で決める (main.rates)。
 #                 数がぜんぶ 0 の項目は「標準のまま」(かんたん設定があればそれに従う)。
 #
@@ -9,23 +10,23 @@ extends RefCounted
 #  kinds[randi() % kinds.size()] や、順番に使う書き方のままでよい。
 
 const KINDS := ["capture", "bind", "heavy", "confuse", "float", "blind", "shrink", "hiccup",
-	"dark", "allure", "sticky", "hypno", "return", "bounce", "rainbow"]
+	"dark", "allure", "sticky", "hypno", "return", "bounce", "rainbow", "sleepy"]
 const KIND_NAMES := {"capture": "閉じ込め", "bind": "手錠・足かせ", "heavy": "鈍足", "confuse": "混乱", "float": "浮遊",
 	"blind": "泡視界", "shrink": "縮小", "hiccup": "しゃっくり", "dark": "暗闇", "allure": "泡魅了", "sticky": "粘着",
-	"hypno": "催眠", "return": "帰還", "bounce": "弾力", "rainbow": "虹色"}
-# ※ 「よく出る敵」はこの並びの番号で保存するので、新しい敵はいちばん後ろに足す
-const ENEMIES := ["s", "m", "K", "J", "Z", "r", "L", "d"]
+	"hypno": "催眠", "return": "帰還", "bounce": "弾力", "rainbow": "虹色", "sleepy": "眠気"}
+# ※ v1.6 までの「よく出る敵」はこの並びの番号で保存していた (読みこむときに引き継ぐ) ので、新しい敵はいちばん後ろに足す
+const ENEMIES := ["s", "m", "K", "J", "Z", "r", "L", "d", "w"]
 const ENEMY_NAMES := {"s": "泡スライム", "m": "シャボン魔導士", "K": "泡吹き蟹", "J": "泡クラゲ", "Z": "泡コウモリ",
-	"r": "泡の竜巻", "L": "シャボンの妖精", "d": "中泡スライム"}
+	"r": "泡の竜巻", "L": "シャボンの妖精", "d": "中泡スライム", "w": "泡羊"}
 # 出禁にできる泡 (透明の「閉じ込め」は、代わりに出す泡としていつも残す)
 const BANNABLE := ["bind", "heavy", "confuse", "float", "blind", "shrink", "hiccup",
-	"dark", "allure", "sticky", "hypno", "return", "bounce", "rainbow"]
+	"dark", "allure", "sticky", "hypno", "return", "bounce", "rainbow", "sleepy"]
 # 出禁の泡の代わりには選ばない泡 (体を運んだり弾いたりするので、急に出てくると困る)
 const SPECIAL := ["capture", "return", "bounce", "rainbow"]
 # 泡を使うもの (高度な設定の項目)。"enemy" は敵の出やすさの項目
-const TARGETS := ["slime", "mage", "crab", "jelly", "bat", "tornado", "fairy", "cannon", "trap", "boss"]
+const TARGETS := ["slime", "mage", "crab", "jelly", "bat", "tornado", "fairy", "sheep", "cannon", "trap", "boss"]
 const TARGET_NAMES := {"enemy": "敵の出やすさ", "slime": "泡スライム", "mage": "シャボン魔導士", "crab": "泡吹き蟹",
-	"jelly": "泡クラゲ", "bat": "泡コウモリ", "tornado": "泡の竜巻", "fairy": "シャボンの妖精", "cannon": "泡大砲・泡砲台",
+	"jelly": "泡クラゲ", "bat": "泡コウモリ", "tornado": "泡の竜巻", "fairy": "シャボンの妖精", "sheep": "泡羊", "cannon": "泡大砲・泡砲台",
 	"trap": "そのほかの罠", "boss": "中ボス・ラスボス"}
 # かんたん設定の「多くする度合い」: 少し多め / 多め / そればかり
 const SHARES := [0.4, 0.7, 1.0]
@@ -95,26 +96,27 @@ static func make_bag(weights: Dictionary) -> Array:
 
 
 # target が使う泡の一覧。base は層ごとの標準の一覧。
-#  custom = 高度な設定のその項目 ({} なら指定なし)、fav = かんたん設定の「よく出る泡」("" なら指定なし)
-static func kinds(base: Array, custom: Dictionary, fav: String, share: float) -> Array:
+#  custom = 高度な設定のその項目 ({} なら指定なし)、favs = かんたん設定の「よく出る泡」([] なら指定なし)
+static func kinds(base: Array, custom: Dictionary, favs: Array, share: float) -> Array:
 	if total(custom) > 0.0:
 		return make_bag(custom)
-	if fav == "":
+	if favs.is_empty():
 		return base
 	var w := {}
 	if share < 1.0 and not base.is_empty():
 		var b := _share_of(base)
 		for k in b:
 			w[k] = float(b[k]) * (1.0 - share)
-	w[fav] = float(w.get(fav, 0.0)) + share
+	for f in favs:
+		w[f] = float(w.get(f, 0.0)) + share / favs.size()
 	return make_bag(w)
 
 
 # ランダム生成の「敵の場所」の表 ({記号: 重み, ".": 空き}) に、出やすさの設定を反映する。
 #  空きになる割合は変えずに、敵の中の内訳だけを入れかえる
-static func enemy_table(base: Dictionary, custom: Dictionary, fav: String, share: float) -> Dictionary:
+static func enemy_table(base: Dictionary, custom: Dictionary, favs: Array, share: float) -> Dictionary:
 	var use_custom := total(custom) > 0.0
-	if not use_custom and fav == "":
+	if not use_custom and favs.is_empty():
 		return base
 	var foe_sum := 0.0
 	for k in base:
@@ -131,7 +133,8 @@ static func enemy_table(base: Dictionary, custom: Dictionary, fav: String, share
 		for k in base:
 			if k != ".":
 				w[k] = float(base[k]) / foe_sum * (1.0 - share)
-		w[fav] = float(w.get(fav, 0.0)) + share
+		for f in favs:
+			w[f] = float(w.get(f, 0.0)) + share / favs.size()
 	var out := {}
 	if base.has("."):
 		out["."] = base["."]

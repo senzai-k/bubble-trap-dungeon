@@ -7,7 +7,7 @@ const FX = preload("res://scripts/fx.gd")
 const COLORS := {
 	"s": Color(0.45, 0.9, 1.0), "m": Color(0.75, 0.45, 1.0), "K": Color(1.0, 0.45, 0.3), "k": Color(1.0, 0.65, 0.45),
 	"J": Color(1.0, 0.6, 0.9), "Z": Color(0.55, 0.35, 0.7), "r": Color(0.7, 0.9, 1.0), "L": Color(1.0, 0.75, 0.95),
-	"d": Color(0.45, 0.95, 0.75),
+	"d": Color(0.45, 0.95, 0.75), "w": Color(1.0, 0.95, 0.85),
 	"clear": Color(0.9, 0.95, 1.0),
 }
 

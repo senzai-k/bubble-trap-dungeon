@@ -1,8 +1,9 @@
 extends RefCounted
-# キャラクターの動き (待機・歩き・もがき) の数値の表。オプションの「モーションの設定」で変えられる。
+# キャラクターの動き (待機・歩き・横歩き・もがき・挟まれ) の数値の表。オプションの「モーションの設定」で変えられる。
 #  浮遊・ジャンプ・足の泡玉・昏睡・針を投げる動きは、ここではなく player.gd で決まっている。
 #
-#  1 つの動きの「組」(set) は { "idle": {関節: 項目}, "walk": {…}, "struggle": {…}, "squeeze": {…}, "body": Vector3 }。
+#  1 つの動きの「組」(set) は { "idle": {関節: 項目}, "walk": {…}, "side": {…}, "struggle": {…}, "squeeze": {…}, "body": Vector3 }。
+#  side は泡壁の細道 (狭い通路) の横歩き。歩きと同じく、歩幅に合わせて動く。
 #  角度はラジアン (1.0 ≒ 57度)。モデルの向きで  x: 前(+)/後(-) に振る   y: ひねる   z: 横に開く (右手足は +、左手足は - で外側)
 #    base  : いつもの姿勢
 #    wave  : 揺れの幅 (sin 波)。もがきでは、連打している間の じたばた
@@ -18,8 +19,10 @@ extends RefCounted
 const PATH := "user://motions.json"
 const STANDARD_KEY := "__standard__"   # 標準の体の保存名
 
-const KINDS := ["idle", "walk", "struggle", "squeeze"]
-const KIND_NAMES := {"idle": "待機", "walk": "歩き", "struggle": "もがき", "squeeze": "挟まれ"}
+const KINDS := ["idle", "walk", "side", "struggle", "squeeze"]
+const KIND_NAMES := {"idle": "待機", "walk": "歩き", "side": "横歩き", "struggle": "もがき", "squeeze": "挟まれ"}
+const GAIT_KINDS := ["walk", "side"]          # 歩幅に合わせて動くもの (freq は歩幅に対する倍率)
+const SIDE_STRIDE := 3.4                      # 横歩きの歩幅 (進んだ距離に対する位相の進み。歩きは 1.9)
 const PUSH_KINDS := ["struggle", "squeeze"]   # 連打で動きが変わるもの
 const JOINTS := ["arm_r", "arm_l", "elbow_r", "elbow_l", "leg_r", "leg_l", "knee_r", "knee_l", "spine", "head"]
 const JOINT_NAMES := {"arm_r": "右腕", "arm_l": "左腕", "elbow_r": "右ひじ", "elbow_l": "左ひじ", "leg_r": "右足",
@@ -45,6 +48,18 @@ const WALK_STD := {
 	"arm_l": {"wave": Vector3(0.64, 0, 0)},
 	"leg_r": {"wave": Vector3(0.8, 0, 0)},
 	"leg_l": {"wave": Vector3(0.8, 0, 0), "phase": PI},
+}
+# 泡壁の細道の横歩き: 両手を前の膜について、足を片方ずつ横へ送る (足とひざは、半周ずれて片側だけに動く)
+const SIDE_STD := {
+	"arm_r":   {"base": Vector3(0.75, 0, 0.7), "wave": Vector3(0, 0, 0.1)},
+	"arm_l":   {"base": Vector3(0.75, 0, -0.7), "wave": Vector3(0, 0, 0.1)},
+	"leg_r":   {"base": Vector3(0, 0, 0.08), "wave": Vector3(0, 0, 0.3), "half": true},
+	"leg_l":   {"base": Vector3(0, 0, -0.08), "wave": Vector3(0, 0, -0.3), "phase": PI, "half": true},
+	"elbow_r": {"base": Vector3(1.0, 0, 0)},
+	"elbow_l": {"base": Vector3(1.0, 0, 0)},
+	"knee_r":  {"wave": Vector3(-0.36, 0, 0), "half": true},
+	"knee_l":  {"wave": Vector3(-0.36, 0, 0), "phase": PI, "half": true},
+	"spine":   {"wave": Vector3(0, 0, 0.08)},
 }
 const STRUGGLE_STD := {
 	"arm_r":   {"base": Vector3(-0.5, 0.0, 1.7), "push": Vector3(-0.6, 0, 0), "wave": Vector3(0, 0, 0.35), "freq": 16.0},
@@ -87,7 +102,7 @@ static func _entry(src: Dictionary, kind: String) -> Dictionary:
 
 # 標準の、1 つの動き (idle / walk / struggle) の表
 static func std_kind(kind: String) -> Dictionary:
-	var table: Dictionary = {"idle": IDLE_STD, "walk": WALK_STD, "struggle": STRUGGLE_STD, "squeeze": SQUEEZE_STD}[kind]
+	var table: Dictionary = {"idle": IDLE_STD, "walk": WALK_STD, "side": SIDE_STD, "struggle": STRUGGLE_STD, "squeeze": SQUEEZE_STD}[kind]
 	var out := {}
 	for j in JOINTS:
 		out[j] = _entry(table.get(j, {}), kind)
@@ -95,12 +110,12 @@ static func std_kind(kind: String) -> Dictionary:
 
 
 static func defaults() -> Dictionary:
-	return {"idle": std_kind("idle"), "walk": std_kind("walk"), "struggle": std_kind("struggle"), "squeeze": std_kind("squeeze"), "body": BODY_STD}
+	return {"idle": std_kind("idle"), "walk": std_kind("walk"), "side": std_kind("side"), "struggle": std_kind("struggle"), "squeeze": std_kind("squeeze"), "body": BODY_STD}
 
 
 # その瞬間の関節の角度 {関節: Vector3}
-#  t: 時間 (待機は秒、歩きは歩幅の位相、もがきは閉じ込められてからの秒)
-#  amp: 揺れの大きさ (歩きは速さ 0〜1.2、もがきは連打の勢い 0〜1、待機は 1)
+#  t: 時間 (待機は秒、歩き・横歩きは歩幅の位相、もがきは閉じ込められてからの秒)
+#  amp: 揺れの大きさ (歩き・横歩きは速さ 0〜1.2、もがきは連打の勢い 0〜1、待機は 1)
 static func pose(motion: Dictionary, kind: String, t: float, amp: float) -> Dictionary:
 	var out := {}
 	var table: Dictionary = motion[kind]
@@ -152,7 +167,7 @@ static func preset(kind: String, name: String) -> Dictionary:
 		e["wave"] = (e["wave"] as Vector3) * amp
 		e["push"] = (e["push"] as Vector3) * amp
 		e["idle"] = (e["idle"] as Vector3) * maxf(amp, 0.6)
-		if kind != "walk":     # 歩きの速さは足どりに合わせるので変えない
+		if not (kind in GAIT_KINDS):     # 歩き・横歩きの速さは足どりに合わせるので変えない
 			e["freq"] = float(e["freq"]) * spd
 			e["idle_freq"] = float(e["idle_freq"]) * spd
 	if name == "big":

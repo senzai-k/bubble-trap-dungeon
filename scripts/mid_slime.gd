@@ -352,7 +352,7 @@ func on_needle(dir: Vector3) -> void:
 
 
 func _die() -> void:
-	game.stat_kills += 1
+	game.add_kill(self)
 	FX.pop(game.level, aim_point(), COLOR, 1.5)
 	FX.pop(game.level, aim_point() + Vector3(0.5, 0.4, 0.2), Color(0.85, 1.0, 0.95), 0.7)
 	game.sfx.play_at("bigpop", global_position, 0.0)

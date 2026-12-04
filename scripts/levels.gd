@@ -23,9 +23,10 @@ extends RefCounted
 #   & シャボン花 (乗ると開いて包む / 周期的に泡をばら撒く)   @ 泡の繭 (近づくとドームに閉じ込める)
 #   { 寄せ集まる泡の罠 (踏むと、まわりの泡が押し寄せてきて挟まれる。converge_trap.gd)
 #   s 泡スライム  m シャボン魔導士  K 泡吹き蟹  J 泡クラゲ  Z 泡コウモリ  r 泡の竜巻  L シャボンの妖精
+#   w 泡羊 (眠気シャボンと催眠シャボンを飛ばす。体力は低い。sheep_kinds で泡の種類を決める)
 #   d 中泡スライム (跳ねて近づき、触れると丸呑み)
 #   R 清めの泉 (E で体についた泡を洗い流す。1回だけ。ランダムの層の数は "fountains")
-#   X シャボンガニ (特大)  Y 泡クラゲの女王  G 泡ゴーレム  N 泡ドラゴン  H 巨大泡スライム  (中ボス)
+#   X シャボンガニ (特大)  Y 泡クラゲの女王  G 泡ゴーレム  N 泡ドラゴン  H 巨大泡スライム  } シャボンオクトパス  (中ボス)
 #   I 天井の大泡 (針で割ると落ちる。真下の巨大泡スライムを下じきにできる)
 #   B 泡の魔女 (ボス)
 #   5 6 7 8 飾り (泡の群れ / 大きな飾り泡 / 灯りの泡 / 泡のクッション。decor.gd。当たりも効果もない)
@@ -125,14 +126,14 @@ const FLOORS := [
 			"w": 6, "h": 3, "keys": 1, "checkpoints": 2, "potions": 2, "fountains": 2, "remedies": 1, "loops": 0.2,
 			"set_pieces": ["athletic", "chase", "wind", "bubblemaze", "trail", "fork", "loop", "squeeze"],
 			"traps": {"^": 3, "v": 2, "P": 3, "x": 2, "t": 2, "C": 3, "O": 2, "n": 2, "&": 3, "@": 2, "{": 2, ".": 3},
-			"enemies": {"s": 3, "m": 2, "K": 3, "J": 2, "Z": 2, "r": 1, "L": 2, "d": 1, ".": 1},
+			"enemies": {"s": 3, "m": 2, "K": 3, "J": 2, "Z": 2, "r": 1, "L": 2, "d": 1, "w": 2, ".": 1},
 			"treasure": {"T": 3, "M": 3, "h": 1, "e": 1, ".": 3},
 			"cannon": 0.9, "hoop": 0.6, "fixed_traps": 0.65,
 			"extra_enemies": 1.0, "extra_cannons": 1.5, "fan": 0.3,
 		},
 	},
 	{
-		# 中ボス: 遊ぶたびに5体の中から1体
+		# 中ボス: 遊ぶたびに6体の中から1体
 		"variants": [
 			{
 				"name": "中層 シャボンガニの浮き島",
@@ -320,6 +321,48 @@ const FLOORS := [
 					"#################",
 				],
 			},
+			{
+				"name": "中層 シャボンオクトパスの浮島",
+				"intro": "崩れやすい石の床の浮島。床がひび割れたら離れろ — 崩れた穴から、虹色の触手が生えてくる!",
+				"tile_ground": true,
+				"bgm": "boss",
+				"start_yaw": 0.0,
+				"ceil": 12.0,
+				"ambient": Color(0.40, 0.40, 0.64),
+				"fog": Color(0.07, 0.08, 0.20),
+				"light": Color(0.85, 0.85, 1.0),
+				"wall": Color(0.30, 0.34, 0.50),
+				"wall2": Color(0.46, 0.50, 0.70),
+				"floor": Color(0.28, 0.32, 0.44),
+				"floor2": Color(0.38, 0.44, 0.58),
+				"cannon_kinds": ["bind"],
+				"debuffs": ["heavy", "bind", "confuse", "hiccup", "allure", "sticky"],
+				"slime_kinds": ["bind"],
+				# 床の y は崩れる石の床 (trapdoor.gd の mode 2。tile_ground: 崩れていなければふつうの床あつかい)。
+				# 触手 (pit_tentacle.gd) は、プレイヤーの近くの y をひび割れさせて、その穴から生える。p は崩れない穴、} は大ダコ本体。
+				# 穴に落ちると泡の底に取り込まれて、手前へ戻される
+				"map": [
+					"#################",
+					"#ppppppppppppppp#",
+					"#ppyyyyyyyyyyypp#",
+					"#pyyyyyypyyyyyyp#",
+					"#pyypyyyyyyypyyp#",
+					"#pyyyyyyyyyyyyyp#",
+					"#pyyyypyyypyyyyp#",
+					"#pypyyyy}yyyypyp#",
+					"#pyyyyyyyyyyyyyp#",
+					"#pyyyyyypyyyyyyp#",
+					"#pyyypyyyyypyyyp#",
+					"#pyyyyyyyyyyyyyp#",
+					"#pyypyyypyyypyyp#",
+					"#ppyyyyyyyyyyypp#",
+					"#pppppp...pppppp#",
+					"#######...#######",
+					"######h.c..######",
+					"######..S..######",
+					"#################",
+				],
+			},
 		],
 	},
 	{
@@ -348,7 +391,7 @@ const FLOORS := [
 			"w": 7, "h": 3, "keys": 2, "checkpoints": 3, "potions": 2, "fountains": 2, "remedies": 2, "loops": 0.2,
 			"set_pieces": ["bridge", "slope", "chase", "athletic", "wind", "bubblemaze", "trail", "fork", "loop", "squeeze", "crusher"],
 			"traps": {"^": 3, "v": 2, "P": 3, "x": 3, "t": 3, "C": 3, "O": 2, "n": 3, "&": 3, "@": 3, "{": 3, ".": 2},
-			"enemies": {"s": 3, "m": 3, "K": 3, "J": 3, "Z": 3, "r": 2, "L": 3, "d": 2, ".": 1},
+			"enemies": {"s": 3, "m": 3, "K": 3, "J": 3, "Z": 3, "r": 2, "L": 3, "d": 2, "w": 3, ".": 1},
 			"treasure": {"T": 3, "M": 4, "h": 1, "e": 1, ".": 2},
 			"cannon": 0.95, "hoop": 0.7, "fixed_traps": 0.8,
 			"extra_enemies": 1.4, "extra_cannons": 1.8, "fan": 0.35,

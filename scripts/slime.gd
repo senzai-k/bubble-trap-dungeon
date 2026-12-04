@@ -116,7 +116,7 @@ func on_needle(dir: Vector3) -> void:
 	awake = true
 	game.sfx.play_at("hit", global_position)
 	if hp <= 0:
-		game.stat_kills += 1
+		game.add_kill(self)
 		FX.pop(game.level, aim_point(), Color(0.5, 0.9, 1.0) if kind == "bind" else FX.kind_color(kind), 0.8)
 		game.sfx.play_at("bigpop", global_position, -3.0)
 		if randf() < 0.07 and not is_in_group("summoned"):

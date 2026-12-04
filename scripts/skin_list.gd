@@ -18,6 +18,7 @@ var name_label: Label
 var path_label: Label
 var status_label: Label
 var fav_button: Button
+var witch_button: Button
 var use_button: Button
 var back_button: Button
 var preview: SubViewportContainer = null
@@ -94,6 +95,7 @@ func _build() -> void:
 	_place(row, 90, 800, 1420, 54)
 	use_button = hud._button(row, "このキャラクターにする", 26, use_selected)
 	fav_button = hud._button(row, "", 24, toggle_favorite)
+	witch_button = hud._button(row, "", 22, toggle_witch)
 	back_button = hud._button(row, "もどる (ESC)", 24, func() -> void: game.open_skin_list(false))
 
 
@@ -159,6 +161,8 @@ func refresh() -> void:
 			text = "★ " + text
 		if path == now:
 			text += "    " + tr("← いま使っている")
+		if path != "" and path == game.witch_skin_path():
+			text += "    " + tr("← 魔女のモデル")
 		list.add_item(text)
 		if is_favorite(path):
 			list.set_item_custom_fg_color(i, Color(1.0, 0.92, 0.55))
@@ -189,12 +193,30 @@ func _update_info() -> void:
 	path_label.text = "" if selected == "" else selected.get_base_dir().get_file() + "/" + selected.get_file()
 	fav_button.disabled = selected == ""
 	fav_button.text = "★ お気に入りからはずす" if is_favorite(selected) else "☆ お気に入りに入れる"
+	var witch_now: String = game.witch_skin_path()
+	if selected == "":
+		witch_button.text = "魔女を元の姿に戻す"
+		witch_button.disabled = witch_now == ""
+	else:
+		witch_button.text = "魔女のモデルをやめる" if selected == witch_now else "魔女のモデルにする"
+		witch_button.disabled = false
 
 
 func toggle_favorite() -> void:
 	if selected == "":
 		return
 	game.set_favorite(fav_key(selected), not is_favorite(selected))
+	refresh()
+
+
+# 選んでいるモデルを、泡の魔女の姿にする (もう魔女のモデルなら、ふだんの魔女に戻す。標準の体を選んでいるときも戻す)
+func toggle_witch() -> void:
+	if selected == "" or selected == game.witch_skin_path():
+		game.set_witch_skin("")
+		status_label.text = tr("泡の魔女は、元の姿に戻った")
+	else:
+		game.set_witch_skin(selected)
+		status_label.text = tr("このモデルを、泡の魔女の姿にした")
 	refresh()
 
 

@@ -29,7 +29,7 @@ The layout of the dungeon changes every time you play.
     Click a button (or pick one with the arrow keys and press Enter).
     [Start Game]       Begin your dungeon adventure
     [Gallery]          Go to the Gallery, an exhibit room where you can take your time viewing and trying out the bubbles and traps
-    [Room Maker]       Build your own rooms and play them. You can rebuild the Game Over room too (see "Room Maker")
+    [Room Maker]       Build your own rooms and play them (set a goal, condition and anomaly too). You can rebuild the Game Over room too (see "Room Maker")
     [Options]          Change the bubble stick time, the boss's strength, the number of enemies and more (see "Options")
     L                  Switch language (Japanese / English)
     K                  Change your character's look (see "Playing as your favorite character")
@@ -54,7 +54,7 @@ The layout of the dungeon changes every time you play.
   Mouse wheel     Zoom the camera in / out (third-person view)
   ESC             Pause (buttons on the pause screen: Resume / Options / Restart this floor / Back to title.
                   Keys: R = restart this floor / T = back to title / K = change look / L = language)
-  C               Clear every bubble stuck to you (in the Gallery and your own rooms only)
+  C               Clear every bubble stuck to you (in the Gallery and the Room Maker's "Test play" only)
   X / Z           Leave a double of yourself / remove the nearest one (same places)
   T               Open the warp list (Gallery only; see "Gallery")
   H P F G F2 F1   Photo controls (see "Photo mode")
@@ -71,7 +71,7 @@ The layout of the dungeon changes every time you play.
     - On Floors 1-3 the circle sits in the "Seal Room", sealed in rainbow film. Pop the 3 "seal bubbles"
       in that room with your needles to open it (see "The Seal Room").
     - 6 floors in total: Floor 1 -> Floor 2 -> Midboss floor -> Floor 3 -> The Great Bubble Tower ->
-      The Bubble Witch's Chamber.
+      The Bubble Witch's Chamber. (The "Course" buttons on the title screen can make it Hard or a Boss Rush; see "Course".)
     - If a path is blocked by a "rainbow film door", find a "Rainbow Drop" somewhere in the dungeon to open it.
     - The map at the top right (minimap) fills in as you explore.
 
@@ -141,10 +141,20 @@ The layout of the dungeon changes every time you play.
     - If it feels too hard, use "Options" to lower the Spirit loss while trapped or the number of enemies.
 
 
+■ Course (title screen)
+  Pick one of the three buttons on the right of the title screen. It is decided when you press Start
+  (the Gallery and the room maker don't use it).
+    Normal (the default): Floor 1 -> Floor 2 -> Midboss -> Floor 3 -> Great Bubble Tower -> Witch.
+    Hard: Floor 1 -> Midboss -> Floor 2 -> Midboss -> Great Bubble Tower -> Midboss -> Floor 3 -> Witch.
+          The three midbosses are all different, picked by the run's seed.
+    Boss Rush: fight all 6 midbosses in a row, in a random order (picked by the run's seed), then the Bubble Witch.
+  Lives, potions and lanterns work the same in every course. The clear screen shows which course you played.
+
 ■ Options
   Open them with [Options] on the title screen or the pause screen. They apply to both the main game and the Gallery,
   and are remembered next time. Press ESC or [Back] to return.
-  Switch pages with [Play settings], [Enemy & bubble rates], [Looks & words], [Squeeze] and [Sound] at the top.
+  Switch pages with [Play settings], [Enemy & bubble rates], [Looks & words], [Character], [Squeezed] and [Sound] at the top.
+  [L : English] at the bottom switches Japanese / English (on every page).
 
   ◇ Play settings
     Bubble stick time (sec)
@@ -168,11 +178,17 @@ The layout of the dungeon changes every time you play.
         Full bar to empty: 10 -> about 200 s / 40 -> about 50 s / 100 -> about 20 s / 500 -> about 4 s
         (also shown next to the input box). It applies inside the Giant Bubble Slime too.
     Slime lets you go
-        What happens when the Giant Bubble Slime or a Medium Bubble Slime swallows you.
+        What happens when the Giant Bubble Slime, a Medium Bubble Slime or the Bubble Octopus midboss swallows you.
         On (the default): after a few seconds it spits you out, wrapped in a bubble.
         Off: it won't spit you out. As with an ordinary bubble, you have to mash to fill the gauge to get out.
              You're still wrapped in a bubble once you're out, so you fill the gauge twice.
         Either way, the slime wanders around the hall with you inside.
+    Game Over
+        Go to its room (the default) / Off (restart at once). What happens when every Flame is out
+        (see "Game over").
+    Tower: fragile (sec) / Tower: stone (sec)
+        How long you can stand on a platform in the Great Bubble Tower before it vanishes
+        (0-60, 0 = never; defaults: fragile 2, stone 7).
 
   ◇ Enemy & bubble rates
     Number of enemies
@@ -184,16 +200,21 @@ The layout of the dungeon changes every time you play.
         A Medium Bubble Slime hides in a few of the poppable bubble walls and patrolling big bubbles.
         Applies from the next floor generated. Floors without those bubbles (such as Floor 1) have none.
     Favored enemy / How much (enemy)
-        Pick one enemy to make it show up more: A bit more / A lot more / Only that.
+        The button opens a screen where you can pick as many enemies as you like (press again to unpick).
+        The chosen enemies show up more, and the extra share is split evenly between them.
+        How much: A bit more / A lot more / Only that.
         Enemies that don't normally appear on a floor can appear too. Applies from the next floor generated.
     Favored bubble / How much (bubble)
-        Pick one bubble to make enemies and traps use that color more: A bit more / A lot more / Only that.
+        Same here: pick as many bubbles as you like. Enemies and traps use the chosen colors more.
+        How much: A bit more / A lot more / Only that ("Only that" uses just the chosen bubbles, evenly).
+        * The single choice from v1.6 and earlier carries over.
+        * Bubbles you don't want to see at all are set separately in "Bubbles shown / banned...". This one never bans.
     Advanced
         Pick an item on the left and type numbers (0-100) on the right. The numbers are weights.
         Example: give only "Slow" 100 for Bubble Slime -> every slime is a Slow slime.
         Example: Soap Fairy with "Trapping" 60 and "Hiccups" 40 -> her ring's bubbles are mixed 6 : 4.
         Items: Enemy mix (which enemies appear, and how often) / Bubble Slime / Soap Mage / Bubble Crab /
-               Bubble Jelly / Bubble Bat / Bubble Tornado / Soap Fairy / Cannons & turrets / Other traps /
+               Bubble Jelly / Bubble Bat / Bubble Tornado / Soap Fairy / Bubble Sheep / Cannons & turrets / Other traps /
                Midbosses & witch
         - An item with all zeros stays standard (it still follows the "Favored" settings, if any).
         - An item with numbers in it takes priority over the simple settings.
@@ -223,25 +244,25 @@ The layout of the dungeon changes every time you play.
     Dungeon explanations
         Hidden (the default) / Shown. Whether the main dungeon shows signs, floor titles, explanations of gimmicks
         and enemies, and the key help. Notices about items and Flames show either way. Changing it takes effect at once.
-    Game Over
-        Go to its room (the default) / Off (restart at once). What happens when every Flame is out
-        (see "Game over").
     Water bubble look (with Oxygen)
-        Up to the head (the default) / Waist high / Off. With "Oxygen", water fills a bubble you're trapped in,
+        Up to the head (the default) / Waist high / Full / Off. With "Oxygen", water fills a bubble you're trapped in,
         its surface sloshes, and little bubbles rise from your mouth. It's only a look.
+        "Full" fills the whole bubble with water, so no surface shows.
         Orange Return bubbles and Allure bubbles keep their own colors so you can tell them apart.
-    Motion settings / Expressions / Edit text
-        Each opens its own screen (see "Motion settings", "Facial expressions" and "Edit text").
+    Edit text
+        Opens its own screen (see "Edit text"). ESC returns to Options.
+
+  ◇ Character
+    Character to use ("Character list...") / Next character (K)
+        Pick the model. The list lets you check the look while you choose.
+    Basic motions ("Motion settings...") / Timeline motions / Faces ("Expressions...") / Size and bubbles ("Bubble Fitting...")
+        Each opens its own screen (see "Motion settings", "Timeline motions", "Facial expressions" and "Bubble Fitting").
         ESC returns to Options.
 
   ◇ Sound
     Music volume / Sound effects volume
         0-200% (100% by default, which is as loud as before). Changes take effect at once.
         0% silences just that sound. The M key still turns all sound on / off.
-
-  ◇ Other
-    Change character / Language
-        Same as the K and L keys.
 
 
 ■ The Great Bubble Tower
@@ -270,7 +291,7 @@ The layout of the dungeon changes every time you play.
       Pink               Fragile. Vanishes after about 2 s. Move on when it starts to shake
       Bubble, gold rings Bouncy. It bounces you (hold SPACE as you bounce to go a bit higher)
       The big landings and the top platform never vanish
-    Vanished platforms come back after a little while. You can change how long they last on the [Squeeze]
+    Vanished platforms come back after a little while. You can change how long they last on the [Play settings]
     page of Options.
   - "Rising bubbles" (bright blue with a white ring) float up from the water. If one catches you, it carries you
     gently back up about 2 steps. You can pop them with needles.
@@ -303,7 +324,7 @@ The layout of the dungeon changes every time you play.
     Ceiling bubbles    When "Ceiling bubbles" is set to "Knock down and squish".
     Bubble Wall Passage  See "Special rooms".
 
-  Options ([Squeeze] page)
+  Options ([Squeezed] page)
     Squeeze length     Normal (default, closes in about 6 s) / Slow (about 11 s) / Very slow (about 22 s) /
                        Until you break free (the film never closes all the way; mash to get out)
     Ceiling bubbles    Wrap at once (default) / Knock down and squish: falling bubbles (ambush bubbles, bubble
@@ -312,19 +333,21 @@ The layout of the dungeon changes every time you play.
     Wall passage controls  Mash (default) / Key prompts (QTE): press 4 shown keys (W A S D SPACE) in order.
                        2 wrong keys or time-outs and you're taken in. The time limit follows "Squeeze length"
     Closing bubbles hold (sec)  How long you're held in the Closing Bubbles before being sent back (1-60, default 8)
-    Tower: fragile (sec) / Tower: stone (sec)
-                       How long you can stand on a platform in the Great Bubble Tower before it vanishes
-                       (0-60, 0 = never; defaults: fragile 2, stone 7)
 
 
 ■ Motion settings
-  Options -> "Looks & words" -> "Motion settings...". Change your idle, walk, struggle and squeezed motions, joint by joint.
+  Options -> "Character" -> "Motion settings...". Change your idle, walk, sidestep, struggle and squeezed motions, joint by joint.
   A preview of your current character is on the left. Drag to turn it, use the wheel to zoom (or the buttons:
   Front / Angled / Side / Back). Changes show up at once in the preview and in the game, and are saved
   automatically. Motions are remembered per character (model file name). "Change character" switches models.
+  You can also type a number straight into the box to the right of each slider (same range as the slider; press Enter or
+  click elsewhere to set it).
 
   How to
-    1. Pick Idle / Walk / Struggle / Squeezed at the top ("Squeezed" is your pose between the films)
+    1. Pick Idle / Walk / Sidestep / Struggle / Squeezed at the top
+       ("Sidestep" is how you shuffle along the Bubble Wall Passage, the narrow corridor between bubble walls: hands on
+        the film ahead, feet sliding sideways one at a time. Like Walk, its Speed is relative to your stride and shifting
+        left and right by half a cycle makes them alternate. "Squeezed" is your pose between the films)
     2. Pick a joint: right/left arm, elbow, leg, knee, spine or head
        (Struggle also has "Body tumble": how your whole body turns inside the bubble)
     3. Move the sliders
@@ -351,14 +374,82 @@ The layout of the dungeon changes every time you play.
     - MMD motion files (.vmd) are not supported.
 
 
+■ Timeline motions
+  Options -> "Character" -> "Timeline motions...". Build your own "clips" - joint movements over time - and use them
+  for idle, walking, struggling, coma and other scenes (freer than Motion settings). The witch model's size, height and
+  surrounding-bubble size, and her motions for each situation, are also set here.
+  Pick what you are making at the top: [Current character] or [Witch model] (the model chosen with [Use as the witch] in the
+  character list; without one, the witch side can't be edited). Motions are saved automatically per model.
+  Making a clip
+    Clip            Pick from the list / rename / New / Duplicate / Delete
+    Length, Loop    0.2-20 s. With "Loop" off, the last pose is held
+    Timeline        Click to move the time. A diamond is a key; drag it to change its time. Between keys the motion is
+                    smoothly interpolated (when looping, the last key connects to the first)
+    Tracks          Joints (right/left arm, elbow, leg, knee, spine, head), Body tilt (whole-body rotation) and Body height.
+                    A yellow button is a track that has keys
+    Sliders         The angles (front/back, twist, spread) of the chosen track at the current time. Moving one makes a key there.
+                    You can type a number into the box to the right of a slider too
+    Copy / Paste    Copy the pose at the current time (the interpolated pose, if it falls between keys) and paste it as a key at
+                    another time or onto another joint (Ctrl+C / Ctrl+V work too). Tick "All joints" to copy every joint at once.
+                    With "Change both sides together" on, the opposite joint gets it as well (twist and spread mirrored)
+    Change both sides together   When on, the opposite arm/leg follows (front/back the same way, twist and spread mirrored).
+                    Turn it off to move one side at a time
+    Make from a standard motion  Turns the current Idle / Walk / Side-step / Struggle / Squeezed motion (Motion settings) into a clip to edit
+  Using clips in scenes
+    Character: Idle / Walk / Side-step / Struggle (in a bubble) / Coma / In the air (jump, fall) / Squeezed / Throwing a needle
+    Witch:     Usual / Using a skill / Second half (stage 2) / Final (stage 3) / Stunned (barrier down)
+    "None" keeps the usual motion. For walking and side-stepping the clip's length is one stride.
+    For a witch scene with no clip, she looks at second half -> usual; if there is none, she uses the model's idle motion.
+    When the scene changes, the pose blends in from the previous one.
+  Witch model size
+    Size 30-300% / Height +-300 cm / Surrounding bubble 30-300% (the bubble around her and the size of her barrier).
+    If the model sticks out of the bubble, make it smaller or make the bubble bigger. The preview uses the same scale as the game.
+  If nothing moves
+    - Body tilt and height work in everyday poses (standing, walking, asleep and so on).
+    - The standard body has no elbow, knee, spine or head joints (only arms and legs move).
+    - Floating and the foot-ball motions can't be changed.
+
+
+■ Bubble Fitting
+  Options -> "Character" -> "Bubble Fitting...". Fit the model's size and the size, position and motion of the bubbles
+  that cling to its body, model by model. Bodies differ from model to model, so use this when a bubble sinks into the body or
+  seems to float away from it.
+  A preview of your current character is on the left (drag to turn, wheel to zoom). Pick a kind of bubble on the right and move
+  the sliders: the preview and the game character change at once, and it is saved automatically per model (file name).
+  Reading the screen
+    Model size        50-200%. The bubbles on the body (wrists, ankles, sticky, slow, swim ring, head, confusion, hypnosis, allure,
+                      coma) change size and position with it (the capture bubble, gum and snot bubble do not)
+    Kind of bubble    Capture / Wrists / Ankles / Foot ball / Sticky / Slow / Swim ring / Head (blind) / Confusion / Hypnosis /
+                      Allure / Coma / Gum / Snot bubble
+    Size              20-300%
+    Left/right, up/down, front/back   Offset from the standard position (up to 120 cm). Wrists, ankles, sticky and slow bubbles
+                      shift symmetrically (+ = outward)
+    Motion            0-300%. How much it wobbles, how fast it spins, how fast it floats up, and so on (0 stops it; the screen
+                      explains what it does for each kind)
+  Other features
+    Preview swelling  For gum and the snot bubble: see how it looks while swelling (at its biggest it is about the character's height)
+    Reset             This bubble only / everything. Buttons for changed bubbles are shown in yellow
+    Change character  Switch models without leaving the screen
+  Single bubbles, adding, deleting and colors
+    Besides "All", "Bubble to adjust" lets you pick wrist (left/right), ankle (left/right), sticky (11), slow (46), hypnosis,
+    confusion and coma bubbles one by one. Change the size and position of the chosen one, or "Hide this bubble" to thin them out
+    (if the crowded slow bubbles bother you, hide some).
+    "Add bubble" adds bubbles to any kind (up to 12 per kind). An added bubble has a place to attach to (body / right arm / left arm /
+    right leg / left leg), a position and a size (radius), and "Delete added bubble" removes it (e.g. add bubbles around the ankle to make
+    the shackles look more like shackles).
+    "Color" recolors the whole kind or the chosen bubble ("Standard color" brings it back).
+    While "Move symmetrically" is checked, the bubble on the other side moves along (and additions come in pairs).
+    Uncheck it to move one side at a time.
+
+
 ■ Facial expressions
-  Options -> "Looks & words" -> "Expressions...". Give your loaded character a face for each situation.
+  Options -> "Character" -> "Expressions...". Give your loaded character a face for each situation.
   A face preview is on the left (drag to turn, wheel to zoom, "Full body" to pull back) and the list of
   expressions on the right. Numbers are strength (0-100) and you can combine any number. Changes apply at once
   and are saved automatically for each character.
 
   Situations
-    Normal / Bubbles on (limb bubbles or a status effect) / In a bubble / Squeeze / Swallowed / Asleep /
+    Normal / Bubbles on (limb bubbles or a status effect) / In a bubble / Squeezed / Swallowed / Asleep /
     Game Over
     - At first, every situation except Normal uses the face of a similar one (the bottom of the screen says
       which). Tick "Own face for this situation" to change just that one.
@@ -423,7 +514,7 @@ The layout of the dungeon changes every time you play.
   You can rebuild this room in the Room Maker, and choose your state there (floating in a big bubble / dozing /
   bubbles on hands and feet and able to walk / squished between films / inside a medium slime / inside a
   jellyfish's bell).
-  If you don't want it, set Options -> "Looks & words" -> "Game Over" to "Off" to restart at once, as before.
+  If you don't want it, set Options -> "Play settings" -> "Game Over" to "Off" to restart at once, as before.
 
 
 ■ Room Maker
@@ -431,16 +522,17 @@ The layout of the dungeon changes every time you play.
 
   Your rooms
     + New room / Edit / Play this room / Duplicate / Delete (press twice) / Copy share code
-    Rooms are saved automatically (up to 60).
+    Rooms are saved automatically (up to 60). The selected room's size, enemy count and rules (condition, anomaly) are shown at the top right.
   Editing
     Pick something from the categories on the left (Ground / Traps / Enemies / Items / Decor), then left click
     (or drag) on the grid to place it. Right click puts floor back. Ctrl+Z or "Undo" goes back a step.
     - Outer walls are automatic. You can change the name, size (width 5-28, height 5-24) and look (5 kinds).
     - There is always exactly one Start (placing it elsewhere moves it).
     - Cannons and fans turn their square into a wall and fire (or blow) in the arrow's direction.
-    - Up to 30 enemies, 1 midboss per room (Bubble Golem, Giant Bubble Slime, Bubble Dragon, Jellyfish Queen),
+    - Up to 30 enemies, 1 midboss per room (Bubble Golem, Giant Bubble Slime, Bubble Dragon, Jellyfish Queen, Bubble Octopus),
       12 bubble lamps and 220 things in total.
     - The large special rooms (slopes, the tower, the Chase Chamber and so on) and the Bubble Witch can't be placed.
+    - [Rules...] at the bottom sets the room's rules: goal, condition to go on, and room anomaly (see "Room rules").
   Floating over pits (for dodge-the-bubbles games)
     Bubble Jellies, Bubble Bats, Soap Fairies, the Jellyfish Queen, ceiling vents, ceiling ambush bubbles,
     bubble clusters and big bubbles float over the pit when placed on a pit square, without making a floor
@@ -450,7 +542,7 @@ The layout of the dungeon changes every time you play.
     - Anything else (slimes and so on) placed on a pit gets a floor under it.
   Enemy spawners (in "Enemies")
     A little floating cage that lets out enemies at regular intervals. Its settings appear at the bottom.
-      Enemy            Bubble Slime, Medium Slime, Soap Mage, Bubble Crab, Bubble Jelly, Bubble Bat, Fairy, Tornado
+      Enemy            Bubble Slime, Medium Slime, Soap Mage, Bubble Crab, Bubble Jelly, Bubble Bat, Fairy, Tornado, Bubble Sheep
       Every (sec)      2-60 seconds
       Max at once      How many from that spawner can be around at once (1-6). Beat one and another comes
       Needles break it When on, 4 needle hits break it (gold cages can't be broken)
@@ -473,18 +565,48 @@ The layout of the dungeon changes every time you play.
     - Characters floating in a bubble or asleep can also float over a pit.
     - Up to 6 per room; the browser version shows 3. Large models make the room take longer to open.
     - They can be placed in the Game Over room too.
+  Room rules ([Rules...] on the edit screen)
+    Goal
+        Reach the exit circle or a gate (the default) / Finish as soon as the condition is met.
+        "Finish as soon as..." clears the room the moment the condition below is met, without going to the exit
+        (with gates, you go through the topmost gate instead).
+    Condition to go on
+        None (the default; you can always go to the exit) /
+        Defeat every enemy placed (enemies from spawners don't count) / Defeat a chosen enemy (kind and 1-30) /
+        Collect rainbow drops (1-12) / Pop bubbles (1-99) / Survive for a while (5-600 s).
+        Until the condition is met, exit circles and gates stay shrunk and shut (stand near one to see what's left).
+        Your progress shows at the top right. It's counted again each time you enter a room (it carries on if you come back
+        from a defeat with Flames left).
+        * If the combination can't be met (no exit or gate, no enemies and so on), the screen warns you.
+    Room anomaly
+        None (the default) / Bubble fog / Sweet bubble scent / Drowsy bubbles / Bubble rain / Soapy floor / Damp air.
+        The same effects as a random floor's "floor anomaly", lasting the whole time you're in the room. An anomaly of a banned
+        bubble scent becomes "none".
+    - Rules are included in the room's share code. They don't apply to the Game Over room.
   Playing
-    "Test play" and "Play this room" take you inside. You can't be defeated there (your Spirit refills), and as in
-    the Gallery you can use C (clear bubbles), X / Z (doubles) and the photo number keys.
-    Reaching the exit circle says "Clear!" and resets the room.
+    "Play this room" on the list plays just like the main dungeon. Being defeated costs a Flame (you restart from a lantern
+    or the room's start), and when every Flame is out you go to the Game Over room, then start the room over from the
+    beginning with your Flames and items reset. Items coming back and your Options settings work as in the main dungeon too.
+    "Test play (can't be defeated)" on the edit screen never defeats you (your Spirit refills), and as in the Gallery you can
+    use C (clear bubbles), X / Z (doubles) and the photo number keys. The room rules (condition, anomaly) apply in both.
+    Reaching the exit circle (with the condition met, if there is one) says "Clear!" and resets the room.
     ESC -> "Back to Room Maker" returns to the list.
   The Game Over room
     "Edit this room" on the list screen rebuilds it, and the editor lets you choose "Your state".
     "Preview" shows what it really looks like (Enter returns to the Room Maker).
     "Restore default" brings back the Bubble Nest.
+  Gates (build your own dungeon)
+    Put a "Gate (to the next room)" from the Objects category and stepping into it takes you to another room.
+    Once picked, a "Destination" appears below: choose a room by name, or "next room in the list" (the default).
+    A magic circle exit in the destination room clears the run. A gate with no destination (for example in the last room of
+    the list) works like the exit.
+    - Up to 4 gates per room. Gates find their rooms by name, so don't rename rooms that gates lead to.
+    - When you clear, you return to the room you started in.
   Share codes
     "Copy share code" turns a room into a short string. To add a room someone sent you, paste the code into the
     box and press "Import".
+    - Rooms linked by gates go into one code (up to 12 rooms), and importing adds all of them. A room whose name is
+      already taken becomes "name (2)", and the gates are fixed to match.
     - A code holds the room's name, shape, contents and look. It never includes model files or your game settings.
     - For placed characters it holds their look choice, state and facing. If you picked one particular model from your
       skins folder, that model's name (folder name and file name) is in the code. If you'd rather not share the name,
@@ -518,7 +640,8 @@ The layout of the dungeon changes every time you play.
           (press H first if you don't want the gauges either)
   ◇ Gallery only: put any bubble on yourself with the number keys (works while time is frozen too)
     1 trap / 2 cuffs & shackles (one more each press) / 3 slow / 4 float / 5 shrink /
-    6 sticky / 7 foam blind / 8 allure / 9 hypnosis / 0 remove all
+    6 sticky / 7 foam blind / 8 allure / 9 hypnosis / 0 remove all /
+    - bubble gum (the key right of 0) / ^ drowsy trance (the key right of that; a snot bubble swells)
   Moving to another floor, using a warp light or being defeated resets the camera and time.
 
 
@@ -532,12 +655,14 @@ The layout of the dungeon changes every time you play.
   Warp list (T key)
     Press T and a list appears on the left. Pick a group with a number key, then a room with another number key, and
     you're taken there. BackSpace returns to the groups; T or ESC closes the list.
+    The Warp Room (last in group 4) is a room with a light for every destination (you can also get there from lights such as the
+    one at the left end of the lobby). Just touch a light - no need to walk around looking.
       1 Samples and photos (the 7 rooms in the top row)     2 Trap rooms (2nd row)     3 Trap rooms (3rd row)
-      4 Start point, Enemy Room, Boss Hall, Bubble Tower     5 Midboss and final boss arenas
+      4 Start point, Enemy Room, Boss Hall, Bubble Tower, Game Over room     5 Midboss and final boss arenas
     - For trap rooms you arrive just outside the entrance.
     - The bubbles on your body (limb bubbles and status effects) come with you. If you're inside a bubble or the like,
       you get out first. Going to an arena or the tower resets you, just like using the lights.
-    - While you're in an arena or the tower, T then 1 takes you "Back to the Gallery".
+    - While you're in an arena, the tower or the Game Over room, T then 1 takes you "Back to the Gallery".
     - While the list is open, the number keys choose a destination (close it to use them for bubbles again).
 
   Each exhibit has a sign floating in the air above it.
@@ -559,11 +684,13 @@ The layout of the dungeon changes every time you play.
     Step on "Clean Up" at the far right to remove all summoned enemies and any bubbles in the air.
 
   Boss Hall
-    Lights for the 5 midbosses and the Bubble Witch are lined up here. Touch one to travel to the same arena as in the real game.
+    Lights for the 6 midbosses and the Bubble Witch are lined up here. Touch one to travel to the same arena as in the real game.
     You can't be defeated in the arena either. Enter the purple "Back to Gallery" light next to the start,
     or the magic circle that appears when you defeat the boss, to come back to the Boss Hall.
 
   The Gallery's Cleansing Spring refills a little while after you use it.
+  A chest (and a mimic) is replaced by a new one about 3 seconds after you open it (if you're standing right next to it, once you step away).
+  Perfume (R) and the Bubble Charm (Q) can be used any number of times in the Gallery (the count shows as ∞).
   One pillar at the north end of the Bubble Grove is a decoy slime bubble (a new slime moves in once the
   one that came out is gone).
 
@@ -578,14 +705,28 @@ The layout of the dungeon changes every time you play.
     - They disappear when you leave the Gallery or travel to a boss arena or the tower (they aren't saved).
     - They work nicely with Photo mode.
 
+  The Game Over room (make a wipe-out scene)
+    Go to the Game Over room you set up in the Room Maker with the "To the Game Over room" light in the first lobby,
+    or from the warp list (T). Here you can walk freely (you can't be defeated). Press Enter to get wrapped the way the room
+    says (big bubble / asleep / limb bubbles / squeezed / inside a slime / inside a jellyfish), and Enter again to get out.
+    - Doubles work the same way. Switch characters (K), move around and line up several characters wrapped in bubbles
+      to make it look like the whole party was wiped out. The number keys 1-9 and C work here too.
+    - What a double keeps: bubbles, limb bubbles, sleep bubbles and so on (a double made inside a slime, a jellyfish or a
+      squeeze comes out unwrapped).
+    - The room's contents are the same as the Room Maker's "Game Over room". Doubles disappear when you leave.
+    - Press Tab to jump to the Room Maker on the home screen with this Game Over room open for editing (characters you place
+      with the Room Maker's "Character" tool also line up when you really get a game over).
+
 
 ■ The Seal Room (the exit room)
   The exit room of Floors 1-3. The blue magic circle in the middle is wrapped in rainbow film and bounces you back.
   - Pop all 3 "seal bubbles" in the room with needles to burst the film.
   - Small gold-striped bubbles circle each seal bubble and block needles, so aim through the gaps
     (deeper floors have more of them, and the seals are a little tougher).
-  - Each popped seal sends "foam ripples" along the floor from the circle (1 after the first, 2 after the second).
-    Jump over them with SPACE. Getting hit gives you the effect of that bubble color.
+  - Once you step in, "foam ripples" keep spreading along the floor from the circle in rhythm, until the seals are open.
+    A small tick sounds on every beat, and ripples come every 2-4 beats. Time your jumps with SPACE.
+    Getting hit gives you the effect of that bubble color. Each seal you pop makes the rhythm busier and the ripples faster.
+    Dodge the ripples while you aim for the next seal.
   - Popped seals stay popped when you restart from a lantern. "Restart floor" (R) restores them.
 
 
@@ -595,6 +736,7 @@ The layout of the dungeon changes every time you play.
   Press K on the title screen or the pause screen to cycle through them (your choice is remembered next time).
   If you have many models, use [Character list] (top left of the title and pause screens, or in Options):
     - Click a model to preview it (drag to turn, wheel to zoom), then [Use this character], or double-click it
+    - [Use as the witch] makes the Bubble Witch (and her clones) look like that model (press it again to restore her)
     - Type in the box to filter by name or folder name
     - [Add favorite] puts a model at the top of the list with a star. "★ only" shows just your favorites
     .pmx         MMD (MikuMikuDance) models. Put the whole folder in as distributed, texture images included
@@ -602,6 +744,7 @@ The layout of the dungeon changes every time you play.
     .glb .gltf   glTF models
   Height and facing are adjusted automatically. The arms and legs move along with walking, struggling and jumping
   (hair/clothes physics and fingers don't move). Faces can be set in "Facial expressions".
+  Model size and the size/position of bubbles on the body can be fitted in "Bubble Fitting".
   For details, see "How to add models.txt" in the skins folder.
   * Please check each model's terms of use yourself (whether it may be used / modified in a game, etc.).
   * In the browser version, drag & drop models onto the game screen instead of using the skins folder (see "Browser version").
@@ -670,6 +813,10 @@ The layout of the dungeon changes every time you play.
   Lavender          Hypnosis ..... Your eyelids grow heavy. If you get trapped meanwhile, the struggle gauge slips back more easily.
                                    Popping it with a needle leaves a lavender gas; breathing it in leaves you completely unable
                                    to move for a short time. Pop it from a distance!
+  Pale mint         Drowsy ....... A Bubble Sheep's bubble. It makes you sleepy; 3 of them within 20 seconds start the
+                                   "Drowsy Trance" (the count starts over after 20 seconds). The trance is Hypnosis plus the
+                                   Sleep you get from breathing the gas (you cannot move), and a snot bubble swells quickly, finally to about your
+                                   own height. When it ends, the big snot bubble swallows your whole body. A perfume or the Cleansing Spring undoes it.
   Cherry pink (sparkly)  Bubble Allure ... Your head feels fuzzy. If you get trapped meanwhile, your Spirit drains very fast
   Orange            Return ....... It wraps you up; if you don't pop it within about 6 seconds, you're carried back to the last lantern
   Yellow            Bounce ....... Knocks you far away on contact (on narrow bridges and floating islands, you'll fall in!)
@@ -728,7 +875,11 @@ The layout of the dungeon changes every time you play.
                         You can walk around inside but can't get out. Hit the film with needles 4 times to break it
                         (it also pops on its own after a while).
   Mimic                 Looks exactly like a real treasure chest. The only tell is small bubbles leaking from the gap under its lid.
-                        Defeat it with 3 needle hits.
+                        Defeat it with 3 needle hits. Opening it traps you in a thick bubble. Sometimes (about 40%) you get the
+                        "Bubble Gum Curse" instead: pink gum sticks to your mouth and swells slowly over 18 seconds, finally
+                        growing to about your own height and wrapping your whole body. Once it's about half-grown, an enemy attack that hits you pops the gum and lifts
+                        the curse (that attack does nothing). While it's small it can't be popped. A perfume or the Cleansing Spring
+                        undoes it too. It doesn't swell while another bubble holds you.
 
 
 ■ Special rooms (they appear somewhere in the dungeon)
@@ -802,6 +953,10 @@ The layout of the dungeon changes every time you play.
                         shrunk while inside. Mash to get out a little sooner; a charm gets you out at once, and the
                         Bubble Shield stops the swallow. With "Slime lets you go" off, you have to struggle out.
   Bubble Bat            Hangs from the ceiling; when you get close, it swoops down and hits you with a bubble.
+  Bubble Sheep          A sheep with a rainbow-bubble fleece. A nuisance that lobs drowsy bubbles (one that homes in, or three in a fan)
+                        and hypnosis bubbles from a distance. Take 3 drowsy bubbles within 20 seconds and you fall into the
+                        "Drowsy Trance", ending in a big snot bubble that swallows you. It hops away when you get close.
+                        Low health: 2 needle hits. Found on floors 2 and 3.
   Bubble Tornado        A swirl of colorful bubbles. Stay close and you're pulled hard sideways;
                         get drawn into the center and you're trapped.
                         You can outrun it. 4 needle hits scatter it, but it swirls up again after a while.
@@ -842,7 +997,7 @@ The layout of the dungeon changes every time you play.
   This section describes the bosses' attacks in detail. Skip it if you'd rather discover them yourself.
 ==============================================
 
-■ Midbosses (one of the 5 appears each time you play)
+■ Midbosses (one of the 6 appears each time you play; Hard and Boss Rush have several)
  ◆ Giant Soap Crab  ...... An island of soap floor floating on a bubble pool
   - Summons lots of crab minions.
   - Bubble breath: sweeps the area with bouncy yellow bubbles. Get knocked away on the slippery floor and you'll fall into the pit.
@@ -893,9 +1048,37 @@ The layout of the dungeon changes every time you play.
              taking double needle damage)! Pop one while you're underneath and you get wrapped up instead.
              A dropped bubble swells again after about 14 seconds.
   - It gets a little smaller as it weakens. Below half health it changes color and jumps twice in a row.
+ ◆ Bubble Octopus  ...... A wide floating island of crumbly stone floor (lots of HP)
+  - A translucent, rainbow-colored giant octopus, the same colors as a soap bubble. Its face is just eyes and its head is nearly round.
+  - Stage gimmick: during the fight the stone floor cracks by itself (glowing red) and crumbles like a trapdoor, and a rainbow
+    tentacle grows out of the hole (which tiles open is different every time). Needles can't pop them. The holes stay open while
+    a tentacle is out and for a little while after, so the island gets more and more full of holes. Fall in and the bubbles take you
+    and put you back at the edge.
+      Sweep    The glowing dots on the floor show the area it sweeps. It keeps aiming at you, so just walking about won't save you.
+               Getting hit knocks you away hard (easy to end up in a hole). Back off or jump high to clear it.
+      Sucker bubbles  The suckers glow, then it fires several aimed bubbles.
+      Foot grab  It reaches for your feet and coils round your ankles. You can barely move and can't jump. Mash to shake it off.
+      Coil     3-4 tentacles rise all around you, wind round your body and push from every direction. Mash to push them back
+               and get out. If you don't resist, you're wrapped in a bubble. It only happens when no other tentacle is out.
+      Surround 3-4 tentacles rise all around you and squeeze you with the bubbles on their tips from above, the sides and the
+               diagonals (like being surrounded by slimes). The tentacles push from behind the bubbles. Mash to push them back
+               and get out. If you don't resist, you're wrapped in a bubble. It only happens when no other tentacle is out.
+  - The body's own attacks:
+      Bubble spit   When its mouth opens wide it spits a fan of bubbles (instead of ink), in assorted colors.
+      Pounce        It crouches, leaps and lands inside a glowing ring on the floor. Stand in it and you're swallowed into its head.
+                    Dodge it and it lies flopped over -> needles do double damage!
+      Leg sweep     It spreads its legs and spins once. Getting hit knocks you away (a high jump clears it).
+      Leg pinch     Get too close and its two front legs squeeze you from both sides (mash to push back).
+  - Swallowed, your Spirit drains faster. Its head and legs hardly move, just a gentle walk on the spot like the slime.
+    Mash to get out a little sooner. A charm gets you out at once. It spits you out of its ink funnel, wrapped in a bubble
+    with no status effect.
+  - Below half health the tentacles come more often, up to 5 at a time, and a sweep can swing there and back.
 
 ■ Boss: The Bubble Witch (deepest floor)
   Every bubble the witch fires is "unpoppable" (gold-striped). Dodge them while landing needles on the witch herself.
+  * A model you picked with [Use as the witch] in the character list becomes the witch and her clones (she moves like that model's
+    Idle motion unless you make her motions in "Timeline motions", where you can also change her size, height and surrounding bubble;
+    clones and phantoms look see-through, except in the browser version).
   - Homing bubbles: keep chasing you even during her other attacks (more of them as the fight progresses).
   - Bubble pillars: she places big unpoppable bubbles on the floor that block the way for a while.
                     Each pillar has the effect of its color; touch one and you get that effect and are pushed back

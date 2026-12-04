@@ -51,7 +51,8 @@
   Godot --path . -- --playtest        罠・敵・ボスの動作を自動で確認 (約10分、ウィンドウが開く)
   Godot --path . -- --seed=12345      迷宮の種を指定して起動
   Godot --path . -- --playtest=new    最新の追加要素を自動で確認 (--shotdir=フォルダ でスクリーンショット)
-  Godot --path . -- --playtest=prev   ひとつ前の追加要素を確認 (prev2 〜 prev16 でさらに前)
+  Godot --path . -- --playtest=new --speed=2   2 倍の速さで流す (1〜4。時間も物理も速くなる)
+  Godot --path . -- --playtest=prev   ひとつ前の追加要素を確認 (prev2 〜 prev22 でさらに前)
   Godot --path . -- --skintest=フォルダ  テスト用の MMD 人形を作って読み込みを確認
   Godot --path . -- --gimmick=fog     層の異変を指定
   Godot --path . -- --lang=en         英語で起動
@@ -65,11 +66,15 @@
   scripts/level.gd        マップから地形 (坂・穴・橋) と罠・敵を組み立てる
   scripts/gallery.gd      ギャラリーの部屋の並びと案内板の文
   scripts/player.gd       プレイヤーと状態異常
-  scripts/motion.gd       待機・歩き・もがきの動きの表 (設定画面は motion_editor.gd)
+  scripts/motion.gd       待機・歩き・横歩き・もがき・挟まれの動きの表 (設定画面は motion_editor.gd)
   scripts/line_book.gd    書き換えたセリフの保存 (設定画面は lines_editor.gd、一覧の分け方は line_catalog.gd)
   scripts/rates.gd        敵と泡の出現率 (オプションの「出現率」)
   scripts/wording.gd      「ゲージの呼び方」が酸素のときの言い方の表
+  scripts/sheep.gd        泡羊 (眠気シャボン / 催眠シャボン。眠気の数え方とうとうと催眠は player.gd の add_sleepy)
+  scripts/chest.gd        宝箱とミミック (ミミックは、ときどきフーセンガムの呪い player.apply_gum を吐く)
   scripts/mid_slime.gd    中泡スライム (罠泡の目印は mimic_eyes.gd)
+  scripts/octo_body.gd    タコの体 (頭・目・口・漏斗・8本の足と吸盤)。中ボス octo_boss.gd が使う
+  scripts/pit_tentacle.gd シャボンオクトパスの戦いの場の、崩れた床の穴から生える触手 (薙ぎ払い・吸盤の泡・足とり・巻きつき・包囲)
   scripts/fountain.gd     清めの泉。水の泡の見た目は water_look.gd と shaders/water.gdshader
   scripts/photo.gd        撮影モード (H P F G F2 などのキー)
   scripts/bubble_loop.gd  巡回の回廊 (回るシャボン玉)。床のくぼみは hollow.gd

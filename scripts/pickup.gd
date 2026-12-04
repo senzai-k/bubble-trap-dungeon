@@ -18,6 +18,7 @@ var warp_to := Vector3.INF
 var warp_yaw := 0.0
 var warp_cd := 0.0
 var back_t := 0.0        # ギャラリーの香水: 取ったあと、また現れるまでの秒数
+var gate_cfg := {}       # kind = "gate" (部屋づくりのゲート): 行き先の設定 ({"to": 部屋の名前}。空なら一覧の次の部屋)
 
 
 func _ready() -> void:
@@ -68,8 +69,10 @@ func _ready() -> void:
 			FX.mesh(vis, FX.sphere(0.26, 12), flame_mat, Vector3.ZERO, Vector3.ZERO, Vector3(1, 1.35, 1))
 			vis.position.y = 1.4
 			_add_light(Color(1.0, 0.8, 0.4), 0.0)
-		"portal", "goal", "warp":
+		"portal", "goal", "warp", "gate":
 			var c := Color(0.5, 0.8, 1.0) if kind == "portal" else Color(1.0, 0.85, 0.4)
+			if kind == "gate":
+				c = Color(1.0, 0.62, 0.86)
 			if kind == "warp":
 				c = Color(1.0, 0.55, 0.75) if arena == "boss" else (Color(1.0, 0.7, 0.4) if arena != "" else Color(0.85, 0.6, 1.0))
 			var m := FX.mat(c, 0.3, 0.0, 2.5)
@@ -83,6 +86,15 @@ func _ready() -> void:
 				b.position = Vector3(randf_range(-0.8, 0.8), randf_range(0.3, 3.5), randf_range(-0.8, 0.8))
 				vis.add_child(b)
 			_add_light(c, 1.6)
+
+
+# 部屋づくりの条件で出口・ゲートが閉じているか。閉じている間は小さくしぼみ、近づくと理由を出す
+func _room_shut(delta: float, d: float, p) -> bool:
+	var shut: bool = game.room_locked()
+	scale = scale.lerp(Vector3.ONE * (0.45 if shut else 1.0), minf(1.0, delta * 5.0))
+	if shut and d < 2.6 and not p.frozen:
+		game.set_prompt(game.room_lock_text())
+	return shut
 
 
 func _add_light(c: Color, energy: float) -> void:
@@ -109,6 +121,7 @@ func _process(delta: float) -> void:
 			vis.position.y = 1.1 + sin(t * 2.0) * 0.12
 			if d < 1.2 and not p.frozen:
 				p.keys += 1
+				game.room_keys += 1
 				game.sfx.play("pickup")
 				game.notice("「虹のしずく」を手に入れた! 虹の膜の扉を開けられる。")
 				FX.pop(game.level, global_position + Vector3(0, 1.1, 0), Color(1.0, 0.9, 0.5), 0.5)
@@ -174,9 +187,16 @@ func _process(delta: float) -> void:
 				game.notice("「泡除けの灯火」をともした。力尽きたときはここから再開できる。")
 		"portal":
 			vis.rotation.y = t * 0.6
-			if d < 1.2 and not used and not sealed and not p.frozen and not p.captured:
+			var shut: bool = _room_shut(delta, d, p)
+			if d < 1.2 and not used and not sealed and not shut and not p.frozen and not p.captured:
 				used = true
 				game.next_floor()
+		"gate":
+			vis.rotation.y = t * 0.6
+			var shut: bool = _room_shut(delta, d, p)
+			if d < 1.2 and not used and not shut and not p.frozen and not p.captured and game.state == game.PLAY:
+				used = true
+				game.room_gate(gate_cfg)
 		"goal":
 			vis.rotation.y = t * 0.6
 			if d < 1.2 and not used and not p.frozen and not p.captured:

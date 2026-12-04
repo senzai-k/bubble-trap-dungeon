@@ -499,7 +499,7 @@ func _die() -> void:
 	dead = true
 	remove_from_group("target")
 	dive_mark.visible = false
-	game.stat_kills += 1
+	game.add_kill(self)
 	for i in 14:
 		var off := Vector3(randf_range(-2, 2), randf_range(0.5, 3.5), randf_range(-2, 2))
 		FX.pop(game.level, global_position + off + Vector3(0, height, 0), FX.kind_color(FX.EFFECT_KINDS[randi() % FX.EFFECT_KINDS.size()]), randf_range(0.6, 1.4))

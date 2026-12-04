@@ -6,13 +6,15 @@ const MinimapScript = preload("res://scripts/minimap.gd")
 const PlayerScript = preload("res://scripts/player.gd")
 const Lang = preload("res://scripts/lang.gd")
 const MotionEditor = preload("res://scripts/motion_editor.gd")
+const FitEditor = preload("res://scripts/fit_editor.gd")
+const ClipEditor = preload("res://scripts/clip_editor.gd")
 const FaceEditor = preload("res://scripts/face_editor.gd")
 const RoomEditor = preload("res://scripts/room_editor.gd")
 const LinesEditor = preload("res://scripts/lines_editor.gd")
 const SkinList = preload("res://scripts/skin_list.gd")
 
 # これらの画面の間は、遊びの表示 (ゲージ・地図など) を隠す
-const NO_PLAY_UI := ["title", "clear", "options", "rates", "motion", "face", "lines", "bans", "skins", "rooms", "ending", "witch_over"]
+const NO_PLAY_UI := ["title", "clear", "options", "rates", "motion", "face", "fit", "clips", "lines", "bans", "favs", "skins", "rooms", "ending", "witch_over"]
 const Rates = preload("res://scripts/rates.gd")
 # 画面の文は日本語で書く。英語モードでは Label が scripts/lang.gd の表で自動的に英語にする
 #  (%d などで組み立てる文だけは、組み立てる前に tr() で訳す)
@@ -118,12 +120,22 @@ var screens: Dictionary = {}
 var clear_stats: Label
 var over_label: Label
 var start_button: Button
+var course_buttons: Array = []     # ホーム画面の「冒険の道のり」(ふつう / ハード / ボスラッシュ)
+var course_hint: Label
+const COURSE_NAMES := ["ふつう", "ハード", "ボスラッシュ"]
+const COURSE_HINTS := [
+	"第1層 → 第2層 → 中ボス\n→ 第3層 → 泡の大塔 → 魔女",
+	"層の間に中ボスが入る\n(1層 → 中ボス → 2層 → 中ボス\n→ 塔 → 中ボス → 3層 → 魔女)",
+	"中ボス 6 体と、ランダムな順で\n続けて戦ってから、魔女へ",
+]
 var menu_buttons: Array = []
 var title_focus: Control
 var pause_focus: Control
 var options_focus: Control
 var motion_editor: Control
 var face_editor: Control
+var fit_editor: Control
+var clip_editor: Control
 var room_editor: Control
 var ending_title: Label
 var ending_sub: Label
@@ -155,11 +167,14 @@ var fog_amount := 0.0
 var gel_mat: ShaderMaterial
 var gel_amount := 0.0
 var gimmick_label: Label
+var goal_label: Label        # 部屋づくりの部屋の「次へ進む条件」と進み具合
 var event_label: Label
 var skin_labels: Array = []
+var opt_char_note: Label          # オプション「キャラクター」のページの、いまのキャラクターの名前
+var opt_gallery_note: Label       # オプション「遊びやすさ」のページの、ギャラリーの注意書き
 var screen_name := ""             # いま出している画面 ("" = プレイ中)
 var overlay_rects: Array = []     # 画面の効果 (泡の膜・暗闇など。撮影で隠せる)
-var opt_pages: Array = []         # オプションの 2 つのページ
+var opt_pages: Array = []         # オプションのページ (0 遊びやすさ / 1 敵と泡の出現 / 2 見た目と言葉 / 3 挟まれ / 4 音量 / 5 キャラクター)
 var opt_tabs: Array = []
 var rates_focus: Control
 var qte_label: Label
@@ -167,6 +182,13 @@ var bans_focus: Control
 var ban_buttons: Dictionary = {}   # 泡の種類 -> ボタン
 var ban_button: Button             # オプションの「出る泡・出禁の泡…」
 var ban_summary: Label
+var favs_focus: Control
+var fav_group := "kind"            # 「よく出る…」の画面で、いま選んでいるもの ("kind" 泡 / "enemy" 敵)
+var fav_buttons: Array = []        # 選ぶボタン (種類の数ぶん。使わないぶんは隠す)
+var fav_open_buttons: Dictionary = {}   # オプションの「よく出る敵」「よく出る泡」の行のボタン
+var fav_title: Label
+var fav_note: Label
+var fav_summary: Label
 var skin_list: Control             # キャラクターの一覧の画面 (skin_list.gd)
 var rate_group := "enemy"         # 出現率の高度な設定で、いま開いている項目
 var rate_tabs: Dictionary = {}    # 項目 -> ボタン
@@ -375,8 +397,11 @@ func _build_play_ui() -> void:
 	gimmick_label = _lbl(play_ui, "", 20, Color(0.85, 0.95, 1.0))
 	_anchor(gimmick_label, 1, 0, -424, 316, 400, 28)
 	gimmick_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	goal_label = _lbl(play_ui, "", 20, Color(1.0, 0.92, 0.6))
+	_anchor(goal_label, 1, 0, -424, 346, 400, 28)
+	goal_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	# 右寄せの文が枠より長いとき (英語の長い層の名前など) は、画面の外ではなく左へはみ出させる
-	for rl in [floor_label, key_label, charm_label, gimmick_label]:
+	for rl in [floor_label, key_label, charm_label, gimmick_label, goal_label]:
 		(rl as Label).grow_horizontal = Control.GROW_DIRECTION_BEGIN
 
 	var mm: Control = MinimapScript.new()
@@ -464,6 +489,18 @@ func _build_screens() -> void:
 	ob.custom_minimum_size = Vector2(400, 50)
 	title_focus = start_button
 	menu_buttons = [start_button, gb, ob, rb]     # 並びの番号はテストも使う (部屋づくりは画面では 3 番目)
+	# 冒険の道のり (ハードやボスラッシュは、ここで選ぶ)
+	var cp := VBoxContainer.new()
+	cp.add_theme_constant_override("separation", 8)
+	_anchor(cp, 0.5, 0.52, 240, 0, 360, 260)
+	t.add_child(cp)
+	_lbl(cp, "冒険の道のり", 26, Color(1.0, 0.92, 0.6))
+	for i in COURSE_NAMES.size():
+		var cb := _button(cp, COURSE_NAMES[i], 26, func() -> void: game.set_opt("course", i))
+		cb.custom_minimum_size = Vector2(360, 44)
+		course_buttons.append(cb)
+	course_hint = _lbl(cp, "", 19, Color(0.85, 0.95, 1.0))
+	_refresh_course()
 	_center_label(t, "ギャラリー : 泡と罠を自由に見学・体験できる部屋 (ゲームオーバーなし)", 20, Color(0.75, 1.0, 0.9), 0.52, 240.0)
 	skin_labels.append(_center_label(t, "", 22, Color(1.0, 0.85, 0.95), 0.52, 272.0))
 	_center_label(t, CONTROLS_TEXT, 20, Color(0.85, 0.9, 1.0), 0.86, 0.0)
@@ -511,6 +548,18 @@ func _build_screens() -> void:
 	face_editor.game = game
 	face_editor.hud = self
 	fs.add_child(face_editor)
+	var fts := _screen("fit", Color(0.03, 0.02, 0.1, 0.93))
+	_center_label(fts, "泡のあわせ方", 44, Color(1.0, 0.9, 1.0), 0.01, 0.0)
+	fit_editor = FitEditor.new()
+	fit_editor.game = game
+	fit_editor.hud = self
+	fts.add_child(fit_editor)
+	var cps := _screen("clips", Color(0.03, 0.02, 0.1, 0.93))
+	_center_label(cps, "タイムラインの動き", 44, Color(1.0, 0.9, 1.0), 0.01, 0.0)
+	clip_editor = ClipEditor.new()
+	clip_editor.game = game
+	clip_editor.hud = self
+	cps.add_child(clip_editor)
 	var rs := _screen("rooms", Color(0.03, 0.02, 0.1, 0.94))
 	_center_label(rs, "部屋づくり", 44, Color(1.0, 0.9, 1.0), 0.01, 0.0)
 	room_editor = RoomEditor.new()
@@ -526,6 +575,7 @@ func _build_screens() -> void:
 	lines_editor.hud = self
 	ls.add_child(lines_editor)
 	_build_bans()
+	_build_favs()
 	var ks := _screen("skins", Color(0.03, 0.02, 0.1, 0.93))
 	_center_label(ks, "キャラクターの一覧", 44, Color(1.0, 0.9, 1.0), 0.02, 0.0)
 	skin_list = SkinList.new()
@@ -550,20 +600,22 @@ func _build_options() -> void:
 	var o := _screen("options", Color(0.03, 0.02, 0.1, 0.8))
 	_center_label(o, "オプション", 64, Color(1.0, 0.9, 1.0), 0.04, 0.0)
 	var tabs := HBoxContainer.new()
-	tabs.add_theme_constant_override("separation", 18)
+	tabs.add_theme_constant_override("separation", 12)
 	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
 	_anchor(tabs, 0.5, 0.16, -640, 0, 1280, 48)
 	o.add_child(tabs)
-	for i in 5:
-		var tb := _button(tabs, ["遊びやすさ", "敵と泡の出現", "見た目と言葉", "ぎゅむぎゅむ", "音量"][i], 24, show_option_page.bind(i))
-		tb.custom_minimum_size = Vector2(230, 46)
+	# ページの番号は、もとの 5 つ + 「キャラクター」(5)。タブの並びは、キャラクターを 3 番目に出す
+	for i in 6:
+		var tb := _button(tabs, ["遊びやすさ", "敵と泡の出現", "見た目と言葉", "挟まれ", "音量", "キャラクター"][i], 24, show_option_page.bind(i))
+		tb.custom_minimum_size = Vector2(200, 46)
 		tb.toggle_mode = true
 		opt_tabs.append(tb)
-	for i in 5:
+	tabs.move_child(opt_tabs[5], 3)
+	for i in 6:
 		var grid := GridContainer.new()
 		grid.columns = 3
 		grid.add_theme_constant_override("h_separation", 22)
-		grid.add_theme_constant_override("v_separation", 10)
+		grid.add_theme_constant_override("v_separation", 4)
 		_anchor(grid, 0.5, 0.24, -760, 0, 1520, 420)
 		o.add_child(grid)
 		opt_pages.append(grid)
@@ -583,44 +635,45 @@ func _build_options() -> void:
 	opt_controls["drain_pct"] = dspin
 	update_drain_hint()
 	_opt_choice(g0, "slime_hold", "スライムの自動解放", ["オン", "オフ"], "巨大泡スライム・中泡スライムに丸呑みされたとき。オフ: もがかないと\n出られず、抜けてもシャボン玉の中 (ゲージを2回ためる)")
+	_opt_choice(g0, "gameover", "ゲームオーバー", ["専用の部屋へ", "出さない (すぐ入口へ)"], "灯がすべて消えたときの流れ。「専用の部屋」は部屋づくりで作りかえられる")
+	for row in [["塔のもろい足場 (秒)", "fragile_sec", "泡の大塔: 乗っていて消えるまで (0 = 消えない。はじめは 2)"],
+			["塔のふつうの足場 (秒)", "stone_sec", "泡の大塔: 乗っていて消えるまで (0 = 消えない。はじめは 7)"]]:
+		var fade_spin := _spin(row[1], 60)
+		_opt_row(g0, row[0], fade_spin, row[2])
+		opt_controls[row[1]] = fade_spin
 
 	# ---- 敵と泡の出現 ----
 	var g1: GridContainer = opt_pages[1]
 	_opt_choice(g1, "enemies", "敵の数", ["少ない", "ふつう", "多い", "とても多い"], "次に作られる層から反映 (ランダムの層)")
 	_opt_choice(g1, "traps", "罠の数", ["少ない", "ふつう", "多い"], "次に作られる層から反映 (ランダムの層)")
 	_opt_choice(g1, "mimic", "中泡スライム入りの罠泡", ["なし", "ふつう", "多い"], "割れる泡の壁や大シャボンに、ひそむことがある (次に作られる層から)")
-	var enemy_items: Array = ["標準"]
-	for c in Rates.ENEMIES:
-		enemy_items.append(Rates.ENEMY_NAMES[c])
-	_opt_choice(g1, "fav_enemy", "よく出る敵", enemy_items, "選んだ敵が出やすくなる (次に作られる層から)")
-	_opt_choice(g1, "fav_enemy_rate", "よく出る敵の割合", ["少し多め", "多め", "そればかり"], "")
-	var kind_items: Array = ["標準"]
-	for k in Rates.KINDS:
-		kind_items.append(Rates.KIND_NAMES[k])
-	_opt_choice(g1, "fav_kind", "よく出る泡", kind_items, "敵や罠が使う泡のうち、選んだ泡が増える")
-	_opt_choice(g1, "fav_kind_rate", "よく出る泡の割合", ["少し多め", "多め", "そればかり"], "")
+	for grp in ["enemy", "kind"]:
+		var group: String = grp
+		var fb := _button(g1, "", 22, func() -> void: game.open_favs(true, group))
+		fb.custom_minimum_size = Vector2(240, 44)
+		g1.remove_child(fb)      # 見出し → ボタン → 説明 の順に並べる
+		fav_open_buttons[group] = fb
+		_opt_row(g1, "よく出る敵" if group == "enemy" else "よく出る泡", fb,
+			"いくつでも選べる。選んだ敵が出やすくなる (次に作られる層から)" if group == "enemy" else "いくつでも選べる。敵や罠が使う泡のうち、選んだ泡が増える")
+		_opt_choice(g1, "fav_enemy_rate" if group == "enemy" else "fav_kind_rate", "よく出る敵の割合" if group == "enemy" else "よく出る泡の割合",
+			["少し多め", "多め", "そればかり"], "選んだものが、ほかより増える度合い")
 	var adv := _button(g1, "高度な設定…", 22, func() -> void: game.open_rates(true))
-	adv.custom_minimum_size = Vector2(240, 46)
+	adv.custom_minimum_size = Vector2(240, 44)
+	g1.remove_child(adv)
+	_opt_row(g1, "出現率の細かい調整", adv, "敵や泡の割合を、数で決める")
 	ban_button = _button(g1, "出る泡・出禁の泡…", 22, func() -> void: game.open_bans(true))
-	ban_button.custom_minimum_size = Vector2(300, 46)
-	ban_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_lbl(g1, "左: 敵と泡の割合を数で決める\n中: 出したくない泡をまとめて止める", 18, Color(0.8, 0.88, 1.0))
+	ban_button.custom_minimum_size = Vector2(240, 44)
+	g1.remove_child(ban_button)
+	_opt_row(g1, "出禁の泡", ban_button, "出したくない泡を、まとめて止める")
 
 	# ---- 見た目と言葉 ----
 	var g2: GridContainer = opt_pages[2]
 	_opt_choice(g2, "meter", "ゲージの呼び方", ["気力 (標準)", "酸素"], "「酸素」を選ぶと、ゲージやメッセージが酸素の言い方になる\n(ゲームの難しさは変わらない)")
 	_opt_choice(g2, "hints", "ダンジョンの説明の文", ["出さない", "出す"], "本編の迷宮の案内板・階の見出し・仕掛けの説明・操作の案内。持ち物や灯の知らせは出ます")
-	_opt_choice(g2, "gameover", "ゲームオーバー", ["専用の部屋へ", "出さない (すぐ入口へ)"], "灯がすべて消えたときの流れ。「専用の部屋」は部屋づくりで作りかえられる")
-	_opt_choice(g2, "water_look", "水の泡の見た目 (酸素のとき)", ["頭まで", "腰まで", "オフ"], "閉じ込められた泡に水が入り、口もとから泡がのぼる\n(見た目だけ。水の高さを選べる)")
-	for item in [["キャラクターの動き", "モーションの設定…", func() -> void: game.open_motion(true), "待機・歩き・もがきの動きを、関節ごとに変える"],
-			["キャラクターの表情", "表情の設定…", func() -> void: game.open_face(true), "場面ごとの表情を変える (表情の入った MMD / VRM / glb のモデル)"],
-			["ゲームの文", "セリフの変更…", func() -> void: game.open_lines(true), "ゲームの文を書き換える / 主人公のひとりごとを足す"]]:
-		var sub_btn := _button(g2, item[1], 22, item[2])
-		sub_btn.custom_minimum_size = Vector2(240, 44)
-		g2.remove_child(sub_btn)      # 見出し → ボタン → 説明 の順に並べる
-		_opt_row(g2, item[0], sub_btn, item[3])
+	_opt_choice(g2, "water_look", "水の泡の見た目 (酸素のとき)", ["頭まで", "腰まで", "満タン", "オフ"], "閉じ込められた泡に水が入り、口もとから泡がのぼる\n(見た目だけ。水の高さを選べる。満タンは泡の中が水でいっぱい)", [0, 1, 3, 2])
+	_opt_button(g2, "ゲームの文", "セリフの変更…", func() -> void: game.open_lines(true), "ゲームの文を書き換える / 主人公のひとりごとを足す")
 
-	# ---- ぎゅむぎゅむ (膜に挟まれる遊び) ----
+	# ---- 挟まれ (膜に挟まれる遊び) ----
 	var g3: GridContainer = opt_pages[3]
 	_opt_choice(g3, "squeeze_time", "挟まれている長さ", ["ふつう", "ゆっくり", "とてもゆっくり", "自分で抜けるまで"], "何もしないと膜が閉じて包まれるまでの時間。「自分で抜けるまで」は閉じきらないので、\nじっくり味わえる (連打で抜け出せる)")
 	_opt_choice(g3, "drop_style", "天井の泡の包み方", ["すぐ包む", "押し倒してむにゅっと"], "「押し倒して…」は、天井から降る泡に押し倒され、上から押しつぶされる (連打で抜け出せる)")
@@ -629,11 +682,6 @@ func _build_options() -> void:
 	var wspin := _spin("wall_wait", 60)
 	wspin.min_value = 1
 	_opt_row(g3, "迫る泡に挟まれる時間 (秒)", wspin, "迫るシャボン玉の部屋で挟まれたとき、入口へ戻されるまでの秒数 (はじめは 8 秒)")
-	for row in [["塔のもろい足場 (秒)", "fragile_sec", "泡の大塔: 乗っていて消えるまで (0 = 消えない。はじめは 2)"],
-			["塔のふつうの足場 (秒)", "stone_sec", "泡の大塔: 乗っていて消えるまで (0 = 消えない。はじめは 7)"]]:
-		var fade_spin := _spin(row[1], 60)
-		_opt_row(g3, row[0], fade_spin, row[2])
-		opt_controls[row[1]] = fade_spin
 	opt_controls["wall_wait"] = wspin
 
 	# ---- 音量 ----
@@ -644,26 +692,47 @@ func _build_options() -> void:
 	_lbl(g4, "", 18)
 	_lbl(g4, "※ M キーは、これまでどおり すべての音の ON / OFF", 18, Color(0.8, 0.88, 1.0))
 
+	# ---- キャラクター ----
+	var g5: GridContainer = opt_pages[5]
+	_opt_button(g5, "使うキャラクター", "キャラクターの一覧…", func() -> void: game.open_skin_list(true), "モデルを一覧から選ぶ (見た目を確かめながら選べる)")
+	_opt_button(g5, "次のキャラクター (K)", "つぎへ切りかえる", func() -> void: game.cycle_skin(), "一覧を開かずに、順番に切りかえる")
+	_opt_button(g5, "基本の動き", "モーションの設定…", func() -> void: game.open_motion(true), "待機・歩き・もがきの動きを、関節ごとに数値で変える")
+	_opt_button(g5, "時間で動かす動き", "タイムラインの動き…", func() -> void: game.open_clips(true), "キーを打って、時間に沿った動きを作る。待機・攻撃・睡眠などの場面に当てはめる (魔女のモデルの大きさと動きもここ)")
+	_opt_button(g5, "表情", "表情の設定…", func() -> void: game.open_face(true), "場面ごとの表情を変える (表情の入った MMD / VRM / glb のモデル)")
+	_opt_button(g5, "大きさと泡", "泡のあわせ方…", func() -> void: game.open_fit(true), "モデルの大きさと、体につく泡 (手首・足首・粘着・ガムなど) の大きさ・位置・動きを、モデルごとに合わせる")
+	skin_labels.append(_center_label(o, "", 20, Color(1.0, 0.85, 0.95), 0.79, 0.0))
+	opt_char_note = skin_labels[skin_labels.size() - 1]
+
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 18)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_anchor(row, 0.5, 0.74, -600, 0, 1200, 46)
+	_anchor(row, 0.5, 0.84, -600, 0, 1200, 46)
 	o.add_child(row)
-	_button(row, "キャラクター変更 (K)", 22, func() -> void: game.cycle_skin())
-	_button(row, "キャラクターの一覧", 22, func() -> void: game.open_skin_list(true))
 	var ln := _button(row, "L : English", 22, func() -> void: game.toggle_language())
 	ln.custom_minimum_size = Vector2(240, 0)
-	skin_labels.append(_center_label(o, "", 20, Color(1.0, 0.85, 0.95), 0.79, 0.0))
-	_center_label(o, "※ ギャラリーでは C キーで、体についた泡をいつでもぜんぶ解除できる", 20, Color(0.75, 1.0, 0.9), 0.845, 0.0)
+	opt_gallery_note = _center_label(o, "※ ギャラリーでは C キーで、体についた泡をいつでもぜんぶ解除できる", 20, Color(0.75, 1.0, 0.9), 0.745, 0.0)
 	var back := _button(o, "もどる (ESC)", 28, func() -> void: game.open_options(false))
 	_anchor(back, 0.5, 0.9, -150, 0, 300, 54)
 	show_option_page(0)
+
+
+# 見出し → ボタン → 説明 の行 (サブ画面を開くボタンなど)
+func _opt_button(grid: GridContainer, title: String, caption: String, cb: Callable, hint: String) -> void:
+	var b := _button(grid, caption, 22, cb)
+	b.custom_minimum_size = Vector2(240, 44)
+	grid.remove_child(b)
+	_opt_row(grid, title, b, hint)
 
 
 func show_option_page(i: int) -> void:
 	for k in opt_pages.size():
 		(opt_pages[k] as Control).visible = k == i
 		(opt_tabs[k] as Button).set_pressed_no_signal(k == i)
+	# 今のキャラクターの名前は「キャラクター」のページだけ、ギャラリーの注意書きは「遊びやすさ」のページだけ
+	if opt_char_note != null:
+		opt_char_note.visible = i == 5
+	if opt_gallery_note != null:
+		opt_gallery_note.visible = i == 0
 
 
 # 出る泡・出禁の泡: 泡の種類ごとのボタンを押すと、出る ⇔ 出禁 が切り替わる
@@ -722,6 +791,84 @@ func _refresh_bans() -> void:
 	ban_summary.text = "いまは: 出禁の泡はなし" if out_names.is_empty() else tr("出禁: %s") % Lang.join(out_names)
 	ban_summary.autowrap_mode = TextServer.AUTOWRAP_OFF if out_names.size() <= 8 else TextServer.AUTOWRAP_WORD_SMART
 	ban_button.text = tr("出る泡・出禁の泡…") if out_names.is_empty() else tr("出禁の泡: %d 種類…") % out_names.size()
+
+
+# よく出る敵・泡: ボタンを押すと、選ぶ ⇔ はずす が切り替わる (いくつでも選べる)
+func _build_favs() -> void:
+	var s := _screen("favs", Color(0.03, 0.02, 0.1, 0.88))
+	fav_title = _center_label(s, "よく出る泡", 52, Color(1.0, 0.9, 1.0), 0.05, 0.0)
+	fav_note = _center_label(s, "", 21, Color(0.8, 0.88, 1.0), 0.15, 0.0)
+	fav_note.autowrap_mode = TextServer.AUTOWRAP_OFF
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 24)
+	grid.add_theme_constant_override("v_separation", 14)
+	_anchor(grid, 0.5, 0.26, -560, 0, 1120, 420)
+	s.add_child(grid)
+	for i in maxi(Rates.KINDS.size(), Rates.ENEMIES.size()):
+		var b := _button(grid, "", 25, func() -> void: pass)
+		b.custom_minimum_size = Vector2(357, 56)
+		b.pressed.connect(_on_fav_pressed.bind(b))
+		fav_buttons.append(b)
+	fav_summary = _center_label(s, "", 24, Color(1.0, 0.85, 0.95), 0.77, 0.0)
+	var btns := HBoxContainer.new()
+	btns.add_theme_constant_override("separation", 18)
+	btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	_anchor(btns, 0.5, 0.87, -600, 0, 1200, 56)
+	s.add_child(btns)
+	favs_focus = _button(btns, "すべてはずす (標準にもどす)", 26, func() -> void:
+		game.clear_favs(fav_group)
+		_refresh_favs())
+	_button(btns, "もどる (ESC)", 26, func() -> void: game.open_favs(false))
+
+
+func _on_fav_pressed(b: Button) -> void:
+	var key: String = b.get_meta("key", "")
+	if key == "":
+		return
+	game.set_fav(fav_group, key, not (game.fav_keys(fav_group) as Array).has(key))
+	_refresh_favs()
+
+
+func _refresh_favs() -> void:
+	if game == null or fav_title == null:
+		return
+	var is_enemy := fav_group == "enemy"
+	var keys: Array = Rates.ENEMIES if is_enemy else Rates.KINDS
+	var names: Dictionary = Rates.ENEMY_NAMES if is_enemy else Rates.KIND_NAMES
+	var chosen: Array = game.fav_keys(fav_group)
+	fav_title.text = "よく出る敵" if is_enemy else "よく出る泡"
+	fav_note.text = "ボタンを押すと、選ぶ ⇔ はずす が切り替わる。選んだ敵が、ランダムに作られる層で出やすくなる (次に作られる層から)。" if is_enemy \
+		else "ボタンを押すと、選ぶ ⇔ はずす が切り替わる。選んだ泡が、敵や罠の使う泡の中で増える (割合は、オプションの「よく出る泡の割合」)。"
+	for i in fav_buttons.size():
+		var b: Button = fav_buttons[i]
+		b.visible = i < keys.size()
+		if i >= keys.size():
+			continue
+		var k: String = keys[i]
+		b.set_meta("key", k)
+		var on: bool = chosen.has(k)
+		var nm := tr(names[k])
+		b.text = tr("● %s : よく出る") % nm if on else tr("○ %s") % nm
+		var tint: Color = Color(1.0, 0.95, 0.75) if is_enemy else FX.kind_color(k).lerp(Color.WHITE, 0.55)
+		var col: Color = tint if on else Color(0.62, 0.6, 0.7)
+		for part in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color"]:
+			b.add_theme_color_override(part, col)
+		b.modulate = Color.WHITE if on else Color(0.85, 0.85, 0.92)
+	var shown: Array = chosen.map(func(k: String) -> String: return tr(names[k]))
+	fav_summary.text = "いまは: 標準 (選んでいない)" if shown.is_empty() else tr("いまは: %s") % Lang.join(shown)
+	fav_summary.autowrap_mode = TextServer.AUTOWRAP_OFF if shown.size() <= 8 else TextServer.AUTOWRAP_WORD_SMART
+	# オプションの行のボタン
+	for g in fav_open_buttons:
+		var fb: Button = fav_open_buttons[g]
+		var list: Array = game.fav_keys(g)
+		var nm_map: Dictionary = Rates.ENEMY_NAMES if g == "enemy" else Rates.KIND_NAMES
+		if list.is_empty():
+			fb.text = tr("標準 (選ぶ…)")
+		elif list.size() <= 2:
+			fb.text = Lang.join(list.map(func(k: String) -> String: return tr(nm_map[k]))) + "…"
+		else:
+			fb.text = tr("%d 種類を選択中…") % list.size()
 
 
 # 出現率の高度な設定: 左で項目を選び、右で数を入れる
@@ -834,7 +981,7 @@ func _refresh_rates() -> void:
 		if v > 0:
 			parts.append("%s %d%%" % [tr(names[k]), share])
 	if parts.is_empty():
-		var fav_on: bool = game.opt("fav_enemy" if is_enemy else "fav_kind") > 0
+		var fav_on: bool = not (game.favs["enemy" if is_enemy else "kind"] as Dictionary).is_empty()
 		rate_summary.text = "いまは: 標準 (かんたん設定の「よく出る…」を反映)" if fav_on else "いまは: 標準のまま"
 	else:
 		rate_summary.text = tr("いまは: %s") % Lang.join(parts)
@@ -948,13 +1095,16 @@ func _opt_row(grid: GridContainer, title: String, ctl: Control, hint: String) ->
 	return h
 
 
-func _opt_choice(grid: GridContainer, key: String, title: String, items: Array, hint: String) -> void:
+# ids: 並べる順と値がちがうとき、並びごとの値 (保存済みの値の意味を変えないため)
+func _opt_choice(grid: GridContainer, key: String, title: String, items: Array, hint: String, ids: Array = []) -> void:
 	var ob := OptionButton.new()
 	for it in items:
 		ob.add_item(it)
 	ob.custom_minimum_size = Vector2(240, 44)
 	ob.add_theme_font_size_override("font_size", 22)
-	ob.item_selected.connect(func(i: int) -> void: game.set_opt(key, i))
+	if not ids.is_empty():
+		ob.set_meta("ids", ids)
+	ob.item_selected.connect(func(i: int) -> void: game.set_opt(key, ids[i] if not ids.is_empty() else i))
 	opt_controls[key] = ob
 	_opt_row(grid, title, ob, hint)
 
@@ -1004,13 +1154,30 @@ func sync_options() -> void:
 		elif c is SpinBox:
 			(c as SpinBox).set_value_no_signal(game.opt(k))
 		elif c is OptionButton:
-			(c as OptionButton).select(clampi(game.opt(k), 0, (c as OptionButton).item_count - 1))
+			var ob := c as OptionButton
+			var at := clampi(game.opt(k), 0, ob.item_count - 1)
+			if ob.has_meta("ids"):
+				at = maxi((ob.get_meta("ids") as Array).find(game.opt(k)), 0)
+			ob.select(at)
 	update_drain_hint()
 	_refresh_rates()
 	_refresh_bans()
+	_refresh_favs()
 
 
 # ---- 外から呼ぶもの ----
+
+# ホーム画面の「冒険の道のり」: 選んでいるものを明るくして、説明を出す
+func _refresh_course() -> void:
+	if game == null or course_buttons.is_empty():
+		return
+	var now := clampi(game.opt("course"), 0, COURSE_NAMES.size() - 1)
+	for i in course_buttons.size():
+		(course_buttons[i] as Button).modulate = Color(1.0, 0.95, 0.55) if i == now else Color(0.8, 0.8, 0.9)
+		(course_buttons[i] as Button).flat = false
+	if course_hint.text != COURSE_HINTS[now]:
+		course_hint.text = COURSE_HINTS[now]
+
 
 func show_screen(sname: String) -> void:
 	var from_menu := screen_name == "title" or screen_name == "pause"
@@ -1029,12 +1196,18 @@ func show_screen(sname: String) -> void:
 		_refresh_rates()
 	if sname == "bans":
 		_refresh_bans()
+	if sname == "favs":
+		_refresh_favs()
 	if sname == "skins":
 		skin_list.open()
 	if sname == "motion":
 		motion_editor.open()
 	if sname == "face":
 		face_editor.open()
+	if sname == "fit":
+		fit_editor.open()
+	if sname == "clips":
+		clip_editor.open()
 	if sname == "rooms":
 		room_editor.open()
 	if sname == "pause" and game != null:
@@ -1045,7 +1218,7 @@ func show_screen(sname: String) -> void:
 		lines_editor.open()
 	_update_photo_ui(0.0)
 	var f: Control = {"title": title_focus, "pause": pause_focus, "options": _options_focus(),
-		"rates": rates_focus, "bans": bans_focus, "motion": motion_editor.back_button, "face": face_editor.back_button, "lines": lines_editor.back_button,
+		"rates": rates_focus, "bans": bans_focus, "favs": favs_focus, "motion": motion_editor.back_button, "face": face_editor.back_button, "fit": fit_editor.back_button, "clips": clip_editor.back_button, "lines": lines_editor.back_button,
 		"rooms": room_editor.back_button}.get(sname, null)
 	if f != null:
 		f.grab_focus.call_deferred()
@@ -1073,6 +1246,10 @@ func show_message(text: String, dur: float = 3.0) -> void:
 
 func _in_jelly(p) -> bool:
 	return p.swallower != null and is_instance_valid(p.swallower) and p.swallower.is_in_group("jelly")
+
+
+func _in_octopus(p) -> bool:
+	return p.swallower != null and is_instance_valid(p.swallower) and p.swallower.is_in_group("octopus_boss")
 
 
 # 膜に挟まれている間のゲージ: 膜がどれだけ閉じたか (QTE は押すキーと残り時間、迫る泡は残り秒数)
@@ -1171,8 +1348,9 @@ func set_over(lives_left: int) -> void:
 		over_cta.text = "クリック または Enter : 灯火からやり直す"
 	else:
 		over_label.text = "すべての灯が消えた…"
-		over_sub.text = "シャボン玉の中でぷかぷかと漂いつづける…  迷宮はまた姿を変えてしまった。"
-		over_cta.text = "クリック または Enter : 迷宮の入口からやり直す"
+		var in_room: bool = game != null and game.room_play == "play"
+		over_sub.text = "シャボン玉の中でぷかぷかと漂いつづける…  部屋はもとの姿にもどっていく。" if in_room else "シャボン玉の中でぷかぷかと漂いつづける…  迷宮はまた姿を変えてしまった。"
+		over_cta.text = "クリック または Enter : 部屋のはじめからやり直す" if in_room else "クリック または Enter : 迷宮の入口からやり直す"
 
 
 # ゲームオーバーの部屋の文字 (画面は暗くしない。部屋のようすを眺められるように)
@@ -1310,6 +1488,8 @@ func _fade_alpha(t: float, fade_time: float = 0.5) -> float:
 
 func _process(delta: float) -> void:
 	blink += delta
+	if screen_name == "title":
+		_refresh_course()
 	start_button.modulate = Color(1, 1, 1).lerp(Color(1.0, 0.97, 0.8), 0.5 + 0.5 * sin(blink * 3.0))
 	msg_t = maxf(0.0, msg_t - delta)
 	banner_t = maxf(0.0, banner_t - delta)
@@ -1344,7 +1524,9 @@ func _process(delta: float) -> void:
 	hp_fill.color = full_col if ratio > 0.3 else Color(1.0, 0.25, 0.3).lerp(Color.WHITE, 0.3 + 0.3 * sin(blink * 10.0))
 	hp_label.text = str(int(ceil(p.hp)))
 	key_label.text = tr("虹のしずく × %d") % p.keys
-	if p.remedies > 0:
+	if p.unlimited_items():
+		charm_label.text = tr("香水 × ∞  [R]      泡除けの護符 × ∞  [Q]")
+	elif p.remedies > 0:
 		charm_label.text = tr("香水 × %d  [R]      泡除けの護符 × %d  [Q]") % [p.remedies, p.charms]
 	else:
 		charm_label.text = tr("泡除けの護符 × %d  [Q]") % p.charms
@@ -1360,10 +1542,14 @@ func _process(delta: float) -> void:
 		var draining: bool = game.opt("drain_pct") > 0
 		if p.swallowed and _in_jelly(p):
 			lines.append(["● クラゲのかさの中!  気力が減っていく…" if draining else "● クラゲのかさの中!", Color(1.0, 0.75, 0.95)])
+		elif p.swallowed and _in_octopus(p):
+			lines.append(["● タコの頭の中!  気力が吸われていく…" if draining else "● タコの頭の中!", Color(1.0, 0.7, 0.92)])
 		elif p.swallowed:
 			lines.append(["● スライムの中!  気力が減っていく…" if draining else "● スライムの中!", Color(0.6, 1.0, 0.85)])
 		else:
 			lines.append(["● 閉じ込め中!  気力が減っていく…" if draining else "● 閉じ込め中!", Color(1.0, 0.6, 0.9)])
+	if p.snare_t > 0.0:
+		lines.append(["● 触手に足をとらえられている!  連打でほどく", Color(1.0, 0.75, 0.95)])
 	if p.bind_count() > 0:
 		var parts: Array = []
 		for i in 4:
@@ -1376,9 +1562,11 @@ func _process(delta: float) -> void:
 			extra += tr("  (泡のグローブ: 針不可)")
 		lines.append([tr("● 泡の手錠・足かせ: %s%s") % [Lang.join(parts), extra], FX.kind_color("bind")])
 	for k in p.status:
-		var c: Color = FX.kind_color("hypno" if k == "sleep" else k).lerp(Color.WHITE, 0.35)
+		var c: Color = FX.kind_color("hypno" if k == "sleep" else ("sleepy" if k == "doze" else k)).lerp(Color.WHITE, 0.35)
 		var sname: String = tr(p.STATUS_NAMES.get(k, k))
-		if k == String(game.gimmick):
+		if k == "sleepy":
+			lines.append([tr("● %s  %d / %d  (%d秒)") % [sname, p.sleepy_n, p.SLEEPY_NEED, int(ceil(p.status[k]))], c])
+		elif k == String(game.gimmick):
 			lines.append([tr("● %s  (この層の間ずっと)") % sname, c])
 		elif float(p.status[k]) > 99999.0:
 			lines.append([tr("● %s  (消えない)") % sname, c])
@@ -1407,10 +1595,10 @@ func _process(delta: float) -> void:
 		var sr: float = clampf(p.cap_progress / maxf(p.cap_strength, 1.0), 0.0, 1.0)
 		if p.swallowed:
 			if p.auto_release():
-				struggle_label.text = "クラゲのかさの中でゆらゆら… 連打すると、少し早く吐き出される" if _in_jelly(p) else "スライムの中でぷかぷか… 連打すると、少し早く吐き出される"
+				struggle_label.text = "クラゲのかさの中でゆらゆら… 連打すると、少し早く吐き出される" if _in_jelly(p) else ("タコの頭の中でぷかぷか… 連打すると、少し早く吐き出される" if _in_octopus(p) else "スライムの中でぷかぷか… 連打すると、少し早く吐き出される")
 				sr = clampf(1.0 - p.swallow_t / maxf(p.swallow_total, 0.1), 0.0, 1.0)
 			else:
-				struggle_label.text = "クラゲのかさの中! 連打でゲージをためて、外へ抜け出せ!" if _in_jelly(p) else "スライムの中! 連打でゲージをためて、体の外へ抜け出せ!"
+				struggle_label.text = "クラゲのかさの中! 連打でゲージをためて、外へ抜け出せ!" if _in_jelly(p) else ("タコの頭の中! 連打でゲージをためて、外へ抜け出せ!" if _in_octopus(p) else "スライムの中! 連打でゲージをためて、体の外へ抜け出せ!")
 		elif p.swept:
 			struggle_label.text = "泡の天井に包み込まれた… このまま塔のてっぺんからやり直し"
 			sr = 0.0
@@ -1455,7 +1643,8 @@ func _process(delta: float) -> void:
 	prompt_label.text = game.prompt_text
 	event_label.text = game.event_text
 	event_label.modulate = Color(1, 1, 1).lerp(Color(1.0, 0.6, 0.6), 0.5 + 0.5 * sin(blink * 6.0)) if game.event_text != "" else Color.WHITE
-	gimmick_label.text = (tr("層の異変") + ": " + tr(game.gimmick_name())) if game.gimmick != "" else ""
+	gimmick_label.text = ((tr("部屋の異変") if not game.custom_room.is_empty() else tr("層の異変")) + ": " + tr(game.gimmick_name())) if game.gimmick != "" else ""
+	goal_label.text = game.room_rule_text()
 	# 泡の大塔: 地図の下に、いまの高さと水面の高さ
 	if game.level != null and game.level.tower != null:
 		gimmick_label.text = tr("高さ %d m  /  水面 %d m") % [ceili(maxf(p.global_position.y - 0.3, 0.0)), ceili(maxf(game.level.tower.water_y, 0.0))]

@@ -191,7 +191,7 @@ func on_needle(dir: Vector3) -> void:
 	game.sfx.play_at("hit", global_position)
 	position = game.level.slide(position, Vector3(dir.x, 0, dir.z) * 0.5, 0.6)
 	if hp <= 0:
-		game.stat_kills += 1
+		game.add_kill(self)
 		FX.pop(game.level, aim_point(), Color(1.0, 0.55, 0.35), 0.9)
 		for i in 4:
 			FX.pop(game.level, aim_point() + Vector3(randf_range(-0.6, 0.6), randf_range(0, 0.6), randf_range(-0.6, 0.6)), FX.kind_color(FX.EFFECT_KINDS[randi() % FX.EFFECT_KINDS.size()]), 0.3)

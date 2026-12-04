@@ -48,12 +48,14 @@ const ForkScript = preload("res://scripts/fork.gd")
 const LingerScript = preload("res://scripts/lingering.gd")
 const GalleryScript = preload("res://scripts/gallery.gd")
 const FairyScript = preload("res://scripts/fairy.gd")
+const SheepScript = preload("res://scripts/sheep.gd")
 const GalleryButtonScript = preload("res://scripts/gallery_button.gd")
 const GiantSlimeScript = preload("res://scripts/giant_slime.gd")
 const BigBubbleScript = preload("res://scripts/big_bubble.gd")
 const HollowScript = preload("res://scripts/hollow.gd")
 const LoopScript = preload("res://scripts/bubble_loop.gd")
 const MidSlimeScript = preload("res://scripts/mid_slime.gd")
+const OctoBossScript = preload("res://scripts/octo_boss.gd")
 const FountainScript = preload("res://scripts/fountain.gd")
 const DecorScript = preload("res://scripts/decor.gd")
 const SpawnerScript = preload("res://scripts/spawner.gd")
@@ -144,6 +146,8 @@ func is_ground_cell(c: Vector2i) -> bool:
 		return true
 	if s == "t" and tiles.has(c) and is_instance_valid(tiles[c]):
 		return tiles[c].is_safe()
+	if s == "y" and def.get("tile_ground", false) and tiles.has(c) and is_instance_valid(tiles[c]):
+		return tiles[c].is_safe()   # シャボンオクトパスの浮島: 崩れていない石の床は、ふつうの床
 	return false
 
 
@@ -197,6 +201,8 @@ func spawn_foe(ch: String, pos: Vector3, air: bool = false) -> Node3D:
 			foe = _add(BatScript, pos, {"air": air})
 		"L":
 			foe = _add(FairyScript, pos, {"air": air})
+		"w":
+			foe = _add(SheepScript, pos)
 		"r":
 			foe = _add(TornadoScript, pos)
 	if foe != null:
@@ -249,6 +255,8 @@ func floor_h(pos: Vector3) -> float:
 		return hollows[c].floor_y(pos)
 	var s := ch(c)
 	if s == "p":
+		return PIT_Y
+	if s == "y" and def.get("tile_ground", false) and tiles.has(c) and is_instance_valid(tiles[c]) and tiles[c].is_open():
 		return PIT_Y
 	if s == "t":
 		if tiles.has(c) and is_instance_valid(tiles[c]) and tiles[c].is_open():
@@ -922,6 +930,12 @@ func _spawn(s: String, c: Vector2i, over: bool = false) -> void:
 		"E":
 			exit_cell = c
 			_track("E", _add(PickupScript, pos, {"kind": "portal"}))
+		"|":
+			# 部屋づくりのゲート: 乗ると、ほかの部屋へ進む
+			var gcfg: Dictionary = def.get("gates", {}).get(c, {"to": ""})
+			_track("|", _add(PickupScript, pos, {"kind": "gate", "gate_cfg": gcfg}))
+			if game != null:
+				_make_sign(pos + Vector3(0, 3.0, 0), game.gate_label(gcfg), 0.62)
 		"D":
 			_make_door(c)
 		"k":
@@ -998,6 +1012,9 @@ func _spawn(s: String, c: Vector2i, over: bool = false) -> void:
 		"H":
 			boss = _add(GiantSlimeScript, pos)
 			_track("X", boss)
+		"}":
+			boss = _add(OctoBossScript, pos)
+			_track("X", boss)
 		"I":
 			_track("bb", _add(BigBubbleScript, pos))
 		"1", "2", "3", "4":
@@ -1071,6 +1088,8 @@ func _spawn(s: String, c: Vector2i, over: bool = false) -> void:
 			_track("J", _add(JellyScript, pos))
 		"L":
 			_track("fy", _add(FairyScript, pos, {"air": over}))
+		"w":
+			_track("sh", _add(SheepScript, pos))
 		"d":
 			_track("d", _add(MidSlimeScript, pos))
 		"R":
@@ -1297,6 +1316,8 @@ func spawn_enemy(code: String, pos: Vector3) -> Node3D:
 			return _add(FairyScript, pos)
 		"d":
 			return _add(MidSlimeScript, pos)
+		"w":
+			return _add(SheepScript, pos)
 	return null
 
 

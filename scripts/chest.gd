@@ -1,7 +1,11 @@
 extends Node3D
 # 宝箱とミミック。ミミックはふたの隙間から小さな泡が漏れている。
+#  ミミックを開けると、分厚いシャボン玉に閉じ込められる。GUM_CHANCE の確率で、かわりにフーセンガムの呪いを受ける (player.apply_gum)。
 
 const FX = preload("res://scripts/fx.gd")
+
+const GUM_CHANCE := 0.4
+const RENEW_T := 3.0          # ギャラリーで、開けてからまた現れるまでの秒数
 
 var game
 var mimic := false
@@ -13,6 +17,8 @@ var leak: MeshInstance3D
 var leak_t := 0.0
 var trap_t := -1.0
 var trap_bub: MeshInstance3D
+var gum := false          # このミミックはフーセンガムを吐く (開けたときに決まる。force_gum でテストから決められる)
+var force_gum := -1       # 0 = 閉じ込め / 1 = フーセンガム (-1 = 確率で決める)
 
 
 func _ready() -> void:
@@ -80,16 +86,47 @@ func _process(delta: float) -> void:
 			_open(p)
 
 
+# ギャラリーでは、開けて 3 秒ほどたつと、また新しい宝箱 (ミミックも同じ) が現れる
+func _renew() -> void:
+	if not is_inside_tree() or game == null or not game.gallery_mode:
+		return
+	var p = game.player
+	# すぐそばに立っているときは、ようすを見てから
+	if Vector2(p.global_position.x - position.x, p.global_position.z - position.z).length() < 1.2:
+		get_tree().create_timer(1.0, false).timeout.connect(_renew)
+		return
+	visible = true
+	opened = false
+	hp = 3
+	trap_t = -1.0
+	gum = false
+	lid.rotation.x = 0.0
+	if mimic:
+		add_to_group("target")
+		leak_t = 0.0
+		leak.visible = true
+		trap_bub.visible = false
+	FX.pop(game.level, global_position + Vector3(0, 0.6, 0), Color(0.75, 0.9, 1.0), 0.6)
+	game.sfx.play_at("blub", global_position, -8.0)
+
+
 func _open(p) -> void:
 	opened = true
+	if game.gallery_mode:
+		get_tree().create_timer(RENEW_T, false).timeout.connect(_renew)
 	var tw := create_tween()
 	tw.tween_property(lid, "rotation:x", 1.9, 0.3)
 	if mimic:
 		remove_from_group("target")
 		leak.visible = false
 		trap_t = 0.55
+		gum = randf() < GUM_CHANCE if force_gum < 0 else force_gum == 1
 		game.sfx.play("debuff")
-		game.message("ミミックだ! 箱の中からシャボン玉が膨れ上がる…! 離れろ!")
+		if gum:
+			trap_bub.material_override.set_shader_parameter("tint", FX.kind_color("gum"))
+			game.message("ミミックだ! 箱の中からピンクのフーセンガムが飛び出した…! 離れろ!")
+		else:
+			game.message("ミミックだ! 箱の中からシャボン玉が膨れ上がる…! 離れろ!")
 	else:
 		game.sfx.play("pickup")
 		var opts: Array = ["spread", "shield"]
@@ -119,7 +156,10 @@ func _open(p) -> void:
 
 func _spring(p, d: float) -> void:
 	game.sfx.play_at("blub", global_position)
-	if d < 2.7 and not p.captured and p.invuln <= 0.0:
+	if d < 2.7 and not p.captured and p.invuln <= 0.0 and gum and not p.has_status("gum") and not p.swallowed and p.squeeze == null:
+		p.apply_gum()
+		FX.pop(game.level, global_position + Vector3(0, 1.0, 0), FX.kind_color("gum"), 1.0)
+	elif d < 2.7 and not p.captured and p.invuln <= 0.0 and not gum:
 		p.capture(24.0, "ミミックの吐いた分厚いシャボン玉に閉じ込められた!")
 	else:
 		trap_bub.visible = true
@@ -131,7 +171,7 @@ func _spring(p, d: float) -> void:
 			trap_bub.visible = false
 			FX.pop(game.level, global_position + Vector3(0, 1.0, 0), Color(1.0, 0.75, 0.95), 2.0)
 			game.sfx.play_at("bigpop", global_position))
-		game.message("間一髪、ミミックのシャボン玉をかわした!")
+		game.message("間一髪、ミミックのフーセンガムをかわした!" if gum else "間一髪、ミミックのシャボン玉をかわした!")
 
 
 func on_needle(_dir: Vector3) -> void:
@@ -141,7 +181,7 @@ func on_needle(_dir: Vector3) -> void:
 	game.sfx.play_at("hit", global_position)
 	FX.pop(game.level, aim_point(), Color(1.0, 0.7, 0.9), 0.3)
 	if hp <= 0:
-		game.stat_kills += 1
+		game.add_kill(self)
 		FX.pop(game.level, aim_point(), Color(1.0, 0.7, 0.9), 1.2)
 		game.sfx.play_at("bigpop", global_position)
 		if randf() < 0.4:
@@ -149,4 +189,11 @@ func on_needle(_dir: Vector3) -> void:
 			game.level.spawn_pickup("potion", position)
 		else:
 			game.message("ミミックを見破って倒した!")
+		if game.gallery_mode:
+			# 見学室では、倒しても少しするとまた現れる
+			opened = true
+			remove_from_group("target")
+			visible = false
+			get_tree().create_timer(RENEW_T, false).timeout.connect(_renew)
+			return
 		queue_free()

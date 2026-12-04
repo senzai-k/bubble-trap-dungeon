@@ -135,7 +135,7 @@ func on_needle(_dir: Vector3) -> void:
 	awake = true
 	game.sfx.play_at("hit", global_position)
 	if hp <= 0:
-		game.stat_kills += 1
+		game.add_kill(self)
 		FX.pop(game.level, aim_point(), FX.kind_color(kind), 1.0)
 		for i in 5:
 			var a := TAU * i / 5.0

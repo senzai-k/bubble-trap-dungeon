@@ -719,7 +719,7 @@ func _die() -> void:
 	if p.swallowed and p.swallower == self:
 		p.escape()
 	remove_from_group("target")
-	game.stat_kills += 1
+	game.add_kill(self)
 	for i in 14:
 		var off := Vector3(randf_range(-2.2, 2.2), randf_range(0.3, 3.0), randf_range(-2.2, 2.2))
 		FX.pop(game.level, global_position + off, FX.kind_color(FX.EFFECT_KINDS[randi() % FX.EFFECT_KINDS.size()]), randf_range(0.6, 1.4))

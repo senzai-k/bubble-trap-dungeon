@@ -7,6 +7,7 @@ extends Node3D
 
 const FX = preload("res://scripts/fx.gd")
 const CloneScript = preload("res://scripts/boss_clone.gd")
+const WitchSkin = preload("res://scripts/witch_skin.gd")
 
 const MAX_HP := 48
 
@@ -28,10 +29,15 @@ var stage := 1
 var barrier := false
 var barrier_cd := 0.0
 var stun := 0.0
+var cast_t := 0.0                # 技を使い始めてからしばらく (魔女のモデルの「技」の動きを出す間)
+var aura_r := 1.6                # まわりの泡の半径 (魔女のモデルにしたときは、モデルごとの倍率がかかる)
+var shield_r := 2.4
 var cores: Array = []
 var chasers: Array = []
 var chaser_t := 3.0
 var fig: Node3D
+var witch_doll: Node3D = null    # 魔女のモデルを選んでいるときの姿 (witch_skin.gd)。ふだんの姿 (look) は隠す
+var look: Node3D
 var robe_mat: StandardMaterial3D
 var aura: MeshInstance3D
 var shield: MeshInstance3D
@@ -45,7 +51,11 @@ func _ready() -> void:
 	fig.scale = Vector3.ONE * 1.7
 	add_child(fig)
 	robe_mat = FX.mat(Color(0.95, 0.4, 0.75), 0.6, 0.0, 0.2)
-	FX.witch_figure(fig, robe_mat)
+	look = Node3D.new()
+	fig.add_child(look)
+	FX.witch_figure(look, robe_mat)
+	witch_doll = WitchSkin.build(game, fig)
+	look.visible = witch_doll == null
 	aura = FX.bubble(1.6, Color(1.0, 0.6, 0.9), 0.3, 0.05)
 	aura.position = Vector3(0, 1.9, 0)
 	add_child(aura)
@@ -60,6 +70,12 @@ func _ready() -> void:
 	shield.position = Vector3(0, 1.8, 0)
 	shield.visible = false
 	add_child(shield)
+	if witch_doll != null:
+		var wm := WitchSkin.aura_mult(witch_doll)
+		aura_r = 1.6 * wm
+		shield_r = 2.4 * wm
+		aura.scale = Vector3.ONE * aura_r
+		shield.scale = Vector3.ONE * shield_r
 
 
 func aim_point() -> Vector3:
@@ -84,6 +100,15 @@ func _apply_difficulty() -> void:
 		hp = max_hp
 
 
+# 魔女のモデルの動きの場面 (clips.gd の witch_*): 気絶 → 技を使っている → 段階 (ふだん / 後半 / 最後)
+func _witch_state() -> String:
+	if stun > 0.0:
+		return "stun"
+	if cast_t > 0.0:
+		return "cast"
+	return "idle"
+
+
 func enraged() -> bool:
 	return hp <= max_hp / 2
 
@@ -94,9 +119,16 @@ func _process(delta: float) -> void:
 	bob += delta
 	fig.position.y = 0.5 + sin(bob * 1.6) * 0.18
 	aura.position.y = 1.9 + sin(bob * 1.6) * 0.18
+	cast_t = maxf(0.0, cast_t - delta)
+	if witch_doll != null:
+		WitchSkin.animate(witch_doll, _witch_state(), stage, delta, bob)
 	if flash > 0.0:
 		flash -= delta
 		robe_mat.emission_energy_multiplier = 0.2 + flash * 10.0
+		if witch_doll != null:
+			aura.scale = Vector3.ONE * aura_r * (1.0 + flash * 0.6)
+	elif witch_doll != null:
+		aura.scale = Vector3.ONE * aura_r
 	var p = game.player
 	var pp: Vector3 = p.global_position
 	var to := pp - global_position
@@ -219,6 +251,7 @@ func _next_attack() -> void:
 	var pick: int = options[randi() % options.size()]
 	last_attack = pick
 	var rage := stage >= 2
+	cast_t = 1.6
 	phase_t = [3.3, 2.6, 2.1][stage - 1] * DIFF_PACE[_diff()]
 	match pick:
 		0:
@@ -475,7 +508,7 @@ func _raise_barrier() -> void:
 	barrier = true
 	shield.visible = true
 	shield.scale = Vector3.ONE * 0.3
-	create_tween().tween_property(shield, "scale", Vector3.ONE * 2.4, 0.5)
+	create_tween().tween_property(shield, "scale", Vector3.ONE * shield_r, 0.5)
 	for c in cores:
 		if is_instance_valid(c):
 			c.queue_free()
@@ -549,7 +582,7 @@ func _die() -> void:
 			c.queue_free()
 	for c in get_tree().get_nodes_in_group("boss_clone"):
 		c.queue_free()
-	game.stat_kills += 1
+	game.add_kill(self)
 	for i in 8:
 		var off := Vector3(randf_range(-1.5, 1.5), randf_range(0.5, 3.5), randf_range(-1.5, 1.5))
 		FX.pop(game.level, global_position + off, Color(1.0, 0.6, 0.9), randf_range(0.6, 1.4))

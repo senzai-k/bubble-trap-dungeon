@@ -124,7 +124,7 @@ func on_needle(_dir: Vector3) -> void:
 	flash = 0.25
 	game.sfx.play_at("hit", global_position)
 	if hp <= 0:
-		game.stat_kills += 1
+		game.add_kill(self)
 		FX.pop(game.level, aim_point(), Color(0.8, 0.5, 1.0), 1.1)
 		game.sfx.play_at("bigpop", global_position, -2.0)
 		if randf() < 0.15:

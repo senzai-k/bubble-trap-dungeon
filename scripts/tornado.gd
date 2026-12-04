@@ -158,7 +158,7 @@ func on_needle(_dir: Vector3) -> void:
 		gone = REFORM
 		fig.visible = false
 		remove_from_group("target")
-		game.stat_kills += 1
+		game.add_kill(self)
 		for i in 6:
 			FX.pop(game.level, global_position + Vector3(randf_range(-1, 1), randf_range(0.3, 3.0), randf_range(-1, 1)), FX.kind_color(_kinds()[i % _kinds().size()]), 0.6)
 		game.sfx.play_at("bigpop", global_position, -2.0)

@@ -146,7 +146,7 @@ func _build_preview() -> void:
 	amp_slider.step = 0.05
 	amp_slider.custom_minimum_size = Vector2(290, 30)
 	amp_slider.value_changed.connect(func(v: float) -> void:
-		if kind == "walk":
+		if kind in Motion.GAIT_KINDS:
 			walk_amp = v
 		else:
 			struggle_amp = v)
@@ -169,7 +169,7 @@ func _build_controls() -> void:
 	_place(kinds, 548, 112, 700, 44)
 	for k in Motion.KINDS:
 		var b: Button = hud._button(kinds, Motion.KIND_NAMES[k], 24, show_kind.bind(k))
-		b.custom_minimum_size = Vector2(166, 42)
+		b.custom_minimum_size = Vector2(132, 42)
 		b.toggle_mode = true
 		kind_buttons[k] = b
 	var skin_btn: Button = hud._button(self, "キャラクター変更", 20, _change_skin)
@@ -260,17 +260,26 @@ func _row(parent: VBoxContainer, spec: Array, into: Array) -> void:
 	box.add_theme_constant_override("separation", 10)
 	parent.add_child(box)
 	var nm := _text(box, spec[0], 18)
-	nm.custom_minimum_size = Vector2(180, 28)
+	nm.custom_minimum_size = Vector2(160, 28)
 	var s := HSlider.new()
 	s.min_value = spec[3]
 	s.max_value = spec[4]
 	s.step = spec[5]
-	s.custom_minimum_size = Vector2(230, 28)
+	s.custom_minimum_size = Vector2(196, 28)
 	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	box.add_child(s)
-	var val := _text(box, "", 18, Color(0.75, 1.0, 0.9))
-	val.custom_minimum_size = Vector2(70, 28)
-	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	# 数を直接打ち込める欄 (スライダーと同じ範囲・きざみ。打ち込むとスライダーも動く)
+	var val := SpinBox.new()
+	val.min_value = spec[3]
+	val.max_value = spec[4]
+	val.step = spec[5]
+	val.suffix = "°" if spec[6] else ""
+	val.custom_minimum_size = Vector2(116, 28)
+	val.get_line_edit().add_theme_font_size_override("font_size", 17)
+	val.value_changed.connect(func(v: float) -> void:
+		if not is_equal_approx(s.value, v):
+			s.value = v)
+	box.add_child(val)
 	var row := {"spec": spec, "slider": s, "value": val, "name": nm}
 	into.append(row)
 	s.value_changed.connect(_on_slider.bind(row))
@@ -347,7 +356,11 @@ func _shown(row: Dictionary, e: Dictionary) -> float:
 
 func _show_value(row: Dictionary, v: float) -> void:
 	var spec: Array = row["spec"]
-	(row["value"] as Label).text = ("%d°" % roundi(v)) if spec[6] else ("%.1f" % v)
+	var box: SpinBox = row["value"]
+	var s: HSlider = row["slider"]
+	box.max_value = s.max_value
+	box.min_value = s.min_value
+	box.set_value_no_signal(roundf(v) if spec[6] else snappedf(v, 0.1))
 
 
 func refresh() -> void:
@@ -366,7 +379,8 @@ func refresh() -> void:
 	col_body.visible = is_body
 	hint_label.visible = not is_body and not (kind in Motion.PUSH_KINDS)
 	hint_label.text = tr("待機: 立ち止まっているときの動き。\n基本の向き = いつもの姿勢。揺れの幅 = そこから動く大きさ。") if kind == "idle" \
-		else tr("歩き: 歩いている間の動き。速く歩くほど大きく揺れます。\n速さは足どりに対する倍率です (1 = 一歩で 1 回)。\n左右のずれを半分 (180°) 変えると、交互に動きます。")
+		else (tr("横歩き: 泡壁の細道 (両側が泡の壁の狭い通路) を横に進むときの動き。\n手は前の膜についたまま、足を片方ずつ横へ送ります。\n速さは足どりに対する倍率です。左右のずれを半分 (180°) 変えると、交互に動きます。") if kind == "side" \
+			else tr("歩き: 歩いている間の動き。速く歩くほど大きく揺れます。\n速さは足どりに対する倍率です (1 = 一歩で 1 回)。\n左右のずれを半分 (180°) 変えると、交互に動きます。"))
 	mirror_box.visible = not is_body
 	mirror_box.disabled = not Motion.MIRROR.has(joint)
 	half_box.visible = not is_body
@@ -380,7 +394,7 @@ func refresh() -> void:
 			continue
 		if spec[1] == "freq":
 			# 歩きの速さは、足どりに対する倍率
-			s.max_value = 4.0 if kind == "walk" else Motion.FREQ_MAX
+			s.max_value = 4.0 if kind in Motion.GAIT_KINDS else Motion.FREQ_MAX
 		if not is_body and spec[2] == 0:
 			# 背骨と頭は上向きの関節なので、腕や足と前後の向きが逆になる
 			(row["name"] as Label).text = "前後 (+で反る)" if joint in ["spine", "head"] else "前後"
@@ -388,8 +402,8 @@ func refresh() -> void:
 		s.set_value_no_signal(v)
 		_show_value(row, v)
 	amp_row.visible = kind != "idle"
-	amp_label.text = "プレビューの歩く速さ" if kind == "walk" else "プレビューの連打の勢い"
-	amp_slider.set_value_no_signal(walk_amp if kind == "walk" else struggle_amp)
+	amp_label.text = "プレビューの歩く速さ" if kind in Motion.GAIT_KINDS else "プレビューの連打の勢い"
+	amp_slider.set_value_no_signal(walk_amp if kind in Motion.GAIT_KINDS else struggle_amp)
 	spin_box.visible = kind == "struggle"
 	spin_box.set_pressed_no_signal(spin)
 	_update_labels()
@@ -533,10 +547,10 @@ func _process(delta: float) -> void:
 	if skin_changed:
 		refresh()
 	t += delta
-	walk_t += delta * PlayerScript.SPEED * walk_amp * 1.9
+	walk_t += delta * PlayerScript.SPEED * walk_amp * (Motion.SIDE_STRIDE if kind == "side" else 1.9)
 	doll.motion = motion()
-	var when := walk_t if kind == "walk" else t
-	var amp := walk_amp if kind == "walk" else (struggle_amp if kind in Motion.PUSH_KINDS else 1.0)
+	var when := walk_t if kind in Motion.GAIT_KINDS else t
+	var amp := walk_amp if kind in Motion.GAIT_KINDS else (struggle_amp if kind in Motion.PUSH_KINDS else 1.0)
 	doll.preview_pose(kind, when, amp, spin)
 	var center := Vector3(0, 0.92, 0)
 	cam.position = center + Vector3(sin(cam_yaw) * cam_dist, 0.25, -cos(cam_yaw) * cam_dist)

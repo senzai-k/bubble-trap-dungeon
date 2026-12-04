@@ -4,6 +4,9 @@ extends Node3D
 #  使い方: Squeeze.make(game, style, anchor, 設定) → player.start_squeeze(…)。
 #    style  "sides" 両側から / "converge" いろいろな向きから集まる / "above" 上から押し倒される /
 #           "walls" 迫る泡の群れに挟まれる (泡は部屋の側が描く。抜け出せず、決まった時間で終わる)
+#           "coil" 触手が体にまきついて、いろいろな向きから押してくる (膜は作らない。触手 pit_tentacle.gd が press / jig / sway を見て、まきつく輪を縮める)
+#           "tangle" 上から・横から・斜めから、触手の先についた泡の膜に挟まれる (スライムに囲まれたときのように)。膜の向きは dirs (単位ベクトルの並び)。
+#                  触手 pit_tentacle.gd の "press" が、膜のうしろから押しつける (触手は膜の位置 membranes[番号] を追う)
 #    mode   "mash" 連打 / "qte" 出たキーを順に押す / "pinned" 抵抗できない (wait 秒)
 #  体は変形させず、膜のほうがへこむ (shaders/squeeze.gdshader)。
 #  終わると on_end(結果) を呼ぶ: "free" 抜け出した / "wrapped" 包まれた / "released" ほかの理由で終わった (護符・C・やり直し)。
@@ -42,6 +45,7 @@ var free_msg := "ぷるんっ! 膜を押し返して、すき間から抜け出�
 var wait := 8.0                # "pinned" の秒数
 var ease := 1.0                # 大きいほど、ゆっくり閉じる (続けて失敗したとき用)
 var forever := false           # ゲームオーバーの部屋: ずっと挟まれたまま (連打すると、むにゅむにゅ動くだけ)
+var dirs: Array = []           # "tangle": 膜の向き (体の中心から外へ向かう単位ベクトル。上や斜めもよい)
 var on_end := Callable()
 
 var press := START
@@ -164,10 +168,18 @@ func _build() -> void:
 				var ang := TAU * i / float(n) + yaw
 				var d := Vector3(cos(ang), 0.0, sin(ang))
 				var h := 0.65 if i % 2 == 0 else 1.35
-				_add_membrane(d, Vector3(0.62, 0.68, 0.68), 0.7, 0.96, h, _color(i))
-			_add_membrane(Vector3.UP, Vector3(0.6, 0.8, 0.8), 0.82, 1.08, 1.5, _color(2))
+				_add_membrane(d, Vector3(0.62, 0.68, 0.68), 0.64, 0.9, h, _color(i))
+			_add_membrane(Vector3.UP, Vector3(0.6, 0.8, 0.8), 0.76, 1.02, 1.5, _color(2))
 		"above":
 			_add_membrane(Vector3.UP, Vector3(1.05, 1.5, 1.5), 1.1, 1.4, 0.3, _color(0))
+		"tangle":
+			for i in dirs.size():
+				var d: Vector3 = (dirs[i] as Vector3).normalized()
+				# 上に近い向きほど、体の中心から高い所に置く (頭の上で押さえる)
+				var up_k := clampf((d.y - 0.3) / 0.6, 0.0, 1.0)
+				_add_membrane(d, Vector3(0.62, 0.7, 0.7), lerpf(0.64, 0.76, up_k), lerpf(0.9, 1.02, up_k), lerpf(1.0, 1.5, up_k), _color(i))
+		"coil":
+			pass   # 膜のかわりに、触手がまきつく
 
 
 func _update_membranes(delta: float) -> void:

@@ -1,7 +1,7 @@
 extends Node3D
 # 水の泡の見た目 (「ゲージの呼び方」が酸素で、「水の泡の見た目」がオンのとき):
 #  閉じ込めた泡に水が入り、水面がゆれる。口もとから小さな泡がぷくぷくのぼる。
-#  水の高さは、オプションで「頭まで」(はじめはこれ) か「腰まで」を選ぶ。見た目だけで、効果は変わらない。
+#  水の高さは、オプションで「頭まで」(はじめはこれ) か「腰まで」か「満タン」を選ぶ。見た目だけで、効果は変わらない。
 #  プレイヤー (player.gd) の子。泡の大きさと表示は、閉じ込めの泡 (cap_bubble) に合わせる。
 
 const FX = preload("res://scripts/fx.gd")
@@ -11,6 +11,7 @@ const COLOR := Color(0.28, 0.68, 1.0)
 # 水面の高さ (泡の中心が 0、半径が 1)
 const LEVEL_HEAD := 0.8       # 頭の上まで (上に少しだけ空気が残る)
 const LEVEL_WAIST := -0.24    # 腰のあたり
+const LEVEL_FULL := 1.3       # 満タン (泡の中が水でいっぱい。水面は見えない)
 const INSIDE := 0.96         # 膜のすぐ内側に水を描く
 
 var player
@@ -49,6 +50,7 @@ func set_level(v: float) -> void:
 	level = v
 	mat.set_shader_parameter("level", v)
 	surface.position.y = v
+	surface.visible = v < 0.99     # 満タンは水面がない
 	var r := sqrt(maxf(1.0 - v * v, 0.01))
 	surface.scale = Vector3(r, 1.0, r)
 

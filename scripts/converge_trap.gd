@@ -9,7 +9,8 @@ const Squeeze = preload("res://scripts/squeeze.gd")
 const TRIGGER := 1.25
 const COUNT := 6
 const SPAWN_R := 3.7
-const GATHER_T := 1.9     # 泡が集まるまでの秒数
+const GATHER_T := 1.3     # 泡が集まるまでの秒数
+const CLOSE_EASE := 0.55  # 挟まれてから膜が閉じるまでの長さの倍 (小さいほど速く取り込まれる。squeeze.gd の ease)
 const CATCH_R := 1.7      # この中にいると挟まれる
 const NEED := 4           # これだけ残っていないと、挟めない
 const REARM := 9.0
@@ -132,7 +133,7 @@ func _catch() -> void:
 		if not kinds.has(o.kind):
 			kinds.append(o.kind)
 	var s := Squeeze.make(game, "converge", Vector3(pp.x, maxf(game.level.floor_h(pp), 0.0), pp.z), {
-		"colors": colors, "kinds": kinds, "yaw": p.face_yaw, "power": 18.0,
+		"colors": colors, "kinds": kinds, "yaw": p.face_yaw, "power": 18.0, "ease": CLOSE_EASE,
 		"wrap_msg": "むぎゅぎゅっ… 寄り集まった泡がひとつに合体して、まるごと包み込まれた!",
 		"on_end": func(_result: String) -> void: _rest()})
 	_clear()
