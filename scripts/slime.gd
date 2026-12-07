@@ -67,7 +67,7 @@ func _process(delta: float) -> void:
 		move = go.limit_length(1.0) * 5.5
 		if d > 0.1:
 			rotation.y = lerp_angle(rotation.y, atan2(-to.x, -to.z), minf(1.0, delta * 8.0))
-	elif not p.captured and not p.frozen and d < 14.0:
+	elif not p.spared() and not p.frozen and d < 14.0:
 		if awake or game.level.los(aim_point(), pp + Vector3(0, 1, 0)):
 			awake = true
 			chasing = true

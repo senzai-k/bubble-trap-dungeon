@@ -83,6 +83,7 @@ const PALETTE := [
 	["N", "泡ドラゴン (中ボス)", "敵", "龍", Color(0.72, 0.34, 0.5)],
 	["Y", "泡クラゲの女王 (中ボス)", "敵", "女王", Color(0.76, 0.32, 0.72)],
 	["}", "シャボンオクトパス (中ボス)", "敵", "蛸王", Color(0.78, 0.5, 0.9)],
+	["F", "アルラウネ (中ボス)", "敵", "花王", Color(0.9, 0.5, 0.7)],
 
 	["S", "スタート (主人公の場所)", "置き物", "始", Color(0.95, 0.78, 0.3)],
 	["E", "出口の魔法陣", "置き物", "出", Color(0.35, 0.65, 1.0)],
@@ -159,7 +160,8 @@ const DESC := {
 	"N": "飛びまわって襲ってくる、ドラゴンの中ボス。1 部屋に 1 体まで。",
 	"Y": "宙に浮かぶ女王の中ボス。穴の上に置くと、足もとの床を作らない。1 部屋に 1 体まで。",
 	"}": "虹色の大ダコの中ボス。近くに「崩れる石の床」があると、床を崩して触手を生やす。1 部屋に 1 体まで。",
-	"S": "主人公が最初に立つ場所。",
+	"F": "植物の中ボス。広間の隅の「根」を壊すと本体に針が効く。部屋の大きさや穴の形で、技の効き方が変わる。1 部屋に 1 体まで。",
+	"S": "主人公が最初に立つ場所。穴の上に置くと、穴の上からはじまる (ゲームオーバーの部屋の姿を、泡だまりの上に浮かべたいときに。ふつうの部屋では、すぐ泡だまりに落ちて運び戻される)。",
 	"E": "乗ると、先へ進む魔法陣。",
 	"c": "触れると、復活地点になる灯火。",
 	"D": "虹のしずく (鍵) を 1 つ使うと開く扉。",
@@ -180,10 +182,10 @@ const DESC := {
 }
 const NOTE_AIR := "※ 穴の上に置くと、床を作らずに宙に浮かぶ"
 const NOTE_ENEMY := "※ 「敵」の数の上限に数えられる"
-const ENEMY_CH := "sdmKJZLwGHNY}"
-const BOSS_CH := "GHNY}"
+const ENEMY_CH := "sdmKJZLwGHNY}F"
+const BOSS_CH := "GHNY}F"
 const TERRAIN_FREE := ".#pbfo~:"     # 数の上限に入れない地形
-const AIR_CH := "JZLY56vC"           # 穴の上に置ける (浮いている敵・天井の仕掛け・浮かぶ飾り)
+const AIR_CH := "JZLY56vCS"          # 穴の上に置ける (浮いている敵・天井の仕掛け・浮かぶ飾り・スタート。スタートは、ゲームオーバーの部屋の姿で浮かべる用)
 const GATE := "|"
 const SPAWNER := "9"
 const MAX_SPAWNERS := 8
@@ -551,7 +553,13 @@ static func paint(room: Dictionary, x: int, z: int, ch: String, extra: Dictionar
 		return false
 	if ch == "S":
 		for zz in int(room["h"]):
-			room["rows"][zz] = String(room["rows"][zz]).replace("S", ".")
+			var srow := String(room["rows"][zz])
+			var sx := srow.find("S")
+			if sx >= 0:
+				# 穴の上にあったスタートは、そのまま穴にもどす
+				var sk := key(sx, zz)
+				room["rows"][zz] = srow.replace("S", "p" if air.has(sk) else ".")
+				air.erase(sk)
 	var on_pit := now == "p" or over
 	set_cell(room, x, z, ch)
 	air.erase(k)

@@ -163,7 +163,7 @@ func _track(delta: float, p, to: Vector3, d: float) -> void:
 			t = randf_range(1.6, 2.2)
 		return
 	glow_mat.emission_energy_multiplier = 0.6
-	if t <= 0.0 and d < 16.0 and d > 1.2 and absf(diff) < 0.2 and not p.captured and not p.frozen and _sees(p):
+	if t <= 0.0 and d < 16.0 and d > 1.2 and absf(diff) < 0.2 and not p.spared() and not p.frozen and _sees(p):
 		charge_t = CHARGE
 		glow_mat.albedo_color = FX.kind_color(_kind())
 		glow_mat.emission = FX.kind_color(_kind())
@@ -211,7 +211,7 @@ func _lob(delta: float, p, d: float) -> void:
 	if t > 0.0:
 		return
 	t = randf_range(2.6, 3.4)
-	if d > 18.0 or d < 1.5 or p.captured or p.frozen:
+	if d > 18.0 or d < 1.5 or p.spared() or p.frozen:
 		t = 0.8
 		return
 	var lv = game.level

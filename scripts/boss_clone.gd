@@ -62,7 +62,7 @@ func _process(delta: float) -> void:
 		rotation.y = lerp_angle(rotation.y, atan2(-to.x, -to.z), minf(1.0, delta * 5.0))
 	if phantom:
 		_orbit(delta, p)
-	if p.captured or p.frozen:
+	if p.spared() or p.frozen:
 		return
 	cast_t -= delta
 	if cast_t <= 0.0:

@@ -28,13 +28,14 @@
 | C (ギャラリー・部屋づくりの「試しに遊ぶ」) | 体についた泡をぜんぶ解除 |
 | X / Z (同じく) | いまの姿の分身を置く / 片づける |
 | T (ギャラリー) | ワープの一覧 (数字キーで行き先を選ぶ) |
+| F3 (ギャラリー・部屋づくりの「試しに遊ぶ」) | 空中飛行 (SPACE で上昇 / SHIFT で下降) |
 | H / P / F / G | 撮影: UI を隠す / 時間を止める / フリーカメラ / カメラ固定 |
 | F2 / F1 | 撮影: 画像を保存 / 撮影の操作の一覧 |
 | K (タイトル・ポーズ画面) | キャラクターの見た目の切り替え (左上の「キャラクターの一覧」からも選べます) |
 
 タイトル画面 (ホーム画面) の **ゲーム開始 / ギャラリー / 部屋づくり / オプション** から選びます。右がわのボタンで、冒険の道のり (ふつう / ハード / ボスラッシュ) も選べます。オプションでは、泡がくっついている時間 (999 で消えない)・泡効果の累積・泡の魔女の強さ・シャボン玉の膜のかたさ・閉じ込め中の気力の減り・スライムの自動解放・敵や罠の数・中泡スライム入りの罠泡の量・敵と泡の出現率 (よく出る敵・泡はいくつでも選べます。敵や罠ごとの細かい設定もできます)・出したくない泡 (出禁) を変えられます。
 
-「挟まれ」のページでは、シャボン玉の膜に挟まれる遊びの長さや、天井の泡の包み方、スライム包囲、迫るシャボン玉の部屋の時間などを変えられます。「遊びやすさ」のページでは、ゲームオーバーの部屋を出すかどうかや、塔の足場の消える時間も変えられます。
+「挟まれ」のページでは、シャボン玉の膜に挟まれる遊びの長さや、天井の泡の包み方、スライム包囲、迫るシャボン玉の部屋の時間などを変えられます。手足をつかむ大の字の攻撃を止めたり、つかまっている間も敵が攻めてくるようにしたりもできます。「遊びやすさ」のページでは、ゲームオーバーの部屋を出すかどうかや、塔の足場の消える時間も変えられます。
 
 「音量」のページでは、BGM と効果音の大きさを別々に変えられます。
 
@@ -46,10 +47,11 @@
 
 「キャラクター」のページでは、キャラクターの選択と、次の設定ができます (どれもモデルごとに保存されます)。
 
-- **モーションの設定**: 待機・歩き・横歩き (泡壁の細道)・もがき・挟まれの動きを、関節ごとに変える (数字の入力もできます)
+- **モーションの設定**: 待機・歩き・横歩き (泡壁の細道)・もがき・挟まれ・大の字の動きを、関節ごとに変える (数字の入力もできます)。触手の当たる位置 (手足 1 本ずつ) や、モデルの中心と大きさも合わせられます
 - **タイムラインの動き**: 関節を時間に沿って動かす「クリップ」を作って、待機・歩き・もがきなどの場面に当てはめる (キーのコピー・貼りつけつき)。泡の魔女のモデルの動きもここで作れます
 - **表情の設定**: 読み込んだモデルの表情を、場面ごと (泡の中・挟まれ・丸呑みなど) に変える (まばたきつき)
 - **泡のあわせ方**: モデルの大きさと、体につく泡の大きさ・位置・動き・色を、1 つずつ合わせる (泡を足すこともできます)
+- **設定の共有**: 上の設定は、ほかのモデルからコピーしたり、コードやファイルで受け渡したりできます
 
 ### 部屋づくりとゲームオーバー
 
@@ -60,7 +62,7 @@
 
 ### 好きなキャラクターで遊ぶ
 
-MMD (.pmx)・VRM・glb のモデルをプレイヤーの見た目にできます。
+MMD (.pmx)・VRM・glb のモデルをプレイヤーの見た目にできます (泡の魔女や、中ボス アルラウネの上半身にも使えます)。
 
 - Windows 版: exe と同じ場所の `skins` フォルダにモデルを入れて、K で選ぶ
 - ブラウザ版: タイトル画面でモデル (.pmx はフォルダごと / zip) をゲーム画面にドラッグ&ドロップ
@@ -83,12 +85,12 @@ A 3D action game where you make your way through a dungeon full of soap-bubble t
 
 - **Play in your browser** (desktop only): https://senzai-k.github.io/bubble-trap-dungeon/
 - **Windows version**: download the zip from [Releases](https://github.com/senzai-k/bubble-trap-dungeon/releases/latest), extract it and run `BubbleTrapDungeon.exe`.
-- The home screen has **Start Game / Gallery / Room Maker / Options**. The dungeon has 6 floors, including the Great Bubble Tower, plus Hard and Boss Rush courses (pick them on the title screen). Options let you set how long bubbles stay stuck to you (999 = forever), whether bubble effects stack, the Bubble Witch's difficulty, bubble film toughness, Spirit loss while trapped, whether the Giant Slime lets you go, the number of enemies and traps, the amount of decoy slime bubbles, the spawn rates of enemies and bubbles (down to each enemy and trap), banned bubble types, and how you get squeezed between bubble films. In the Gallery, **C** clears every bubble stuck to you, **X** / **Z** place or remove doubles of your character, and **T** opens a warp list.
+- The home screen has **Start Game / Gallery / Room Maker / Options**. The dungeon has 6 floors, including the Great Bubble Tower, plus Hard and Boss Rush courses (pick them on the title screen). Options let you set how long bubbles stay stuck to you (999 = forever), whether bubble effects stack, the Bubble Witch's difficulty, bubble film toughness, Spirit loss while trapped, whether the Giant Slime lets you go, the number of enemies and traps, the amount of decoy slime bubbles, the spawn rates of enemies and bubbles (down to each enemy and trap), banned bubble types, and how you get squeezed between bubble films. In the Gallery, **C** clears every bubble stuck to you, **X** / **Z** place or remove doubles of your character, and **T** opens a warp list. **F3** lets you fly there. An option decides whether foes keep attacking while you are caught.
 - **Room Maker**: build rooms on a top-down grid (with a 3D preview of every piece) and swap them with short **share codes**. Set a **goal, a condition to go on** (defeat a chosen enemy, collect drops, survive a while...) and a **room anomaly**; "Play this room" works like the main dungeon (flames run out, then the Game Over room), and **gates** link rooms into your own dungeon. Flying enemies can hover over pits, and **spawners** let out enemies at intervals, so you can build dodge games. You can also place decorative **characters** (pick a model, state and facing). If the Bubble Witch defeats you, you can continue or go to the Game Over room. Losing your last flame now takes you to a **Game Over room** (press Enter to start again), which you can rebuild too.
 - Load a model with morphs (MMD), VRM expressions or glb shape keys and set its **face** for each situation.
 - The main dungeon keeps on-screen text to a minimum (signs, floor titles, gimmick explanations and key help are hidden; item and flame notices still show). Turn them on under **Looks & words**.
 - Music and sound effect volumes can be set separately on the **Sound** page.
-- Under **Looks & words** you can call the gauge "Oxygen" instead of "Spirit" (with a water-bubble look) and **edit the game's text** or give your character lines to say (export / import as a file). The **Character** page has per-model **motions** (joint by joint, with number input), **timeline motions** (clips with copy / paste, also for a witch model), **faces**, and **Bubble Fitting** (size, position and color of the bubbles on your body).
+- Under **Looks & words** you can call the gauge "Oxygen" instead of "Spirit" (with a water-bubble look) and **edit the game's text** or give your character lines to say (export / import as a file). The **Character** page has per-model **motions** (joint by joint, with number input, tentacle placement and model center / size, and sharing between models), **timeline motions** (clips with copy / paste, also for a witch model), **faces**, and **Bubble Fitting** (size, position and color of the bubbles on your body).
 - Photo mode works anywhere: **H** hides the HUD, **P** freezes time, **F** free camera, **G** locks the camera, **F2** saves a picture and **F1** lists all the controls.
 - Press **L** on the title screen to switch to English. See [How to Play.txt](How%20to%20Play.txt) for details.
 - Requires a keyboard and mouse. Phones and tablets aren't supported.

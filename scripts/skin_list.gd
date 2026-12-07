@@ -19,6 +19,7 @@ var path_label: Label
 var status_label: Label
 var fav_button: Button
 var witch_button: Button
+var plant_button: Button
 var use_button: Button
 var back_button: Button
 var preview: SubViewportContainer = null
@@ -95,7 +96,8 @@ func _build() -> void:
 	_place(row, 90, 800, 1420, 54)
 	use_button = hud._button(row, "このキャラクターにする", 26, use_selected)
 	fav_button = hud._button(row, "", 24, toggle_favorite)
-	witch_button = hud._button(row, "", 22, toggle_witch)
+	witch_button = hud._button(row, "", 20, toggle_witch)
+	plant_button = hud._button(row, "", 20, toggle_plant)
 	back_button = hud._button(row, "もどる (ESC)", 24, func() -> void: game.open_skin_list(false))
 
 
@@ -163,6 +165,8 @@ func refresh() -> void:
 			text += "    " + tr("← いま使っている")
 		if path != "" and path == game.witch_skin_path():
 			text += "    " + tr("← 魔女のモデル")
+		if path != "" and path == game.plant_skin_path():
+			text += "    " + tr("← アルラウネのモデル")
 		list.add_item(text)
 		if is_favorite(path):
 			list.set_item_custom_fg_color(i, Color(1.0, 0.92, 0.55))
@@ -200,6 +204,13 @@ func _update_info() -> void:
 	else:
 		witch_button.text = "魔女のモデルをやめる" if selected == witch_now else "魔女のモデルにする"
 		witch_button.disabled = false
+	var plant_now: String = game.plant_skin_path()
+	if selected == "":
+		plant_button.text = "アルラウネを元の姿に戻す"
+		plant_button.disabled = plant_now == ""
+	else:
+		plant_button.text = "アルラウネのモデルをやめる" if selected == plant_now else "アルラウネのモデルにする"
+		plant_button.disabled = false
 
 
 func toggle_favorite() -> void:
@@ -217,6 +228,17 @@ func toggle_witch() -> void:
 	else:
 		game.set_witch_skin(selected)
 		status_label.text = tr("このモデルを、泡の魔女の姿にした")
+	refresh()
+
+
+# 選んでいるモデルを、アルラウネの上半身にする (もうアルラウネのモデルなら、ふだんのアルラウネに戻す。標準の体を選んでいるときも戻す)
+func toggle_plant() -> void:
+	if selected == "" or selected == game.plant_skin_path():
+		game.set_plant_skin("")
+		status_label.text = tr("アルラウネは、元の姿に戻った")
+	else:
+		game.set_plant_skin(selected)
+		status_label.text = tr("このモデルを、アルラウネの上半身にした (下半身は花)")
 	refresh()
 
 

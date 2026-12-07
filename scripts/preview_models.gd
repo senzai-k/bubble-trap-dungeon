@@ -21,7 +21,7 @@ const SCRIPTS := {
 	"P": ["plate", {"mode": 0}], "x": ["plate", {"mode": 2}],
 	"t": ["trapdoor", {"mode": 0}], "z": ["trapdoor", {"mode": 1}], "y": ["trapdoor", {"mode": 2}],
 	"9": ["spawner", {"cfg": {"enemy": "s", "every": 6, "max": 2, "break": true}}],
-	"G": ["golem", {}], "H": ["giant_slime", {}], "}": ["octo_boss", {}], "Y": ["jelly_queen", {}],
+	"G": ["golem", {}], "H": ["giant_slime", {}], "}": ["octo_boss", {}], "F": ["plant_boss", {}], "Y": ["jelly_queen", {}],
 	"I": ["big_bubble", {}], "Z": ["bat", {}],
 	"o": ["platform", {"mode": 0}], "q": ["platform", {"mode": 1}], "u": ["platform", {"mode": 2, "axis": Vector3.RIGHT}],
 	"a": ["bounce_pad", {}], "&": ["flower", {}], "@": ["cocoon", {}], "{": ["converge_trap", {}],

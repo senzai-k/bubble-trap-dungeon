@@ -164,7 +164,7 @@ func _process(delta: float) -> void:
 			var step := mv.normalized() * minf(mv.length(), (2.6 if enraged() else 2.0) * delta)
 			if not lv.solid_at(global_position + step, 1.5):
 				position += step
-			if not p.captured and not p.frozen:
+			if not p.spared() and not p.frozen:
 				phase_t -= delta
 				if phase_t <= 0.0:
 					_next_attack()

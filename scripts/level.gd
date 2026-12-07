@@ -56,6 +56,7 @@ const HollowScript = preload("res://scripts/hollow.gd")
 const LoopScript = preload("res://scripts/bubble_loop.gd")
 const MidSlimeScript = preload("res://scripts/mid_slime.gd")
 const OctoBossScript = preload("res://scripts/octo_boss.gd")
+const PlantBossScript = preload("res://scripts/plant_boss.gd")
 const FountainScript = preload("res://scripts/fountain.gd")
 const DecorScript = preload("res://scripts/decor.gd")
 const SpawnerScript = preload("res://scripts/spawner.gd")
@@ -375,7 +376,7 @@ func reveal(pc: Vector2i) -> void:
 func shoot(kind: String, pos: Vector3, vel: Vector3, radius: float = 0.45, life: float = 6.0, homing: float = 0.0, power: float = 14.0, extra: Dictionary = {}) -> Node3D:
 	var s: Node3D = ShotScript.new()
 	s.game = game
-	s.kind = _allow(kind)
+	s.kind = _allow(game.fresh_kind(kind) if game != null else kind)
 	s.vel = vel
 	s.radius = radius
 	s.life = life
@@ -902,6 +903,7 @@ func _build_lights() -> void:
 				continue
 			placed.append(p)
 			var l := OmniLight3D.new()
+			l.add_to_group("scene_light")
 			l.light_color = lcol
 			l.light_energy = 2.3
 			l.omni_range = 13.0
@@ -1014,6 +1016,9 @@ func _spawn(s: String, c: Vector2i, over: bool = false) -> void:
 			_track("X", boss)
 		"}":
 			boss = _add(OctoBossScript, pos)
+			_track("X", boss)
+		"F":
+			boss = _add(PlantBossScript, pos)
 			_track("X", boss)
 		"I":
 			_track("bb", _add(BigBubbleScript, pos))
@@ -1499,9 +1504,47 @@ func _make_door(c: Vector2i) -> void:
 	doors[c] = root
 
 
+# 光の数の上限 (Compatibility 描画 = ブラウザ版): 近い灯りだけを点ける
+#  この描画は、1 度に使える光の数に上限があり、見る向きによって、近くの灯りが抜けて真っ暗になる (向きを変えると明暗が入れかわる)。
+#  灯りの届く距離はどれも 14m 以内なので、カメラに近い順に LIGHT_BUDGET 個だけ点ければ、見た目はほとんど変わらない。
+const LIGHT_BUDGET := 32
+var _light_t := 0.0
+var _budget_on: bool = OS.has_feature("web") or RenderingServer.get_current_rendering_method() == "gl_compatibility"
+
+
+func _update_light_budget(delta: float) -> void:
+	_light_t -= delta
+	if _light_t > 0.0:
+		return
+	_light_t = 0.1
+	var cam := get_viewport().get_camera_3d()
+	var at: Vector3 = cam.global_position if cam != null else game.player.global_position
+	var scored: Array = []
+	for n in get_tree().get_nodes_in_group("scene_light"):
+		var l := n as Light3D
+		if l == null or not is_instance_valid(l) or l.is_queued_for_deletion():
+			continue
+		# ほかの処理が消している灯り (拾った灯火など) は、数えない
+		if not l.visible and not l.has_meta("budget_off"):
+			continue
+		scored.append([l.global_position.distance_squared_to(at), l])
+	scored.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	for i in scored.size():
+		var l: Light3D = scored[i][1]
+		var want := i < LIGHT_BUDGET
+		if want != l.visible:
+			l.visible = want
+			if want:
+				l.remove_meta("budget_off")
+			else:
+				l.set_meta("budget_off", true)
+
+
 func _process(delta: float) -> void:
 	if game == null or game.player == null:
 		return
+	if _budget_on:
+		_update_light_budget(delta)
 	door_hint_cd = maxf(0.0, door_hint_cd - delta)
 	if not bath_nodes.is_empty():
 		bath_t += delta

@@ -99,6 +99,7 @@ func _room_shut(delta: float, d: float, p) -> bool:
 
 func _add_light(c: Color, energy: float) -> void:
 	light = OmniLight3D.new()
+	light.add_to_group("scene_light")
 	light.light_color = c
 	light.light_energy = energy
 	light.omni_range = 7.0

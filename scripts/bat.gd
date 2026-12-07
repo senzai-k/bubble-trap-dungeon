@@ -75,7 +75,7 @@ func _process(delta: float) -> void:
 			wing_l.rotation.z = 1.2
 			wing_r.rotation.z = -1.2
 			var flat := Vector2(pp.x - position.x, pp.z - position.z).length()
-			if cd <= 0.0 and flat < 8.0 and not p.captured and not p.frozen and game.level.los(global_position, pp + Vector3(0, 1, 0)):
+			if cd <= 0.0 and flat < 8.0 and not p.spared() and not p.frozen and game.level.los(global_position, pp + Vector3(0, 1, 0)):
 				state = 1
 				t = 0.0
 				hit = false

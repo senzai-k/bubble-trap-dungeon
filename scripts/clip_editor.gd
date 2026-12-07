@@ -6,9 +6,12 @@ extends Control
 #  画面の枠 (背景) は hud.gd の _screen("clips")。この Control はその上に乗せる。
 
 const FX = preload("res://scripts/fx.gd")
+const SharePanel = preload("res://scripts/share_panel.gd")
 const Clips = preload("res://scripts/clips.gd")
 const Motion = preload("res://scripts/motion.gd")
 const WitchSkin = preload("res://scripts/witch_skin.gd")
+const PlantSkin = preload("res://scripts/plant_skin.gd")
+const PlantFigure = preload("res://scripts/plant_figure.gd")
 const PlayerScript = preload("res://scripts/player.gd")
 
 const SAVE_DELAY := 0.6
@@ -105,7 +108,7 @@ class Timeline extends Control:
 
 var game
 var hud
-var mode := "player"        # "player" = いまのキャラクター / "witch" = 魔女のモデル
+var mode := "player"        # "player" = いまのキャラクター / "witch" = 魔女のモデル / "plant" = アルラウネのモデル
 var clip_name := ""
 var track := "arm_r"
 var t := 0.0
@@ -125,6 +128,14 @@ var doll_skin := "?"
 var aura: MeshInstance3D
 var witch_set: Dictionary = {}
 var witch_key := ""
+var plant_set: Dictionary = {}
+var plant_key := ""
+var plant_rig: Dictionary = {}     # アルラウネの下半身の花 (プレビュー)
+var plant_row: HBoxContainer
+var plant_row2: HBoxContainer
+var plant_sliders: Dictionary = {}
+var plant_open := false              # 花を開いた形で見る
+var plant_open_box: CheckBox
 
 var model_label: Label
 var note_label: Label
@@ -154,6 +165,7 @@ var slot_picks: Dictionary = {}
 var witch_row: HBoxContainer
 var witch_sliders: Dictionary = {}
 var back_button: Button
+var share: Control
 var syncing := false
 
 
@@ -208,6 +220,11 @@ func _build_preview() -> void:
 	aura.position = Vector3(0, 1.9, 0)
 	aura.visible = false
 	viewport.add_child(aura)
+	# アルラウネのときの、下半身の花 (上半身はモデル)
+	plant_rig = PlantFigure.build(stage)
+	(plant_rig["upper"] as Node3D).visible = false
+	(plant_rig["root"] as Node3D).visible = false
+	PlantFigure.set_open(plant_rig, 0.45)
 	cam = Camera3D.new()
 	cam.fov = 40.0
 	viewport.add_child(cam)
@@ -234,11 +251,11 @@ func _build_controls() -> void:
 	var modes := HBoxContainer.new()
 	modes.add_theme_constant_override("separation", 10)
 	add_child(modes)
-	_place(modes, 548, 108, 560, 42)
-	for pair in [["player", "いまのキャラクター"], ["witch", "魔女のモデル"]]:
+	_place(modes, 548, 108, 760, 42)
+	for pair in [["player", "いまのキャラクター"], ["witch", "魔女のモデル"], ["plant", "アルラウネのモデル"]]:
 		var m: String = pair[0]
-		var b: Button = hud._button(modes, pair[1], 22, set_mode.bind(m))
-		b.custom_minimum_size = Vector2(270, 42)
+		var b: Button = hud._button(modes, pair[1], 20, set_mode.bind(m))
+		b.custom_minimum_size = Vector2(246, 42)
 		b.toggle_mode = true
 		mode_buttons[m] = b
 	skin_btn = hud._button(self, "キャラクター変更", 20, _change_skin)
@@ -419,7 +436,7 @@ func _build_controls() -> void:
 	slot_grid.add_theme_constant_override("v_separation", 4)
 	add_child(slot_grid)
 	_place(slot_grid, 548, 634, 1028, 160)
-	for slot in Clips.PLAYER_SLOTS + Clips.WITCH_SLOTS:
+	for slot in Clips.PLAYER_SLOTS + Clips.WITCH_SLOTS + Clips.PLANT_SLOTS:
 		var box := VBoxContainer.new()
 		slot_grid.add_child(box)
 		var lb := _text(box, Clips.SLOT_NAMES[slot], 16, Color(0.85, 0.9, 1.0))
@@ -453,11 +470,52 @@ func _build_controls() -> void:
 		witch_sliders[spec[1]] = {"slider": s, "value": val, "spec": spec}
 		s.value_changed.connect(_on_witch.bind(spec[1]))
 
+	# アルラウネのモデルの大きさ・高さと、下半身の花の大きさ・高さ・前後
+	plant_row = HBoxContainer.new()
+	plant_row.add_theme_constant_override("separation", 12)
+	add_child(plant_row)
+	_place(plant_row, 548, 700, 1028, 34)
+	plant_row2 = HBoxContainer.new()
+	plant_row2.add_theme_constant_override("separation", 12)
+	add_child(plant_row2)
+	_place(plant_row2, 548, 744, 1028, 34)
+	var pspecs: Array = [["大きさ", "scale", 30, 300, 5, 100.0, "%"], ["高さ", "y", -300, 300, 5, 100.0, "cm"], ["花の大きさ", "flower", 30, 300, 5, 100.0, "%"],
+		["花の高さ", "fy", -300, 300, 5, 100.0, "cm"], ["花の前後", "fz", -300, 300, 5, 100.0, "cm"]]
+	for i in pspecs.size():
+		var spec: Array = pspecs[i]
+		var row: HBoxContainer = plant_row if i < 3 else plant_row2
+		var nm := _text(row, spec[0], 18, Color(1.0, 0.95, 0.75))
+		nm.custom_minimum_size = Vector2(104, 30)
+		var s := HSlider.new()
+		s.min_value = spec[2]
+		s.max_value = spec[3]
+		s.step = spec[4]
+		s.custom_minimum_size = Vector2(120, 30)
+		s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(s)
+		var val := _text(row, "", 17, Color(0.75, 1.0, 0.9))
+		val.custom_minimum_size = Vector2(66, 28)
+		plant_sliders[spec[1]] = {"slider": s, "value": val, "spec": spec}
+		s.value_changed.connect(_on_plant.bind(spec[1]))
+	plant_open_box = CheckBox.new()
+	plant_open_box.text = "花を開く"
+	plant_open_box.add_theme_font_size_override("font_size", 18)
+	plant_open_box.toggled.connect(func(on: bool) -> void: plant_open = on)
+	plant_row2.add_child(plant_open_box)
+
 	note_label = _text(self, "", 17, Color(0.75, 1.0, 0.9))
 	_place(note_label, 24, 828, 1180, 56)
 	note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	back_button = hud._button(self, "もどる (ESC)", 26, func() -> void: game.open_clips(false))
 	_place(back_button, 1316, 832, 260, 52)
+	# 設定の共有 (ほかのモデルからコピー / コード / ファイル)
+	var share_btn: Button = hud._button(self, "共有…", 17, func() -> void: share.open_for("clips"))
+	_place(share_btn, 1208, 838, 100, 44)
+	share = SharePanel.new()
+	share.game = game
+	share.hud = hud
+	share.on_applied = refresh
+	add_child(share)
 
 
 # ---- いま編集している組・クリップ ----
@@ -467,10 +525,17 @@ func _witch_key() -> String:
 	return String(game.witch_skin)
 
 
+# アルラウネのモデルの保存名 ("" = ふだんのアルラウネでモデルがない)
+func _plant_key() -> String:
+	return String(game.plant_skin)
+
+
 # 編集する相手のモデルの保存名
 func edit_key() -> String:
 	if mode == "witch":
 		return _witch_key()
+	if mode == "plant":
+		return _plant_key()
 	return Clips.key_of(game.player.skin_path)
 
 
@@ -486,6 +551,16 @@ func cset() -> Dictionary:
 			witch_key = k
 			witch_set = Clips.set_for(k)
 		return witch_set
+	if mode == "plant":
+		var pk := _plant_key()
+		if pk == "":
+			return {}
+		if pk == Clips.key_of(game.player.skin_path):
+			return game.player.clips
+		if plant_key != pk or plant_set.is_empty():
+			plant_key = pk
+			plant_set = Clips.set_for(pk)
+		return plant_set
 	return game.player.clips
 
 
@@ -503,6 +578,8 @@ func _clip_names() -> Array:
 
 # 魔女のモデルを使っているか (使っていないと、魔女のほうは編集できない)
 func _witch_ready() -> bool:
+	if mode == "plant":
+		return _plant_key() != ""
 	return mode != "witch" or _witch_key() != ""
 
 
@@ -588,7 +665,7 @@ func refresh() -> void:
 		var n: int = (c["tracks"] as Dictionary).get(k, []).size() if has else 0
 		b.modulate = Color(1.0, 0.95, 0.6) if n > 0 else Color.WHITE
 	# 場面の一覧 (魔女のときは魔女の場面だけ、そうでなければ主人公の場面だけ)
-	var slots: Array = Clips.WITCH_SLOTS if mode == "witch" else Clips.PLAYER_SLOTS
+	var slots: Array = Clips.WITCH_SLOTS if mode == "witch" else (Clips.PLANT_SLOTS if mode == "plant" else Clips.PLAYER_SLOTS)
 	for slot in slot_picks:
 		var info: Dictionary = slot_picks[slot]
 		(info["box"] as Control).visible = slots.has(slot) and ready
@@ -602,6 +679,8 @@ func refresh() -> void:
 	slot_label.visible = ready
 	slot_grid.visible = ready
 	witch_row.visible = mode == "witch" and ready
+	plant_row.visible = mode == "plant" and ready
+	plant_row2.visible = mode == "plant" and ready
 	bake_row.visible = has
 	if mode == "witch" and ready:
 		var w: Dictionary = cs["witch"]
@@ -611,6 +690,14 @@ func refresh() -> void:
 			var v: float = float(w[k]) * float(spec[5])
 			(info["slider"] as HSlider).set_value_no_signal(v)
 			(info["value"] as Label).text = "%d%s" % [roundi(v), spec[6]]
+	if mode == "plant" and ready:
+		var pl: Dictionary = cs["plant"]
+		for k in plant_sliders:
+			var info2: Dictionary = plant_sliders[k]
+			var spec2: Array = info2["spec"]
+			var v2: float = float(pl[k]) * float(spec2[5])
+			(info2["slider"] as HSlider).set_value_no_signal(v2)
+			(info2["value"] as Label).text = "%d%s" % [roundi(v2), spec2[6]]
 	syncing = false
 	_sync_values()
 	_sync_play()
@@ -671,12 +758,17 @@ func _update_labels() -> void:
 	var nm := ""
 	if mode == "witch":
 		nm = tr("魔女のモデル: %s") % (_witch_key() if _witch_key() != "" else tr("(なし)"))
+	elif mode == "plant":
+		nm = tr("アルラウネのモデル: %s") % (_plant_key() if _plant_key() != "" else tr("(なし)"))
 	else:
 		nm = tr("モデル: %s") % tr(game.player.SkinLoader.display_name(game.player.skin_path))
 	model_label.text = nm + "  " + tr("(動きはモデルごとに保存されます)")
 	var msg := ""
 	if not _witch_ready():
-		msg = tr("魔女のモデルがありません。ホーム画面の「キャラクターの一覧」でモデルを選び、「魔女のモデルにする」を押してください。")
+		if mode == "plant":
+			msg = tr("アルラウネのモデルがありません。ホーム画面の「キャラクターの一覧」でモデルを選び、「アルラウネのモデルにする」を押してください。")
+		else:
+			msg = tr("魔女のモデルがありません。ホーム画面の「キャラクターの一覧」でモデルを選び、「魔女のモデルにする」を押してください。")
 	elif clip().is_empty():
 		msg = tr("クリップがありません。「新規」で作るか、「標準の動きから作る」を押してください。")
 	else:
@@ -1010,7 +1102,7 @@ func _on_len(v: float) -> void:
 # 動きの表から作る (そのモデルのいまの動き)
 func bake_from(kind: String) -> void:
 	var motion: Dictionary = game.player.motion
-	if mode == "witch" and doll != null:
+	if (mode == "witch" or mode == "plant") and doll != null:
 		motion = doll.motion
 	var nm := _unique_name(tr(Motion.KIND_NAMES[kind]))
 	_add_clip(nm, Clips.bake(motion, kind, float(BAKE_LEN.get(kind, 2.0))))
@@ -1025,6 +1117,17 @@ func _on_slot(i: int, slot: String) -> void:
 		(cs["slots"] as Dictionary).erase(slot)
 	else:
 		cs["slots"][slot] = names[i - 1]
+	_changed()
+
+
+func _on_plant(v: float, key: String) -> void:
+	var cs := cset()
+	if syncing or cs.is_empty():
+		return
+	var info: Dictionary = plant_sliders[key]
+	var spec: Array = info["spec"]
+	cs["plant"][key] = v / float(spec[5])
+	(info["value"] as Label).text = "%d%s" % [roundi(v), spec[6]]
 	_changed()
 
 
@@ -1046,9 +1149,9 @@ func _on_preview_input(event: InputEvent) -> void:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			dragging = event.pressed
 		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			cam_dist = maxf(1.6, cam_dist * 0.9)
+			cam_dist = maxf(0.45, cam_dist * 0.88)
 		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			cam_dist = minf(16.0, cam_dist / 0.9)
+			cam_dist = minf(18.0, cam_dist / 0.88)
 	elif event is InputEventMouseMotion and dragging:
 		cam_yaw -= event.relative.x * 0.012
 
@@ -1065,12 +1168,14 @@ func _sync_doll() -> void:
 	var want: String = game.player.skin_path
 	if mode == "witch":
 		want = game.witch_skin_path()
+	elif mode == "plant":
+		want = game.plant_skin_path()
 	if want != doll_skin:
 		doll_skin = want
 		doll.apply_skin(want)
 		doll.shield_bubble.visible = false
 		doll.cap_bubble.visible = false
-		cam_dist = 9.0 if mode == "witch" else 4.2
+		cam_dist = 9.0 if mode == "witch" else (8.0 if mode == "plant" else 4.2)
 	_fit_stage()
 
 
@@ -1085,12 +1190,21 @@ func _fit_stage() -> void:
 		doll.position.y = float(w["y"])
 		aura.visible = true
 		aura.scale = Vector3.ONE * 1.6 * float(w["aura"])
+	elif mode == "plant" and not cs.is_empty():
+		var pl: Dictionary = cs["plant"]
+		stage.scale = Vector3.ONE
+		stage.position.y = 0.0
+		PlantSkin.place(doll, plant_rig, pl)
+		PlantFigure.set_open(plant_rig, 1.0 if plant_open else 0.35)
+		aura.visible = false
 	else:
 		stage.scale = Vector3.ONE
 		stage.position.y = 0.0
 		doll.scale = Vector3.ONE
 		doll.position.y = 0.0
 		aura.visible = false
+	if not plant_rig.is_empty():
+		(plant_rig["root"] as Node3D).visible = mode == "plant" and not cs.is_empty()
 
 
 func _process(delta: float) -> void:
@@ -1100,9 +1214,9 @@ func _process(delta: float) -> void:
 	if dirty > 0.0:
 		dirty -= delta
 		if dirty <= 0.0:
-			dirty = 0.0
+			dirty = 0.01      # flush() は dirty があるときだけ保存する
 			flush()
-	var want: String = game.witch_skin_path() if mode == "witch" else game.player.skin_path
+	var want: String = game.witch_skin_path() if mode == "witch" else (game.plant_skin_path() if mode == "plant" else game.player.skin_path)
 	if want != doll_skin:
 		_sync_doll()
 		refresh()
@@ -1118,6 +1232,6 @@ func _process(delta: float) -> void:
 		doll.preview_clip(c, t)
 	else:
 		doll.preview_pose("idle", Time.get_ticks_msec() * 0.001, 1.0, false)
-	var center := Vector3(0, 0.92, 0) if mode == "player" else Vector3(0, 2.2, 0)
+	var center := Vector3(0, 0.92, 0) if mode == "player" else (Vector3(0, 1.7, 0) if mode == "plant" else Vector3(0, 2.2, 0))
 	cam.position = center + Vector3(sin(cam_yaw) * cam_dist, 0.25, -cos(cam_yaw) * cam_dist)
 	cam.look_at(center)

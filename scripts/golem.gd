@@ -121,7 +121,7 @@ func _process(delta: float) -> void:
 			leg_r.rotation.x = -sin(walk) * 0.4
 			arm_l.rotation.x = -sin(walk) * 0.3
 			arm_r.rotation.x = sin(walk) * 0.3
-			if not p.captured and not p.frozen:
+			if not p.spared() and not p.frozen:
 				phase_t -= delta
 				if phase_t <= 0.0:
 					_next_attack()

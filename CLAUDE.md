@@ -18,7 +18,8 @@ Godot 4.7 (GDScript, Forward+) の 3D アクションゲーム。シャボン玉
 - 部屋づくりの飾りのキャラクターは記号 `0` (`room_char.gd`、中身は "chars")。モデルは名前が一致するものだけを読み込み、共有コードの値をファイルのパスとしては使わない。
 - 「気力」の入った文を足したら、酸素版も `scripts/wording.gd` に足す (オプションの「ゲージの呼び方」。翻訳のしくみで差し替わるので、使う側は「気力」の文のまま書く。抜けは `lang_check.gd` が OXYGEN で知らせる)。酸素版でも苦しい・溺れる表現はしない。
 - 画面の文の差し替えは `lang.gd` の `_apply` に重ねる形: 英訳 → 酸素の言い方 (`wording.gd`) → プレイヤーが書き換えた文 (`line_book.gd`、オプションの「セリフの変更」)。書き換えた文に候補が複数あるときは `hud.show_message` が出すたびに選び直す。ゲームにメッセージを足したら `scripts/line_catalog.gd` の合う分類にも足す。主人公のひとりごとは `game.say("場面")` (場面は `line_book.gd` の `EVENTS`)。
-- 待機・歩き・もがき・挟まれの動きは `scripts/motion.gd` の表 (`player.motion`)。変えられる画面は `motion_editor.gd`。それ以外の状態 (浮遊・ジャンプなど) は `player._animate` に直接書く。
+- 待機・歩き・もがき・挟まれ・大の字 (`spread`。触手に手足をつかまれて広げられている姿勢。`squeeze.spread` のとき `_animate_squeeze` が使う) の動きは `scripts/motion.gd` の表 (`player.motion`)。変えられる画面は `motion_editor.gd`。
+  触手の当て方 (`motion["tentacle"]`。`Motion.tent()`。`TENT_KEYS` = 巻きつく高さ・輪の大きさと、手足 4 本ごとの つかむ位置・左右/高さ/前後のずれ (`TENT_LIMBS`。ゲームは `player.tent_grip(i)` を使う)。画面は関節の並びの「触手の当て方」) は、ステージの触手 (`pit_tentacle.gd`) もボスの足の触手も同じ値を読む (`_tent()`)。それ以外の状態 (浮遊・ジャンプなど) は `player._animate` に直接書く。
 - 敵や罠が泡の種類を選ぶときは、層の一覧をそのまま使わず `game.bubble_kinds("対象", 一覧)` を通す (出現率の設定。対象は `scripts/rates.gd` の `TARGETS`)。返るのは割合どおりに並んだ一覧なので、`randi() % size()` でも順番に使ってもよい。ふだん決まった泡を使う撃ち方は `game.custom_kinds("対象")` なら一覧から選ぶ。新しい敵を足したら `ENEMIES` / `TARGETS` と、ランダム生成の敵の表にも入れる。
 
 ## 作品の方針 (本家の方針。改変版では自由に変えてよい)
@@ -38,13 +39,14 @@ Godot 4.7 (GDScript, Forward+) の 3D アクションゲーム。シャボン玉
 - 針で割れる「シャボン玉」を足すときは `target` に加えて `bubble_target` グループにも入れる (縮小中の小さな針 `needle.gd` の `tiny` は、シャボン玉を割れず、ほかの的は 2 回で 1 回ぶん)。
 - 中泡スライム (`mid_slime.gd`、記号 `d`) も同じ丸呑みを使う。呑む側は `belly_pos()` / `spit(broke)` / `exit_point()` / `on_player_left()` を持つ。
   呑まれている間の気力の減りを増やしたい相手は `drain_factor()` を持つ (1 より大きいと速く減る。シャボンオクトパスは 1.5)。
-- タコ: 体 (頭・8本の足・吸盤・漏斗) は `octo_body.gd`、中ボスの `octo_boss.gd` (記号 `}`) が使う。顔は目だけ (口は `mouth_pos()` 用の見えない印)。ザコのタコは作らない (作者の判断で削除した)。
-  取り込んだあとは、スライムのときのように **ほとんど動かさない** (頭の揺れは小さく、足はその場の歩き。`belly_pos()` も動かない)。吐き出すのは漏斗 (うしろ) から (`spit` で向きを開けた側へ回す)。
+- タコ: 体 (頭・8本の足・吸盤・漏斗) は `octo_body.gd`、中ボスの `octo_boss.gd` (記号 `}`) が使う。顔は目だけ。漏斗 (墨を出す管) は正面の目の下にしまってあり、泡を吐く・吐き出すときだけ出る (`funnel_hold`。`mouth_pos()` は漏斗の先)。取り込み中は目を細める (`squint`)。ザコのタコは作らない (作者の判断で削除した)。
+  近づいたときは大きな膜ではなく、ボス自身の足 2 本 (ときどき 4 本 = 大の字) が `octo_boss._grab_snap` で `PitTentacle` の coil (`leg_root` つき) になって絡めとる。
+  取り込んだあとは、スライムのときのように **ほとんど動かさない** (頭の揺れは小さく、足はその場の歩き。`belly_pos()` も動かない)。吐き出すのは漏斗 (正面) から (`spit` で正面を開けた側へ回す)。
   戦いの場の床は石の床 `y` (`trapdoor.gd` の mode 2。層の `"tile_ground": true`)。**生成後、`level.rows` の `y` は `t` に書きかわる**ので、崩せる床は `level.tiles` (mode == 2) で探す。
   ステージの仕掛け (`pit_tentacle.gd`): `octo_boss.gd` の `_pit_attack` が `_do_pit(種類, 位置)` → `_crack` で床をひび割れさせ (`trapdoor.warn`)、崩れたら `_erupt` で穴から触手 (`pit_tentacle.gd`) が生える。
   触手が出ている間は `tile.hold` で穴を開けたまま、いなくなって少したつと元に戻る (`release_hold`)。戦いのやり直しは `level.reset_tiles()`。触手はグループ `boss_prop` (戦いが終わると片づく)。
   触手は 5 種類: sweep (薙ぎ払い。ふり抜く 0.3 秒前までプレイヤーを追う) / shoot (吸盤から泡) / snare (足首にからむ。`player.snare()`。ほとんど動けず、ジャンプ・ダッシュ不可。連打でほどける) /
-  coil (3〜4 本が取りかこんで巻きつく。`Squeeze.make(..., "coil", ...)`。触手そのものが押す) /
+  coil (3〜4 本が取りかこんで巻きつく。`Squeeze.make(..., "coil", ...)`。触手そのものが押す。`grip_limb` が 0〜3 の 4 本組 (右手・左手・右足・左足) は手足首にまきつき、`props["spread"]` で大の字にする (`octo_boss._do_pit("grip")`。体力が半分を切ってから)) /
   press (包囲。3〜4 本が穴から弧をえがいて、先の泡で上・横・斜めから挟む。`Squeeze.make(..., "tangle", ...)` の `dirs` が膜の向きで、触手は `sq.membranes[slot]` の泡のうしろを追う。向きの高さは `PRESS_ELEV`)。
 - 「よく出る敵・泡」はいくつでも選べる (`main.favs`、`set_fav` / `clear_favs` / `fav_keys`。画面は hud の "favs"。settings.cfg の [favs])。割合は `…_rate`。`Rates.kinds` / `enemy_table` は選んだ一覧 (Array) を受け取る。
   v1.6 までの 1 つだけ選ぶ設定 (`fav_enemy` / `fav_kind`) は `read_options` で引き継ぐ。
@@ -85,6 +87,43 @@ Godot 4.7 (GDScript, Forward+) の 3D アクションゲーム。シャボン玉
 - ゲート (部屋づくりの記号 `|`、`room_book.gd` の `GATE` / `"gates"`: `"x,z" → {"to": 部屋の名前}`。空の `to` は一覧の次の部屋): `level._spawn` が `pickup.gd` (kind "gate") を置き、触れると `main.room_gate(cfg)` が `custom_room` を行き先に替えて `load_floor(0)`。
   出口の魔法陣で `_room_cleared`、`room_home` (はじめの部屋) に戻る。行き先がなければ出口と同じ。共有コードはゲートでつながった部屋をまとめて `AWD1:` (`dungeon_of` / `share_code` / `from_code` の `rooms`)、読み込みは `add_imported` (名前がぶつかると "(2)" をつけ、ゲートの `to` も直す)。
   部屋の中身を足したら `_room_data` / `_snapshot` / `clean` / `resize` にも足す。
+- アルラウネ (植物の中ボス。`plant_boss.gd`、記号 `F`。層は `levels.gd` の中ボスの 7 番目 "中層 アルラウネの花園"): ステージのギミック型。本体は根 (`plant_root.gd`。広間のまん中から横 16m・縦 12m の 4 つの隅。針で壊せる `target`) に守られていて、
+  根が 1 本でも生えている間は `on_needle` が本体にダメージを通さない。根をぜんぶ壊すと `_expose` (`EXPOSE_T` 秒むき出し。花がひらく)。体力は `STAGE_HP` ごとに段階 (`stage_of`) が上がり、同時に生える根が 1 → 4 本に増える (`_stage_up` / `_close_flower` が `_spawn_roots`)。
+  目を覚ますのは `WAKE_R` まで近づいたとき (入口の灯火の知らせであいさつが消えないように)。説明の文を出すときは、あいさつと説明を 2 行で一緒に出す (`_wake`)。
+  蔓は `pit_tentacle.gd` を `vine = true` で使い回し (緑のまっすぐなツタ。太さほぼ一定・ゆれ少なめ・吸盤のかわりに葉。`_mark_and_erupt` が床の輪を出してから `_erupt`。穴の床 (`tile`) は使わない)。
+  風と泡の息は 床の扇 (`_make_wind_cone`。前兆 `WIND_TELE` 秒のはじめの 6 割は向きを追い、あとは固定 → `WIND_RUN` 秒)。"blow" は泡だけ (`_blow_bubble`。口もとから体の高さへ下ろす) / "feint" は風だけ (扇の中だけ `_physics_process` が `player.push`)。
+  前兆の見た目もせりふ ("inhale") も同じにして、見分けられないようにする (作者の判断)。
+  弾む泡 (`plant_bits.gd` の `BounceBubble`) は床から大量に湧いて上昇し (ときどき足もとにも。`wave_aim`)、`bounce_player` が跳ね上げる (床に降りるまでの回数 `bounce_chain` で高さ `BOUNCE_APEX`。落ちる速さは抑えない)。1〜2 回は天井の花に届かない。
+  **花へ引き寄せたり、回数で強制的に入れたりしない** (作者の判断)。たくさん下がる天井の花 (`FLOWER_COUNT` 個。場所も茎の長さ `FLOWER_DROP` もばらばら) のシャボン玉に、実際に触れたら入る。
+  天井の花 (`flowers`) は `_flower_catch` が `player.capture` + `player.pin_at` (包まれたまま宙の 1 点にとどめる。`escape` / `clear_effects` / `capture` で解除) で閉じ込める。閉じ込めている間、花びらは**開いたまま** (中の姿が見えるように)。
+  根をぜんぶ壊しても (`_expose`)、出している技は止めない (作者の判断)。花粉の技は、息の 3 つめ `gas` (`PollenGas`。扇の中に残る。`player.breathe_pollen`) と、天井から眠気シャボンが降る `drowse`。出禁の催眠・眠気があるときは選ばない。
+  本体の足もとのツタ (`PlantBits.FootVines`) は飾り。当たりを持たせない。
+  壁の花 (`WallFlower`。`_start_wallflower` が `#` のマスの部屋側の面に、東西南北に分けて `WALL_FLOWERS` 個咲かせる) は 咲く → 何発も撃つ → しぼむ。足もとの花のツタ (`_start_rootvine`) は本体のまわりに見えない足場 (`_root_anchor`) を置いて `PitTentacle` の `leg_root` で伸ばす
+  (巻きつき `coil` / 大の字 = `grip_limb` / 薙ぎ払い 2 本)。根を守るツタ (`RootGuard`。グループ `guard_vine` + `target`): `_spawn_roots` が生えた根の半分 (切り捨て) に `GUARD_VINES` 本ずつ立てる。立っているツタがある根は、`plant_root.on_needle` → `root_guard_hit` がツタに針を回す。
+  引っこんだツタは `GUARD_REGROW` 秒で生え直す (ぜんぶ引っこめると `GUARD_OPEN` 秒は無防備)。近づくと `_tick_guards` が薙ぎ払いか足とりで反撃。本体を直接守るツタはない。
+  花の爆弾 (`SeedBomb`) は `seed_burst` が `FoamPatch` (`life` で長く残す) と泡を作る。
+  セリフは `LINES` (全文のまま。連結しない) を `say` が `game.notice` で出す。飾りのツタと天井の花は `_decorate` が最初の `_process` で作る (部屋づくりの模型は `_process` を止めるので作られない)。花びらの旋風は作らない (作者の判断)。
+  モデルを使うとき (`plant_skin.gd`。キャラクターの一覧の「アルラウネのモデルにする」、settings.cfg の [player] plant_skin): 上半身 (`rig["upper"]`) をモデルにおきかえ、下半身は `plant_figure.gd` の花のまま。大きさ・高さ・花の大きさ・高さ・前後は `Clips` の "plant"、場面は `PLANT_SLOTS` (ふだん・技・むき出し。`Clips.plant_state_slot`)。
+  `clip_editor.gd` の "plant" の画面は、モデルの人形と花 (`plant_rig`) を一緒に出す。新しい中ボスを足したときの確認: 層の `variants` (ボスラッシュ・ハードの数は `variants.size()` から決まる)・ギャラリーの `BOSS_LIGHTS` と `BOSS_LIGHT_X` (ボスの間の幅 `HALL_SIZE`)・`room_book.gd` の `ENEMY_CH` / `BOSS_CH` / `PALETTE` / `DESC`・`PreviewModels.SCRIPTS`・`main.gd` の `KILL_CH`。
+- 連打のゲージ (閉じ込め以外: 挟まれ・丸呑み・足とり・触手の巻きつき) は、つかまっている時間 (`cap_time` / `snare_age` / `squeeze.t`) が長いほど 1 回の効きめが弱くなる (`player.mash_k(age)`。`MASH_FADE` / `MASH_MIN`)。新しい連打の状態を足したら、ここを通す。
+- タコの触手の拘束 (`pit_tentacle.gd` の `grip_limb`) は、つかんでいる間プレイヤーがタコのほうを向く。ゲージが満タンのとき `squeeze.wrap_shot` (`octo_boss.shoot_wrap_bubble`) があれば、大きな泡を吹きつけてから包む (`shot_t`)。
+  タコ本体の飛びかかりは、外すと `STUN_CHANCE` の割合で倒れ、残りはすぐ足で絡めとる (`_start_grab`)。足の絡めとりの届く距離は `GRAB_REACH`。
+- 見学の「空中飛行」(ギャラリーと部屋づくりの「試しに遊ぶ」。`player.fly_mode`。`fly_active()` = `fly_mode and game.sandbox()`。F3 で `main.toggle_fly`。SPACE 上昇 / SHIFT 下降 / 穴の上で落ちない)。飛行中か、飛んだあとの姿勢 (`ending_hold`) のとき Enter が `gallery_over_pose` (穴の上では `_captured_move` が `air_hold_y` の高さで動かさない)。
+  オプション "pool_return" (0 運び戻す / 1 戻さない。`sandbox()` のときだけ。`pool_rests()`): 「戻さない」は泡だまりの表面 (`PIT_Y`) に とどまり、ジャンプで `POOL_SPRING` の速さで跳ね上がる。本編では効かない。
+  ギャラリーの泡だまりの海 (`gallery.gd` の `POOL_ORG` / `POOL_SIZE`。見本の泡の部屋の東) は、スタートの部屋の光とワープの一覧 (`warp_groups` の "泡だまりの海") から行く。見本の泡の部屋は壁ぎわのリング (`sample_ring`)。スタートの部屋・ワープ部屋・ロビーのあいだのドアを塞がない。
+- オプション "onslaught" (0 ひかえる / 1 受けていない効果で / 2 おかまいなし)。敵が「泡の中の相手には手を出さない」判定は `p.captured` ではなく **`p.spared()`** を使う (新しい敵もそうする)。
+  1 のときの置きかえは `level.shoot` が通す `game.fresh_kind()`。丸呑み・挟まれ・足とりは重ねない (`swallow` / `start_squeeze` / `snare` が断る)。
+- オプション "grip4" (1 = なし) は、4 本で手足をつかむ大の字 (タコの本体の足・ステージの触手、アルラウネの足もとのツタ) を止める。大の字の攻撃を足したら、ここを見る。
+- ゲームオーバーの姿 (`ending_hold`) は、穴の上でも落ちない (包まれていない姿は `_free_move` が高さを保つ)。
+- 部屋づくりのスタート `S` は穴の上に置ける (`AIR_CH` に含む。`paint` が古い S のマスを元の穴か床に戻す)。
+- モーションの設定の「モデルの中心」(`motion["center"]` = x/y/z cm と size %。`Motion.center()` / `Motion.skin_size()`。`player._place_skin` が `skin_root` だけに反映) は、体の中心や大きさがずれたモデル用。大きさを変えても足もとの中心は動かない。
+  骨の変形で画面の位置がもとの頂点とちがうモデルがあるので、基準は `SkinLoader.drawn_box` (変形をかけた頂点) で測る。「おすすめ」は `player.skin_recommend()`。読み込み時の自動の合わせ方は変えていない (保存済みの調整がずれるため)。
+  モーション画面の「シャボン玉・触手を表示」は、挟まれ・大の字・もがきのプレビューに泡・触手 (`_update_props`) を出し入れする。大の字の触手はゲームの `pit_tentacle.gd` を見本モード (`preview` / `preview_grip`) で使い、虹色 (タコ) とツタを切りかえる。
+  同じ画面の「アルラウネの花」(`joint == "flower"`) は、アルラウネのモデルの "plant" の値 (`clips.gd`) を編集する (タイムラインの画面と同じ値)。画面の編集中の値でプレビューするときは `PlantSkin.place(doll, rig, 値)` に渡す。ホイールのズームは `cam_dist` 0.45〜9.0。
+- 泡魅了中に別の泡の効果を受けると効果時間が延びる (`player.extend_dur`。`ALLURE_EXTEND` 倍、`EXTEND_CAP` 秒まで。消えない設定 (`FOREVER_T`) は変えない)。`apply_status` / `add_bind` / `wrap_after_squeeze` が通す。寄せ集まる泡 (`converge_trap.gd`) は `Squeeze.dur_mult` を渡し、累積オンのときだけ種類が少ないほど長く (`DUR_TOTAL` 秒ぶん。最大 4 倍)。
+  表情の場面は、`drowsy` (催眠・眠気・うとうと) と `allure` (泡魅了) を足した (`player._lean_situations`。2 つ重なると `face_target` が混ぜる)。泡のあわせ方の `wristb` (両足が大泡のときの手首) は位置だけ (`Fit.POS_ONLY`)。標準のままなら `wrist` の設定を使う。
+- 設定の共有 (`share_panel.gd`。モーション・泡のあわせ方・表情・タイムラインの 4 つの画面から開く): ほかのモデルからコピー / コード (`BMOT1:` などの接頭辞 + 圧縮した JSON) / ファイル (デスクトップのみ)。受け取った値は必ず各 `from_data` を通す。入れかえの前に 1 回ぶん覚えて「ひとつ前に戻す」ができる。
+- ギャラリーはスタートの部屋 (`gallery.gd` の `START_ORG`。光だけの部屋) から始まる。光は 5 つだけ (敵の部屋 / ボスの間 / 塔 / ゲームオーバー / ワープ部屋)。見本の泡 15 個は東どなりの「見本の泡の部屋」(`SAMPLE_ORG`。西のドアでつながる。1 マスおきにつめて並べる) にあり、歩いて行ける。T の一覧の「見本の泡」もここ。
 - ギャラリーのワープ部屋 (`gallery.gd` の `HUB_*`。いちばん下の段): `warp_groups()` の全部の行き先 (`short` が光の名前) を 1 列 1 分類で並べた部屋。部屋・展示を足すと自動で光が増える (1 つの分類は 9 個まで)。
   ギャラリーの宝箱 (ミミックも) は `chest.gd` の `RENEW_T` 秒で復活し、香水・護符は `player.unlimited_items()` (= `gallery_mode`) で減らない。
 - ギャラリーの分身は `doll.gd` (`main.place_doll` / `remove_doll`)。体につく見た目を足したら `copy_from` にも足す。
@@ -100,6 +139,8 @@ Godot 4.7 (GDScript, Forward+) の 3D アクションゲーム。シャボン玉
 - ゲームオーバー: 灯が 0 で `main.enter_game_over()` → ゲームオーバーの部屋 (`ending` が true、`room_play` が "over")。主人公のようすは `_apply_ending`。
   `player.ending_hold` の間は抜け出せない (`held_forever()`)。新しい脱出のしかたを足したら、ここで止まるか確かめる。この部屋では `main.message` は出ない。
 - 表情: `face_rig.gd` (PMX の頂点・材質・グループモーフはブレンドシェイプと材質の色で、VRM / glb はシェイプキーで動かす)。場面の一覧は `face_book.gd`、場面の判定は `player.face_situation()`。
+  状態異常の場面 (hypno / allure / sleepy / doze。`FaceBook.OVERLAYS`) は、専用の表があるときだけ、ふだん・泡がついた・泡の中より先に使う (泡の中でも効く。挟まれ・丸呑みは変えない)。
+  うとうと催眠で鼻ちょうちんに包まれたあとは、`player.doze_asleep` の間 (最初のもがきまで) 「ねむり」の表情。
 - 泡に運ばれる移動 (`carry` で `roll` なし) は、道の角を丸めてふわふわ漂う (`player.smooth_path` / `_drift_carry`)。瞬間移動や直線の移動にしない。
 - 迫るシャボン玉の部屋 (`crusher.gd`) は、根元の壁から手前の面まで泡がすき間なくつながって見えること (`shaders/foam_wall.gdshader` のかたまり + 表面の泡)。ばらばらに漂わせない。
 - 挟まれの膜は、はじめから体に密着させる (`squeeze.gd` の near / far)。連打の手ざわりは `kick()` のばねの揺れで出し、膜を体から遠ざけない。
@@ -117,11 +158,11 @@ Godot 4.7 (GDScript, Forward+) の 3D アクションゲーム。シャボン玉
 - 自動プレイテスト (ウィンドウが必要): `godot --path . -- --playtest` (全体, 約10分) / `--playtest=new` (最新の追加分。約1分半)。`--speed=2` を付けると 2 倍の速さで流せる (半分の時間。経過時間を実時間で測る項目だけは誤差で落ちることがある)
 - ブラウザ版: `godot --headless --path . --export-release "Web" build/web/index.html` で書き出し、
   `python -m http.server 8060 --directory build/web` で http://127.0.0.1:8060 を開く (file:// では動かない)。
-  ブラウザ版は Compatibility 描画 (1 物体あたりの光の数に上限 → `level.gd` の `_multi` で床・壁を区切っている)・
+  ブラウザ版は Compatibility 描画 (1 物体あたりの光の数に上限 → `level.gd` の `_multi` で床・壁を区切っている。灯りの数にも上限があり、見る向きで近くの灯りが抜けて暗くなるため、`level.gd` の `_update_light_budget` が近い灯り (グループ `scene_light`) だけを点ける。灯りを足すときは `scene_light` に入れる。確認は `--rendering-method gl_compatibility` で `--playtest=new --only=lights`)・
   スレッドなし (`sfx.gd` の BGM は本スレッドで作る)・ESC はブラウザがマウス固定の解除に使う (`main.gd` の `_web_pointer_check`)。
   `OS.has_feature("web")` で分岐する。モデルはドラッグ&ドロップで `user://skins` に取り込む (`skin_loader.gd` の `import_dropped`)。
 - テストの書き方は `scripts/main.gd` の `_playtest_*` 関数を参照。`--shotdir=DIR` でスクリーンショットを保存できる。
-  - 追加のたびに `_playtest_batchN` を作り (いまの最新は batch24)、`--playtest=new` をそれに向ける。それまでのものは `prev` / `prev2` / … に 1 つずつずらす (`main.gd` の `_ready` の分岐。`開発メモ.txt` の説明も合わせる)。
+  - 追加のたびに `_playtest_batchN` を作り (いまの最新は batch30)、`--playtest=new` をそれに向ける。それまでのものは `prev` / `prev2` / … に 1 つずつずらす (`main.gd` の `_ready` の分岐。`開発メモ.txt` の説明も合わせる)。
   - タイマーなどから `Input.action_press` しても `is_action_just_pressed` は反応しない。`Input.parse_input_event` で送る (キーは `_tap_key(KEY_x)`、画面のボタンは `button.pressed.emit()`)。
   - 表情 (faces.json) と部屋 (rooms.json) も、自動テスト中は読み書きしない (`persist` が false のまま)。
   - 自動テスト中は settings.cfg を読み書きしない (オプションは既定値、言語は日本語、キャラクターは標準の体)。

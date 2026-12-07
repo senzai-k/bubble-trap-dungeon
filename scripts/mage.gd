@@ -78,7 +78,7 @@ func _process(delta: float) -> void:
 		move += n * 2.3
 	position = game.level.slide(position, move * delta, 0.6)
 
-	if p.captured:
+	if p.spared():
 		# 閉じ込めた獲物を眺めている
 		charging = 0.0
 		wand_bub.visible = false

@@ -164,7 +164,7 @@ func _process(delta: float) -> void:
 		barrier_cd -= delta
 		if barrier_cd <= 0.0:
 			_raise_barrier()
-	if p.captured or p.frozen:
+	if p.spared() or p.frozen:
 		return
 	phase_t -= delta
 	if phase_t <= 0.0:
@@ -184,7 +184,7 @@ func _update_chasers(delta: float) -> void:
 	chaser_t -= delta
 	var p = game.player
 	var most := stage + _diff() - 1   # やさしい: 0/1/2個  ふつう: 1/2/3個  むずかしい: 2/3/4個
-	if chaser_t > 0.0 or chasers.size() >= most or p.captured or p.frozen or stun > 0.0:
+	if chaser_t > 0.0 or chasers.size() >= most or p.spared() or p.frozen or stun > 0.0:
 		return
 	chaser_t = DIFF_CHASE_T[_diff()]
 	var a := randf() * TAU

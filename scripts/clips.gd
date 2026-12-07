@@ -2,7 +2,7 @@ extends RefCounted
 # タイムラインの動き (「自由な動き」): 時間に沿って関節の向きを決める「クリップ」を作り、場面に当てはめる。
 #  オプションの「タイムラインの動き…」の画面 (clip_editor.gd) で作る。モデルごとに user://clips.json に保存する。
 #
-#  1 つの組 (set) は { "clips": {名前: クリップ}, "slots": {場面: クリップの名前}, "witch": {"scale", "y", "aura"} }
+#  1 つの組 (set) は { "clips": {名前: クリップ}, "slots": {場面: クリップの名前}, "witch": {"scale", "y", "aura"}, "plant": {"scale", "y", "flower", "fy", "fz"} }
 #  クリップは { "len": 長さ (秒), "loop": くり返すか, "tracks": {トラック名: [[時間, x, y, z], ...]} }
 #    トラックは関節 (motion.gd の JOINTS) と、"body" (体全体の傾き)、"lift" (体の高さ。x だけ使う。メートル)。
 #    時間で並んだキーの間は、なめらかにつなぐ。キーのないトラックは動かさない (0)。
@@ -10,6 +10,8 @@ extends RefCounted
 #    歩き・横歩き は足どりに合わせて進む (1 歩の 1 周期がクリップの長さ)。そのほかは時間どおり。投げるは、投げる動きの間にクリップを 1 回通す。
 #  魔女の場面 (witch_*) は、魔女のモデル (witch_skin.gd) の動き。割り当てがない場面は、前の段階の場面 → ふだん → モデルの待機にもどる (witch_state_slot)。
 #  "witch" は、魔女のモデルにしたときの大きさ (scale)・高さ (y)・まわりの泡の大きさ (aura) の倍率。
+#  アルラウネの場面 (plant_*) は、アルラウネのモデル (plant_skin.gd) の動き。"plant" は、モデルの大きさ (scale)・高さ (y) と、
+#  下半身の花の大きさ (flower)・高さ (fy)・前後 (fz) の調整 (花はモデルではなく、コードで作った花)。
 #
 #  人から受け取った値でも壊れないように、読み込むときは範囲に収める。
 
@@ -27,11 +29,13 @@ const MIRROR := {"arm_r": "arm_l", "arm_l": "arm_r", "elbow_r": "elbow_l", "elbo
 # 場面 (画面に並べる順)
 const PLAYER_SLOTS := ["idle", "walk", "side", "struggle", "squeeze", "sleep", "float", "air", "throw"]
 const WITCH_SLOTS := ["witch_idle", "witch_cast", "witch_rage", "witch_final", "witch_stun"]
+const PLANT_SLOTS := ["plant_idle", "plant_cast", "plant_exposed"]
 const SLOT_NAMES := {
 	"idle": "待機 (立ち止まっている)", "walk": "歩き", "side": "横歩き (泡壁の細道)", "struggle": "もがき (泡の中)", "squeeze": "挟まれ",
 	"sleep": "昏睡 (眠っている)", "float": "浮遊", "air": "空中 (ジャンプ・落下)", "throw": "針を投げる",
 	"witch_idle": "魔女: ふだん", "witch_cast": "魔女: 技を使っているとき", "witch_rage": "魔女: 後半 (第2段階)",
 	"witch_final": "魔女: 最後 (第3段階)", "witch_stun": "魔女: 気絶 (バリアが解けたとき)",
+	"plant_idle": "アルラウネ: ふだん", "plant_cast": "アルラウネ: 技を使っているとき", "plant_exposed": "アルラウネ: むき出し (根を壊されたとき)",
 }
 const GAIT_SLOTS := ["walk", "side"]
 const LEN_MIN := 0.2
@@ -43,6 +47,7 @@ const LIFT_LIM := 1.0
 const WITCH_SCALE_MIN := 0.3
 const WITCH_SCALE_MAX := 3.0
 const WITCH_Y_LIM := 3.0
+const PLANT_Y_LIM := 3.0
 
 static var book: Dictionary = {}    # 保存名 -> 組 (標準から変えたモデルだけ)
 
@@ -51,8 +56,12 @@ static func witch_std() -> Dictionary:
 	return {"scale": 1.0, "y": 0.0, "aura": 1.0}
 
 
+static func plant_std() -> Dictionary:
+	return {"scale": 1.0, "y": 0.0, "flower": 1.0, "fy": 0.0, "fz": 0.0}
+
+
 static func empty_set() -> Dictionary:
-	return {"clips": {}, "slots": {}, "witch": witch_std()}
+	return {"clips": {}, "slots": {}, "witch": witch_std(), "plant": plant_std()}
 
 
 static func new_clip() -> Dictionary:
@@ -168,6 +177,20 @@ static func witch_state_slot(cset: Dictionary, state: String, stage: int) -> Str
 	return ""
 
 
+# アルラウネがいまの状態 (idle / cast / exposed) で使う場面。割り当てがなければ ふだん → なければ空 (ふだんのモデルの待機)
+static func plant_state_slot(cset: Dictionary, state: String) -> String:
+	var order: Array = []
+	if state == "exposed":
+		order.append("plant_exposed")
+	if state == "cast":
+		order.append("plant_cast")
+	order.append("plant_idle")
+	for s in order:
+		if not slot_clip(cset, s).is_empty():
+			return s
+	return ""
+
+
 # ---- 保存と読み込み ----
 
 static func _num(v, lo: float, hi: float, fallback: float) -> float:
@@ -221,13 +244,20 @@ static func from_data(data) -> Dictionary:
 	var sl = data.get("slots")
 	if sl is Dictionary:
 		for k in sl:
-			if (k in PLAYER_SLOTS or k in WITCH_SLOTS) and (out["clips"] as Dictionary).has(clean_name(sl[k])):
+			if (k in PLAYER_SLOTS or k in WITCH_SLOTS or k in PLANT_SLOTS) and (out["clips"] as Dictionary).has(clean_name(sl[k])):
 				out["slots"][String(k)] = clean_name(sl[k])
 	var w = data.get("witch")
 	if w is Dictionary:
 		out["witch"]["scale"] = _num(w.get("scale"), WITCH_SCALE_MIN, WITCH_SCALE_MAX, 1.0)
 		out["witch"]["y"] = _num(w.get("y"), -WITCH_Y_LIM, WITCH_Y_LIM, 0.0)
 		out["witch"]["aura"] = _num(w.get("aura"), WITCH_SCALE_MIN, WITCH_SCALE_MAX, 1.0)
+	var pl = data.get("plant")
+	if pl is Dictionary:
+		out["plant"]["scale"] = _num(pl.get("scale"), WITCH_SCALE_MIN, WITCH_SCALE_MAX, 1.0)
+		out["plant"]["y"] = _num(pl.get("y"), -PLANT_Y_LIM, PLANT_Y_LIM, 0.0)
+		out["plant"]["flower"] = _num(pl.get("flower"), WITCH_SCALE_MIN, WITCH_SCALE_MAX, 1.0)
+		out["plant"]["fy"] = _num(pl.get("fy"), -PLANT_Y_LIM, PLANT_Y_LIM, 0.0)
+		out["plant"]["fz"] = _num(pl.get("fz"), -PLANT_Y_LIM, PLANT_Y_LIM, 0.0)
 	return out
 
 
@@ -243,8 +273,12 @@ static func to_data(cset: Dictionary) -> Dictionary:
 			tracks[k] = keys
 		clips[nm] = {"len": snappedf(float(c["len"]), 0.001), "loop": bool(c["loop"]), "tracks": tracks}
 	var w: Dictionary = cset["witch"]
+	var pl: Dictionary = cset["plant"]
+	var pout := {}
+	for k in ["scale", "y", "flower", "fy", "fz"]:
+		pout[k] = snappedf(float(pl[k]), 0.0001)
 	return {"clips": clips, "slots": (cset["slots"] as Dictionary).duplicate(), "witch": {"scale": snappedf(float(w["scale"]), 0.0001),
-		"y": snappedf(float(w["y"]), 0.0001), "aura": snappedf(float(w["aura"]), 0.0001)}}
+		"y": snappedf(float(w["y"]), 0.0001), "aura": snappedf(float(w["aura"]), 0.0001)}, "plant": pout}
 
 
 static func load_book() -> void:

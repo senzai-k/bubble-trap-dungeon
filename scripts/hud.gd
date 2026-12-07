@@ -682,7 +682,9 @@ func _build_options() -> void:
 	var wspin := _spin("wall_wait", 60)
 	wspin.min_value = 1
 	_opt_row(g3, "迫る泡に挟まれる時間 (秒)", wspin, "迫るシャボン玉の部屋で挟まれたとき、入口へ戻されるまでの秒数 (はじめは 8 秒)")
+	_opt_choice(g3, "grip4", "手足をつかむ攻撃 (大の字)", ["あり", "なし"], "タコの足・アルラウネのツタが、4 本で両手両足をつかむ攻撃。「なし」では、体にまきつく攻撃になる")
 	opt_controls["wall_wait"] = wspin
+	_opt_choice(g3, "onslaught", "つかまっている間の敵の攻撃", ["ひかえる (ふつう)", "受けていない効果で", "おかまいなし"], "泡の中・拘束中・状態異常のときも攻めてくるか。「受けていない効果で」は、ついている効果の泡は撃たない。\n拘束の上に拘束は重ならない (泡・ガス・手足の泡が飛んでくる)")
 
 	# ---- 音量 ----
 	var g4: GridContainer = opt_pages[4]
@@ -700,6 +702,7 @@ func _build_options() -> void:
 	_opt_button(g5, "時間で動かす動き", "タイムラインの動き…", func() -> void: game.open_clips(true), "キーを打って、時間に沿った動きを作る。待機・攻撃・睡眠などの場面に当てはめる (魔女のモデルの大きさと動きもここ)")
 	_opt_button(g5, "表情", "表情の設定…", func() -> void: game.open_face(true), "場面ごとの表情を変える (表情の入った MMD / VRM / glb のモデル)")
 	_opt_button(g5, "大きさと泡", "泡のあわせ方…", func() -> void: game.open_fit(true), "モデルの大きさと、体につく泡 (手首・足首・粘着・ガムなど) の大きさ・位置・動きを、モデルごとに合わせる")
+	_opt_choice(g5, "pool_return", "見学中に泡だまりに落ちたら", ["近くの床へ運び戻す", "戻さない"], "ギャラリーと部屋づくりの「試しに遊ぶ」だけ。「戻さない」は泡だまりの表面にとどまり、ジャンプで床まで跳ね上がれる")
 	skin_labels.append(_center_label(o, "", 20, Color(1.0, 0.85, 0.95), 0.79, 0.0))
 	opt_char_note = skin_labels[skin_labels.size() - 1]
 

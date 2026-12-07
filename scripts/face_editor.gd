@@ -4,6 +4,7 @@ extends Control
 #  画面の枠 (背景) は hud.gd の _screen("face")。この Control はその上に乗せる。
 
 const FX = preload("res://scripts/fx.gd")
+const SharePanel = preload("res://scripts/share_panel.gd")
 const FaceBook = preload("res://scripts/face_book.gd")
 const FaceRig = preload("res://scripts/face_rig.gd")
 const PlayerScript = preload("res://scripts/player.gd")
@@ -43,6 +44,7 @@ var scroll: ScrollContainer
 var grid: GridContainer
 var rows: Array = []        # {name, box, slider, value}
 var back_button: Button
+var share: Control
 
 
 func _ready() -> void:
@@ -127,9 +129,18 @@ func _build_controls() -> void:
 	sits.add_theme_constant_override("separation", 8)
 	add_child(sits)
 	_place(sits, 548, 112, 1030, 44)
+	# 2 段め: 状態異常のときの表情 (専用の表があるときだけ使われる)
+	var sits2 := HBoxContainer.new()
+	sits2.add_theme_constant_override("separation", 8)
+	add_child(sits2)
+	_place(sits2, 548, 158, 1030, 44)
+	var tag := _text(sits2, "状態異常のとき:", 17, Color(0.8, 0.88, 1.0))
+	tag.custom_minimum_size = Vector2(130, 42)
+	tag.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	for s in FaceBook.SITUATIONS:
-		var b: Button = hud._button(sits, FaceBook.NAMES[s], 17, show_situation.bind(s))
-		b.custom_minimum_size = Vector2(172 if s == "over" else 135, 42)
+		var row: Control = sits2 if FaceBook.OVERLAYS.has(s) else sits
+		var b: Button = hud._button(row, FaceBook.NAMES[s], 17, show_situation.bind(s))
+		b.custom_minimum_size = Vector2(172 if s == "over" or s == "doze" else 135, 42)
 		b.toggle_mode = true
 		b.clip_text = true
 		sit_buttons[s] = b
@@ -137,7 +148,7 @@ func _build_controls() -> void:
 	var line := HBoxContainer.new()
 	line.add_theme_constant_override("separation", 30)
 	add_child(line)
-	_place(line, 548, 164, 1030, 34)
+	_place(line, 548, 208, 1030, 34)
 	own_box = _check("この場面だけの表情にする", _on_own)
 	line.add_child(own_box)
 	blink_box = _check("まばたきする", func(on: bool) -> void:
@@ -148,7 +159,7 @@ func _build_controls() -> void:
 	var fl := HBoxContainer.new()
 	fl.add_theme_constant_override("separation", 8)
 	add_child(fl)
-	_place(fl, 548, 206, 1030, 40)
+	_place(fl, 548, 248, 1030, 40)
 	for f in FILTERS:
 		var code: int = f[1]
 		var b: Button = hud._button(fl, f[0], 18, show_filter.bind(code))
@@ -168,7 +179,7 @@ func _build_controls() -> void:
 	scroll = ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(scroll)
-	_place(scroll, 548, 256, 1030, 470)
+	_place(scroll, 548, 296, 1030, 430)
 	grid = GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 24)
@@ -191,6 +202,14 @@ func _build_controls() -> void:
 	note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	back_button = hud._button(self, "もどる (ESC)", 26, func() -> void: game.open_face(false))
 	_place(back_button, 1316, 832, 260, 52)
+	# 設定の共有 (ほかのモデルからコピー / コード / ファイル)
+	var share_btn: Button = hud._button(self, "設定の共有…", 20, func() -> void: share.open_for("face"))
+	_place(share_btn, 1316, 782, 260, 42)
+	share = SharePanel.new()
+	share.game = game
+	share.hud = hud
+	share.on_applied = refresh
+	add_child(share)
 
 
 # いまのキャラクターの表情の一覧を作り直す
@@ -330,6 +349,8 @@ func refresh() -> void:
 		else:
 			empty_label.text = "このモデルには、動かせる表情が見つかりませんでした。\n(MMD の .pmx は頂点・材質・グループのモーフ、VRM は表情、glb はシェイプキーが使えます)"
 		note_label.text = ""
+	elif not has_own() and FaceBook.OVERLAYS.has(situation):
+		note_label.text = tr("専用の表情がないあいだは、そのときの場面 (泡がついた・泡の中など) の表情のままです。この状態になったときだけ変えるときは、上の「この場面だけの表情にする」を入れてください。")
 	elif not has_own():
 		var from: String = FaceBook.FALLBACK[situation]
 		while from != "normal" and not _sets().has(from):

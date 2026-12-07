@@ -143,7 +143,7 @@ func _process(delta: float) -> void:
 			position = lv.fly(position, move * delta, 0.5) if air else lv.slide(position, move * delta, 0.5)
 			position.y = maxf(0.0, lv.floor_h(position))
 			cd -= delta
-			if cd <= 0.0 and not p.captured and d < 14.0:
+			if cd <= 0.0 and not p.spared() and d < 14.0:
 				state = 1
 				t = WARN_T
 				game.sfx.play_at("charge", global_position, -4.0)
@@ -151,7 +151,7 @@ func _process(delta: float) -> void:
 			t -= delta
 			wand_bub.scale = Vector3.ONE * lerpf(0.12, 0.4, 1.0 - t / WARN_T)
 			if t <= 0.0:
-				if p.captured or p.frozen:
+				if p.spared() or p.frozen:
 					state = 0
 					cd = 2.0
 				else:

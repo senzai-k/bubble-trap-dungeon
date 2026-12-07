@@ -7,6 +7,8 @@ extends Node3D
 #          "snare" 足をとらえる: 足もとへすばやく伸びて、足首にからみつく。とらえられるとほとんど動けず、跳べない (連打でほどける)。
 #          "coil"  包みこみ: 複数本 (group) が別々の穴から伸びて、体のまわりをらせんにまく。側面で、いろいろな向きから押してくる。
 #                  輪の中にいると膜に挟まれた状態 (squeeze.gd の "coil") になり、押し返せないと泡に包まれる。
+#                  grip_limb が 0〜3 (右手・左手・右足・左足) のときは、体ではなくその手足首にまきつく。4 本そろうと大の字にされる (squeeze.gd の spread)。
+#                  巻きつく高さ・輪の大きさ・つかむ位置は、モーション設定の「触手の当て方」(motion.gd の tent)。
 #          "press" 包囲: 複数本 (group) が別々の穴から伸びて、上から・横から・斜めから、先についた泡で挟みこむ (スライムに囲まれたときのように)。
 #                  先に泡 (tip_bub) をつけて体を取りかこみ、そろうと膜に挟まれた状態 (squeeze.gd の "tangle") になる。
 #                  触手は、挟んでいる間も膜のうしろを追って押しつける。押し返せないと泡に包まれる。
@@ -15,6 +17,7 @@ extends Node3D
 
 const FX = preload("res://scripts/fx.gd")
 const Squeeze = preload("res://scripts/squeeze.gd")
+const Motion = preload("res://scripts/motion.gd")
 
 const SEGS := 26
 const BASE_DEPTH := 0.5       # 穴の底 (泡だまり) の水面より下から生える
@@ -48,6 +51,11 @@ const PRESS_DIST := 1.0       # "press": 泡が迫ってくる前の、体の中
 
 var game
 var boss
+var vine := false             # アルラウネの蔓 (緑で、虹色ではない)
+var preview := false          # モーション画面の見本 (ゲームなし。preview_grip() で形を決める)
+var preview_motion: Dictionary = {}
+var grip_limb := -1           # "coil": 0 右手 / 1 左手 / 2 右足 / 3 左足の手足首をつかむ (-1 は体にまきつく)
+var leg_root: Node3D = null   # 本体の足から伸びる触手 (近づいたときの絡めとり)。穴ではなく、この足のつけ根から出る (足は触手のあいだ隠れる)
 var action := "sweep"
 var kinds: Array = ["bind"]
 var tile: Node3D = null       # 崩れた床 (trapdoor.gd)
@@ -96,20 +104,18 @@ var sucker_mat: StandardMaterial3D
 
 
 func _ready() -> void:
+	if preview:
+		set_process(false)
+		_build_look()
+		return
 	add_to_group("boss_prop")
 	base_y = float(game.level.PIT_Y) - BASE_DEPTH
-	skin_mat = FX.bubble_mat(Color(0.95, 0.75, 1.0), 0.1, 0.02)
-	skin_mat.set_shader_parameter("rainbow", 1.0)
-	skin_mat.set_shader_parameter("alpha_base", 0.16)
-	skin_mat.set_shader_parameter("alpha_rim", 0.9)
-	skin_mat.set_shader_parameter("glow", 1.2)
-	sucker_mat = FX.mat(Color(1.0, 0.85, 0.93, 0.92), 0.25, 0.0, 0.5)
-	for i in SEGS:
-		segs.append(FX.mesh(self, FX.sphere(1.0, 14), skin_mat))
-	for i in 6:
-		suckers.append(FX.mesh(self, FX.sphere(0.1, 8), sucker_mat))
-	for i in SEGS + 1:
-		pts.append(Vector3.ZERO)
+	if leg_root != null:
+		base_y = leg_root.global_position.y - global_position.y
+		leg_root.visible = false
+		rise = 1.0
+		state = "aim"
+	_build_look()
 	var p = game.player
 	var pp: Vector3 = p.global_position
 	match action:
@@ -146,16 +152,66 @@ func _ready() -> void:
 			add_child(tip_bub)
 		"coil":
 			r_tip = 0.2
-			hx_rho = RHO_FAR
-			hx_y0 = 0.12 + 0.34 * float(slot)
+			hx_rho = _far_rho()
+			hx_y0 = 0.12 + (0.55 if leg_root != null else 0.34) * float(slot) + _tent("coil_y") * 0.01 * _body_k()
 			hx_y1 = hx_y0 + 0.95
 			hx_turns = 1.1
+			if grip_limb >= 0:
+				r_tip = 0.15
+				hx_turns = 1.7
 			hx_sgn = 1.0 if slot % 2 == 0 else -1.0
 			hx_c = to_local(Vector3(pp.x, 0.0, pp.z))
 	_compute()
 
 
+# 見た目の部品 (節と吸盤・葉)
+func _build_look() -> void:
+	skin_mat = FX.bubble_mat(Color(0.95, 0.75, 1.0), 0.1, 0.02)
+	skin_mat.set_shader_parameter("rainbow", 1.0)
+	skin_mat.set_shader_parameter("alpha_base", 0.16)
+	skin_mat.set_shader_parameter("alpha_rim", 0.9)
+	skin_mat.set_shader_parameter("glow", 1.2)
+	sucker_mat = FX.mat(Color(1.0, 0.85, 0.93, 0.92), 0.25, 0.0, 0.5)
+	if vine:
+		# 蔓: 緑の半透明。吸盤のかわりに、ところどころに桃色のつぼみ
+		skin_mat = FX.bubble_mat(Color(0.5, 0.9, 0.4), 0.55, 0.02)
+		skin_mat.set_shader_parameter("rainbow", 0.0)
+		skin_mat.set_shader_parameter("alpha_base", 0.42)
+		skin_mat.set_shader_parameter("alpha_rim", 0.95)
+		skin_mat.set_shader_parameter("glow", 0.45)
+		skin_mat.set_shader_parameter("alpha_base", 0.9)       # ツタは、ほぼ中身のつまった緑
+		sucker_mat = FX.mat(Color(0.42, 0.74, 0.34), 0.6)
+	for i in SEGS:
+		segs.append(FX.mesh(self, FX.sphere(1.0, 14), skin_mat))
+	for i in 6:
+		# ツタは吸盤のかわりに、まっすぐな茎のところどころに葉をつける (ボコボコさせない)
+		suckers.append(FX.mesh(self, FX.sphere(1.0 if vine else 0.1, 8), sucker_mat))
+	for i in SEGS + 1:
+		pts.append(Vector3.ZERO)
+
+
+# モーション画面の見本: 手足首 (grip) にまきついた形にする。このノードは触手の根もと
+func preview_grip(grip: Vector3, limb: int, tm: float) -> void:
+	action = "coil"
+	grip_limb = limb
+	state = "hold"
+	rise = 1.0
+	grow = 1.0
+	t = tm
+	base_y = 0.0
+	r_tip = 0.15
+	hx_turns = 1.7
+	hx_sgn = 1.0 if limb % 2 == 0 else -1.0
+	var lp := to_local(grip)
+	hx_c = Vector3(lp.x, 0.0, lp.z)
+	hx_y0 = lp.y - 0.15
+	hx_y1 = lp.y + 0.15
+	_compute()
+
+
 func _exit_tree() -> void:
+	if leg_root != null and is_instance_valid(leg_root):
+		leg_root.visible = true
 	if tile != null and is_instance_valid(tile):
 		tile.release_hold(2.5)
 	if game != null and game.player != null and game.player.snare_by == self:
@@ -176,6 +232,37 @@ func _yaw_to(world: Vector3) -> float:
 
 func _dir(y: float) -> Vector3:
 	return Vector3(-sin(y), 0.0, -cos(y))
+
+
+# モーション設定の「触手の当て方」の値 (単位は motion.gd の TENT_KEYS の説明)
+func _tent(key: String) -> float:
+	if preview:
+		return Motion.tent(preview_motion, key)
+	if game == null or game.player == null:
+		return float(Motion.TENT_STD[key])
+	return Motion.tent(game.player.motion, key)
+
+
+func _body_k() -> float:
+	return game.player.size_scale if game != null and game.player != null else 1.0
+
+
+# 輪の半径 (はじめ・押しつけきったとき)。手足首をつかむときは小さい輪
+func _far_rho() -> float:
+	return (0.34 if grip_limb >= 0 else RHO_FAR) * _tent("coil_r") * 0.01
+
+
+func _near_rho() -> float:
+	return (0.17 if grip_limb >= 0 else RHO_NEAR) * _tent("coil_r") * 0.01
+
+
+# 手足首をつかむとき: 輪の中心と高さを、いまの手足首に合わせる
+func _grip_follow() -> void:
+	var gp: Vector3 = game.player.tent_grip(grip_limb)
+	var lp := to_local(gp)
+	hx_c = Vector3(lp.x, 0.0, lp.z)
+	hx_y0 = lp.y - 0.15
+	hx_y1 = lp.y + 0.15
 
 
 func _helix() -> bool:
@@ -231,6 +318,8 @@ func _press_path(u: float) -> Vector3:
 func _compute() -> void:
 	var shift := (1.0 - rise) * (ARM_Y - base_y + 0.8)
 	if _helix():
+		if grip_limb >= 0 and action == "coil" and state != "sink" and not preview:
+			_grip_follow()
 		_update_ring()
 		for i in SEGS + 1:
 			var u := minf(float(i) / float(SEGS), grow)
@@ -248,8 +337,10 @@ func _compute() -> void:
 			var d := _dir(ys)
 			var perp := Vector3(cos(ys), 0.0, -sin(ys))
 			var wob := 0.3 if state == "act" else 1.0
+			if vine:
+				wob *= 0.25      # ツタは、まっすぐのびる
 			var wave := sin(t * 2.6 + s * 7.0) * 0.2 * s * wob
-			y += sin(t * 3.1 + s * 5.0) * 0.08 * s
+			y += sin(t * 3.1 + s * 5.0) * 0.08 * s * (0.3 if vine else 1.0)
 			pts[i] = Vector3(0, y, 0) + d * rr + perp * wave
 	var span := maxf(grow, 0.3) if _helix() else 1.0
 	for i in SEGS:
@@ -259,21 +350,40 @@ func _compute() -> void:
 		var ln := seg_dir.length()
 		var mid := (a + b) * 0.5
 		var sm := minf(1.0, (float(i) + 0.5) / float(SEGS) / span)
-		var r := lerpf(0.5, r_tip, pow(sm, 0.85))
+		var r := lerpf(0.3 if preview else 0.5, r_tip, pow(sm, 0.85))
+		if vine:
+			r = lerpf(0.17, 0.075, sm)       # 細くて、太さがほぼ一定のツタ
 		var m: MeshInstance3D = segs[i]
 		if ln < 0.001:
 			m.scale = Vector3.ONE * 0.001
 			continue
 		var upv := Vector3.UP if absf(seg_dir.normalized().y) < 0.97 else Vector3.RIGHT
 		var basis := Basis.looking_at(seg_dir.normalized(), upv).scaled_local(Vector3(r, r, ln * 0.62 + r * 0.25))
+		if vine:
+			basis = Basis.looking_at(seg_dir.normalized(), upv).scaled_local(Vector3(r, r, ln * 0.58 + r * 0.9))
 		m.transform = Transform3D(basis, mid)
+	if vine:
+		# 葉: ところどころに、左右ちがいに
+		for k in suckers.size():
+			var li := clampi(int(float(SEGS) * (0.14 + 0.13 * float(k)) * (1.0 if not _helix() else span)), 0, SEGS - 1)
+			var la: Vector3 = pts[li]
+			var lb: Vector3 = pts[mini(li + 1, SEGS)]
+			var dv: Vector3 = (lb - la).normalized() if lb.distance_to(la) > 0.001 else Vector3.UP
+			var out := dv.cross(Vector3.UP)
+			if out.length() < 0.1:
+				out = Vector3.RIGHT
+			out = out.normalized() * (1.0 if k % 2 == 0 else -1.0)
+			var lsm := minf(1.0, float(li) / float(SEGS) / span)
+			var lf := suckers[k] as Node3D
+			lf.transform = Transform3D(Basis.looking_at(out + dv * 0.5 + Vector3.UP * 0.25, Vector3.UP).scaled_local(Vector3(0.18, 0.035, 0.4)), (la + lb) * 0.5 + out * lerpf(0.17, 0.075, lsm) * 0.9)
+			lf.visible = float(li) / float(SEGS) <= maxf(grow, 0.3) + 0.001 if _helix() else true
 	# 吸盤: 先に近い節の、下がわ
-	for k in suckers.size():
+	for k in (0 if vine else suckers.size()):
 		var idx := mini(SEGS - 1, int(float(SEGS) * (0.5 + 0.07 * float(k)) * (1.0 if not _helix() else span)))
 		var a2: Vector3 = pts[idx]
 		var b2: Vector3 = pts[mini(idx + 1, SEGS)]
 		var sm2 := minf(1.0, float(idx) / float(SEGS) / span)
-		(suckers[k] as Node3D).position = (a2 + b2) * 0.5 + Vector3(0, -lerpf(0.5, r_tip, pow(sm2, 0.85)) * 0.8, 0)
+		(suckers[k] as Node3D).position = (a2 + b2) * 0.5 + Vector3(0, -lerpf(0.3 if preview else 0.5, r_tip, pow(sm2, 0.85)) * 0.8, 0)
 	var glow := clampf(prime, 0.0, 1.0)
 	sucker_mat.emission_enabled = true
 	sucker_mat.emission_energy_multiplier = 0.3 + glow * 3.5
@@ -291,11 +401,15 @@ func _compute() -> void:
 func _update_ring() -> void:
 	if action != "coil":
 		return
+	if preview:
+		hx_rho = lerpf(_far_rho(), _near_rho(), 0.75)
+		return
 	if sq != null and is_instance_valid(sq) and not sq.done:
 		var turn := 1.0 if slot % 2 == 0 else -1.0
-		hx_rho = lerpf(RHO_FAR, RHO_NEAR, clampf(sq.press, 0.0, 1.0)) + sq.jig * 0.7 + sq.sway * turn
+		var kick := 0.4 if grip_limb >= 0 else 1.0
+		hx_rho = lerpf(_far_rho(), _near_rho(), clampf(sq.press, 0.0, 1.0)) + (sq.jig * 0.7 + sq.sway * turn) * kick
 	else:
-		hx_rho = RHO_FAR if not released else hx_rho
+		hx_rho = _far_rho() if not released else hx_rho
 
 
 # 先 (世界座標)
@@ -355,7 +469,7 @@ func _aim_time() -> float:
 			return SHOOT_AIM
 		"snare":
 			return SNARE_AIM
-	return COIL_AIM
+	return 0.2 if leg_root != null else COIL_AIM
 
 
 func _sink_total() -> float:
@@ -394,7 +508,8 @@ func _aim(delta: float, p, pp: Vector3) -> void:
 			hx_c = hx_c.lerp(to_local(Vector3(pp.x, 0.0, pp.z)), minf(1.0, delta * 9.0))
 			grow = 0.3 + 0.04 * sin(t * 9.0)
 		"coil", "press":
-			hx_c = hx_c.lerp(to_local(Vector3(pp.x, 0.0, pp.z)), minf(1.0, delta * 5.0))
+			if grip_limb < 0:
+				hx_c = hx_c.lerp(to_local(Vector3(pp.x, 0.0, pp.z)), minf(1.0, delta * 5.0))
 			grow = 0.3 + 0.04 * sin(t * 7.0 + float(slot))
 
 
@@ -463,7 +578,7 @@ func _act(delta: float, p, pp: Vector3) -> void:
 			if st >= SNARE_LUNGE + 0.05:
 				_catch_feet(p, pp)
 		"coil", "press":
-			if st < COIL_T * COIL_LOCK:
+			if st < COIL_T * COIL_LOCK and grip_limb < 0:
 				hx_c = hx_c.lerp(to_local(Vector3(pp.x, 0.0, pp.z)), minf(1.0, delta * 4.0))
 			grow = lerpf(0.3, 1.0, clampf(st / COIL_T, 0.0, 1.0))
 			if st >= COIL_T and not ready_to_close:
@@ -545,7 +660,7 @@ func _try_close_coil() -> void:
 	group["done"] = true
 	var p = game.player
 	var pp: Vector3 = p.global_position
-	var centre := to_global(hx_c)
+	var centre := to_global(hx_c) if grip_limb < 0 else pp
 	for m in members:
 		m.resolved = true
 	var near := Vector2(pp.x - centre.x, pp.z - centre.z).length() < COIL_HIT and pp.y < maxf(game.level.floor_h(pp), 0.0) + 1.2
@@ -577,6 +692,20 @@ func _try_close_coil() -> void:
 			for m in mine:
 				if is_instance_valid(m):
 					m.released = true}
+	if grip_limb >= 0:
+		props["spread"] = true
+		# 大の字にされるときは、つかんでいる本体のほうを向く。包まれるときは、本体が大きなシャボン玉を吹きつける
+		if boss != null and is_instance_valid(boss):
+			var face: Vector3 = boss.global_position - pp
+			face.y = 0.0
+			if face.length() > 0.1:
+				var fy := atan2(-face.x, -face.z)
+				p.face_yaw = fy
+				props["yaw"] = fy
+			if boss.has_method("shoot_wrap_bubble"):
+				props["wrap_shot"] = Callable(boss, "shoot_wrap_bubble")
+		props["wrap_msg"] = "むぎゅうぅ… 触手に両腕と両足をつかまれて、大の字のまま シャボン玉の中に包み込まれてしまった!"
+		props["free_msg"] = "ぷるんっ! つかんだ触手を振りほどいて、抜け出した!"
 	if press_mode:
 		# 上・横・斜めの触手の先の泡に、四方八方から挟まれる (膜の向きは、触手の番号の順)
 		var by_slot: Array = members.duplicate()
@@ -597,6 +726,8 @@ func _try_close_coil() -> void:
 			m.released = false
 		if press_mode:
 			game.message("むぎゅっ! 上からも横からも斜めからも、触手の先の泡がぎゅうぎゅうに迫ってくる! 連打で押し返せ!  (抵抗しないと泡に包まれる)", 3.0)
+		elif grip_limb >= 0:
+			game.message("むぎゅっ! 触手に両腕と両足をつかまれて、大の字にされた! 連打で振りほどけ!  (抵抗しないと泡に包まれる)", 3.0)
 		else:
 			game.message("むぎゅっ! 触手が体にぐるぐる巻きついて、あちこちから押してくる! 連打で押し返せ!  (抵抗しないと泡に包まれる)", 3.0)
 	else:

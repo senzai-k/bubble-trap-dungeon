@@ -218,7 +218,7 @@ func _process(delta: float) -> void:
 		(w["mat"] as StandardMaterial3D).albedo_color.a = 0.85 * clampf((WAVE_MAX - r) / 3.0, 0.0, 1.0)
 		if not w["hit"] and inside and d > before and d <= r:
 			var feet: float = pp.y - global_position.y
-			if feet < WAVE_JUMP and not p.captured and not p.frozen:
+			if feet < WAVE_JUMP and not p.spared() and not p.frozen:
 				w["hit"] = true
 				p.hit_by_bubble(w["kind"], 11.0, rel / maxf(d, 0.01))
 		if r >= WAVE_MAX:

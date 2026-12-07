@@ -1,6 +1,6 @@
 extends Node3D
 # シャボンタコの体 (中ボス octo_boss.gd が使う)。半透明のまるい頭・目 (顔は目だけ)・墨のかわりに泡を吐く管 (漏斗)・
-# 8本の足と吸盤を作って動かす。体の向きは -Z が前、漏斗は後ろ (+Z)。
+# 8本の足と吸盤を作って動かす。体の向きは -Z が前。漏斗は正面の目の下にあり、泡を吐く・吐き出すときだけ出る (funnel_hold)。
 #  build(大きさ, 色, 虹色か) のあと、持ち主が毎フレーム animate() を呼ぶ。
 #  足の動き (leg_mode): rest 立ち止まり / walk 歩く / raise 前の足を高くあげる / umbrella 飛びかかり (足をひろげる) /
 #                       flop 倒れて動けない / hold 取り込み中 (その場で、ゆっくり足ぶみ) / spin 足をひろげて回る
@@ -25,6 +25,9 @@ var sucker_mat: StandardMaterial3D
 var mouth: Marker3D          # 口の位置 (見えない目印。泡を吐くときの出どころ)
 var siphon: Node3D
 var siphon_tip_node: Marker3D
+var funnel_amount := 0.0     # 漏斗の出ぐあい (0 で頭の中、1 で出きる)
+var funnel_t := 0.0          # あと何秒、漏斗を出しておくか
+var squint := false          # 取り込んでいる間は、目を細めてごきげん (中泡スライムと同じ)
 var eyes: Array = []
 var legs: Array = []         # {"root": Node3D, "segs": Array[Node3D], "angle": float, "cur": Array[Vector2], "suckers": Array}
 var t := 0.0
@@ -74,10 +77,10 @@ func build(mult: float, tint: Color, rainbow: bool) -> void:
 	mouth = Marker3D.new()
 	mouth.position = Vector3(0, -0.3, -HEAD_RX * 0.95)
 	head.add_child(mouth)
-	# 漏斗 (墨のかわりに、泡を吹き出す管。頭のうしろ)
+	# 漏斗 (墨のかわりに、泡を吹き出す管。正面の目の下。ふだんは頭の中にしまってあり、攻撃の瞬間だけ出る)
 	siphon = Node3D.new()
-	siphon.position = Vector3(0, -0.5, HEAD_RX * 0.78)
-	siphon.rotation.x = deg_to_rad(68.0)
+	siphon.position = Vector3(0, -0.5, -HEAD_RX * 0.8)
+	siphon.rotation.x = deg_to_rad(-98.0)
 	head.add_child(siphon)
 	var tube_mat := FX.mat(tint.lerp(Color(0.5, 0.2, 0.6), 0.45).lightened(0.1), 0.35, 0.0, 0.25)
 	tube_mat.albedo_color.a = 0.78
@@ -87,6 +90,8 @@ func build(mult: float, tint: Color, rainbow: bool) -> void:
 	siphon_tip_node = Marker3D.new()
 	siphon_tip_node.position = Vector3(0, 0.78, 0)
 	siphon.add_child(siphon_tip_node)
+	siphon.scale = Vector3.ONE * 0.001
+	siphon.visible = false
 	# 足
 	for i in LEGS:
 		var a := TAU * float(i) / float(LEGS) + TAU / 16.0
@@ -175,6 +180,16 @@ func animate(delta: float, mode: String, tm: float, raised: Array, move: float =
 	head.position.y = HEAD_Y + s * 0.06 * shake_amount
 	head.scale = Vector3(1.0 - s * 0.025 * shake_amount, 1.0 + s * 0.035 * shake_amount, 1.0 - s * 0.025 * shake_amount)
 	head.rotation = Vector3(s2 * 0.02 * shake_amount, 0, sin(tm * 3.1) * 0.015 * shake_amount)
+	# 漏斗: 出す時間のあいだだけ、頭の中から出てくる
+	funnel_t = maxf(0.0, funnel_t - delta)
+	funnel_amount = move_toward(funnel_amount, 1.0 if funnel_t > 0.0 else 0.0, delta * 7.0) if delta > 0.0 else funnel_amount
+	siphon.visible = funnel_amount > 0.02
+	siphon.scale = Vector3.ONE * maxf(funnel_amount, 0.001)
+	# 取り込んでいる間は、目を細める
+	var want_eye := Vector3(0.75, 0.1, 0.3) if squint else Vector3.ONE
+	for e in eyes:
+		var eye: Node3D = e
+		eye.scale = eye.scale.lerp(want_eye, minf(1.0, delta * 10.0)) if delta > 0.0 else want_eye
 	# 吸盤の光
 	var pr := prime_amount
 	sucker_mat.albedo_color = Color(1.0, 0.85, 0.93, 0.92).lerp(Color(prime_color.r, prime_color.g, prime_color.b, 1.0), pr)
@@ -216,12 +231,27 @@ func siphon_tip() -> Vector3:
 	return siphon_tip_node.global_position
 
 
-# 後ろ (漏斗の向き。水平)
+# 後ろ (水平)
 func back_dir() -> Vector3:
 	var b := global_transform.basis * Vector3(0, 0, 1)
 	b.y = 0.0
 	return b.normalized()
 
 
+# 前 (漏斗の向き。水平)
+func front_dir() -> Vector3:
+	return -back_dir()
+
+
+# 漏斗を、しばらく (sec 秒) 出しておく。now なら、すぐに出きった状態にする
+func funnel_hold(sec: float, now: bool = false) -> void:
+	funnel_t = maxf(funnel_t, sec)
+	if now:
+		funnel_amount = 1.0
+		siphon.visible = true
+		siphon.scale = Vector3.ONE
+
+
+# 泡の出どころ: 漏斗の先 (しまっているときは、目の下の顔の面)
 func mouth_pos() -> Vector3:
-	return mouth.global_position
+	return siphon_tip_node.global_position

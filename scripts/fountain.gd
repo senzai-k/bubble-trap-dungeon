@@ -55,6 +55,7 @@ func _ready() -> void:
 		drops.append({"node": b, "a": randf() * TAU, "r": randf_range(0.14, 0.52), "u": i / 9.0, "base": b.scale})
 
 	light = OmniLight3D.new()
+	light.add_to_group("scene_light")
 	light.light_color = WATER
 	light.light_energy = 1.1
 	light.omni_range = 6.0

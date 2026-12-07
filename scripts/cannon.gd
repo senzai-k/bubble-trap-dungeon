@@ -134,7 +134,7 @@ func _sense(delta: float, p) -> void:
 			fired += 1
 			game.sfx.play_at("blub", global_position, -2.0)
 		return
-	if sense_cd > 0.0 or p.captured or p.frozen:
+	if sense_cd > 0.0 or p.spared() or p.frozen:
 		return
 	var rel: Vector3 = p.global_position - global_position
 	var along := rel.dot(dir)

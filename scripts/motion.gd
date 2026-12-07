@@ -19,11 +19,11 @@ extends RefCounted
 const PATH := "user://motions.json"
 const STANDARD_KEY := "__standard__"   # 標準の体の保存名
 
-const KINDS := ["idle", "walk", "side", "struggle", "squeeze"]
-const KIND_NAMES := {"idle": "待機", "walk": "歩き", "side": "横歩き", "struggle": "もがき", "squeeze": "挟まれ"}
+const KINDS := ["idle", "walk", "side", "struggle", "squeeze", "spread"]
+const KIND_NAMES := {"idle": "待機", "walk": "歩き", "side": "横歩き", "struggle": "もがき", "squeeze": "挟まれ", "spread": "大の字"}
 const GAIT_KINDS := ["walk", "side"]          # 歩幅に合わせて動くもの (freq は歩幅に対する倍率)
 const SIDE_STRIDE := 3.4                      # 横歩きの歩幅 (進んだ距離に対する位相の進み。歩きは 1.9)
-const PUSH_KINDS := ["struggle", "squeeze"]   # 連打で動きが変わるもの
+const PUSH_KINDS := ["struggle", "squeeze", "spread"]   # 連打で動きが変わるもの
 const JOINTS := ["arm_r", "arm_l", "elbow_r", "elbow_l", "leg_r", "leg_l", "knee_r", "knee_l", "spine", "head"]
 const JOINT_NAMES := {"arm_r": "右腕", "arm_l": "左腕", "elbow_r": "右ひじ", "elbow_l": "左ひじ", "leg_r": "右足",
 	"leg_l": "左足", "knee_r": "右ひざ", "knee_l": "左ひざ", "spine": "背骨", "head": "頭"}
@@ -35,6 +35,18 @@ const PRESETS := ["standard", "calm", "big", "limp"]
 const PRESET_NAMES := {"standard": "標準", "calm": "おとなしい", "big": "大きく動く", "limp": "ぐったり"}
 
 const BODY_STD := Vector3(0.3, 0.5, 0.25)
+# 触手の当て方 (オクトパスの触手・アルラウネの蔓。ステージの触手も本体の触手も同じ設定を見る)
+#  coil_y: 巻きつく高さのずらし (cm。+ で上へ) / coil_r: 巻きつく輪の大きさ (%) / hand: 腕をつかむ位置 (%。100 で手首、小さいほど肩に近い) / foot: 足をつかむ位置 (%。100 で足首)
+const TENT_LIMBS := ["rh", "lh", "rf", "lf"]     # 右腕・左腕・右足・左足 (それぞれ pos = 腕や足のどこをつかむか % / x y z = ずらす cm。右・上・前が +)
+const TENT_KEYS := ["coil_y", "coil_r", "rh_pos", "rh_x", "rh_y", "rh_z", "lh_pos", "lh_x", "lh_y", "lh_z", "rf_pos", "rf_x", "rf_y", "rf_z", "lf_pos", "lf_x", "lf_y", "lf_z"]
+const TENT_STD := {"coil_y": 0.0, "coil_r": 100.0, "rh_pos": 100.0, "rh_x": 0.0, "rh_y": 0.0, "rh_z": 0.0, "lh_pos": 100.0, "lh_x": 0.0, "lh_y": 0.0, "lh_z": 0.0, "rf_pos": 100.0, "rf_x": 0.0, "rf_y": 0.0, "rf_z": 0.0, "lf_pos": 100.0, "lf_x": 0.0, "lf_y": 0.0, "lf_z": 0.0}
+const TENT_RANGE := {"coil_y": [-60.0, 60.0], "coil_r": [50.0, 170.0], "rh_pos": [0.0, 130.0], "rh_x": [-80.0, 80.0], "rh_y": [-80.0, 80.0], "rh_z": [-80.0, 80.0], "lh_pos": [0.0, 130.0], "lh_x": [-80.0, 80.0], "lh_y": [-80.0, 80.0], "lh_z": [-80.0, 80.0], "rf_pos": [0.0, 130.0], "rf_x": [-80.0, 80.0], "rf_y": [-80.0, 80.0], "rf_z": [-80.0, 80.0], "lf_pos": [0.0, 130.0], "lf_x": [-80.0, 80.0], "lf_y": [-80.0, 80.0], "lf_z": [-80.0, 80.0]}
+# スキンの中心位置のずれ (cm。x: 右 / y: 上 / z: 前)。中心が体の真ん中からずれているモデルを、ゲームの当たり・泡・触手の中心に合わせる
+const CENTER_KEYS := ["x", "y", "z"]
+const CENTER_STD := {"x": 0.0, "y": 0.0, "z": 0.0, "size": 100.0}
+const CENTER_RANGE := 600.0     # 中心のずれは ±6m まで (原点が大きくずれたモデルがある)
+const SIZE_MIN := 5.0           # モデルだけの大きさ (%)。泡や当たりは変わらない
+const SIZE_MAX := 500.0
 const ANGLE_MAX := PI           # 角度の上限
 const FREQ_MAX := 30.0
 
@@ -88,6 +100,50 @@ const SQUEEZE_STD := {
 	"head":    {"base": Vector3(0.05, 0, 0), "wave": Vector3(0, 0.2, 0), "freq": 6.0, "idle": Vector3(0.08, 0.15, 0), "idle_freq": 0.9},
 }
 
+# スキンの中心位置のずれ (m。モデルの向きで x: 右 / y: 上 / -z: 前)
+static func center(motion: Dictionary) -> Vector3:
+	var c = motion.get("center", CENTER_STD)
+	if not (c is Dictionary):
+		return Vector3.ZERO
+	return Vector3(float(c.get("x", 0.0)), float(c.get("y", 0.0)), -float(c.get("z", 0.0))) * 0.01
+
+
+# モデルだけの大きさ (1.0 = 読み込んだまま)
+static func skin_size(motion: Dictionary) -> float:
+	var c = motion.get("center", CENTER_STD)
+	if not (c is Dictionary):
+		return 1.0
+	return clampf(float(c.get("size", 100.0)), SIZE_MIN, SIZE_MAX) * 0.01
+
+
+# 手足をつかむ触手 1 本の、位置のずれ (m。体の向きでの座標。前は -Z)
+static func limb_offset(motion: Dictionary, i: int) -> Vector3:
+	var l: String = TENT_LIMBS[clampi(i, 0, 3)]
+	return Vector3(tent(motion, l + "_x"), tent(motion, l + "_y"), -tent(motion, l + "_z")) * 0.01
+
+
+# 触手の当て方の 1 項目の値 (単位は上の説明のとおり)
+static func tent(motion: Dictionary, key: String) -> float:
+	var t = motion.get("tentacle", TENT_STD)
+	if not (t is Dictionary):
+		return float(TENT_STD[key])
+	return float(t.get(key, TENT_STD[key]))
+
+
+# 膜に挟まれる大の字: 両腕を斜め上にひろげ、足もひろげて、触手に引かれているすがた
+const SPREAD_STD := {
+	"arm_r":   {"base": Vector3(0.05, 0, 2.05), "push": Vector3(0, 0, 0.18), "wave": Vector3(0.12, 0, 0.08), "freq": 9.0, "idle": Vector3(0.04, 0, 0.05), "idle_freq": 1.3},
+	"arm_l":   {"base": Vector3(0.05, 0, -2.05), "push": Vector3(0, 0, -0.18), "wave": Vector3(-0.12, 0, -0.08), "freq": 9.0, "idle": Vector3(-0.04, 0, -0.05), "idle_freq": 1.3},
+	"leg_r":   {"base": Vector3(0.0, 0, 0.62), "push": Vector3(0, 0, 0.1), "wave": Vector3(0.1, 0, 0.05), "freq": 8.0},
+	"leg_l":   {"base": Vector3(0.0, 0, -0.62), "push": Vector3(0, 0, -0.1), "wave": Vector3(0.1, 0, -0.05), "freq": 8.0},
+	"elbow_r": {"base": Vector3(0.12, 0, 0), "push": Vector3(-0.1, 0, 0), "wave": Vector3(0.1, 0, 0), "freq": 9.0},
+	"elbow_l": {"base": Vector3(0.12, 0, 0), "push": Vector3(-0.1, 0, 0), "wave": Vector3(0.1, 0, 0), "freq": 9.0},
+	"knee_r":  {"base": Vector3(-0.08, 0, 0), "wave": Vector3(-0.1, 0, 0), "freq": 8.0},
+	"knee_l":  {"base": Vector3(-0.08, 0, 0), "wave": Vector3(-0.1, 0, 0), "freq": 8.0},
+	"spine":   {"base": Vector3(-0.08, 0, 0), "idle": Vector3(0, 0.06, 0.03), "idle_freq": 1.1, "wave": Vector3(0, 0.08, 0), "freq": 7.0},
+	"head":    {"base": Vector3(-0.1, 0, 0), "wave": Vector3(0, 0.15, 0), "freq": 6.0, "idle": Vector3(0.05, 0.1, 0), "idle_freq": 0.8},
+}
+
 static var book: Dictionary = {}    # 保存名 -> 組 (標準から変えたモデルだけ)
 
 
@@ -102,7 +158,7 @@ static func _entry(src: Dictionary, kind: String) -> Dictionary:
 
 # 標準の、1 つの動き (idle / walk / struggle) の表
 static func std_kind(kind: String) -> Dictionary:
-	var table: Dictionary = {"idle": IDLE_STD, "walk": WALK_STD, "side": SIDE_STD, "struggle": STRUGGLE_STD, "squeeze": SQUEEZE_STD}[kind]
+	var table: Dictionary = {"idle": IDLE_STD, "walk": WALK_STD, "side": SIDE_STD, "struggle": STRUGGLE_STD, "squeeze": SQUEEZE_STD, "spread": SPREAD_STD}[kind]
 	var out := {}
 	for j in JOINTS:
 		out[j] = _entry(table.get(j, {}), kind)
@@ -110,7 +166,7 @@ static func std_kind(kind: String) -> Dictionary:
 
 
 static func defaults() -> Dictionary:
-	return {"idle": std_kind("idle"), "walk": std_kind("walk"), "side": std_kind("side"), "struggle": std_kind("struggle"), "squeeze": std_kind("squeeze"), "body": BODY_STD}
+	return {"idle": std_kind("idle"), "walk": std_kind("walk"), "side": std_kind("side"), "struggle": std_kind("struggle"), "squeeze": std_kind("squeeze"), "spread": std_kind("spread"), "body": BODY_STD, "tentacle": TENT_STD.duplicate(), "center": CENTER_STD.duplicate()}
 
 
 # その瞬間の関節の角度 {関節: Vector3}
@@ -249,6 +305,16 @@ static func to_data(motion: Dictionary) -> Dictionary:
 		out[kind] = kd
 	var b: Vector3 = motion["body"]
 	out["body"] = [snappedf(b.x, 0.0001), snappedf(b.y, 0.0001), snappedf(b.z, 0.0001)]
+	var td := {}
+	for k in TENT_KEYS:
+		td[k] = snappedf(tent(motion, k), 0.01)
+	out["tentacle"] = td
+	var cd := {}
+	var cm = motion.get("center", CENTER_STD)
+	for k in CENTER_KEYS:
+		cd[k] = snappedf(float(cm.get(k, 0.0)) if cm is Dictionary else 0.0, 0.01)
+	cd["size"] = snappedf(skin_size(motion) * 100.0, 0.01)
+	out["center"] = cd
 	return out
 
 
@@ -274,6 +340,22 @@ static func from_data(data) -> Dictionary:
 			if d.get("half") is bool:
 				e["half"] = d["half"]
 	out["body"] = _vec(data.get("body"), out["body"], TAU)
+	var tdata = data.get("tentacle")
+	if tdata is Dictionary:
+		for k in TENT_KEYS:
+			var r: Array = TENT_RANGE[k]
+			out["tentacle"][k] = _num(tdata.get(k), float(r[0]), float(r[1]), float(TENT_STD[k]))
+		# 前の版の「腕をつかむ位置・足をつかむ位置」(左右一緒) は、両側に引きつぐ
+		for i in 4:
+			var old := "hand" if i < 2 else "foot"
+			var key: String = TENT_LIMBS[i] + "_pos"
+			if tdata.has(old) and not tdata.has(key):
+				out["tentacle"][key] = _num(tdata.get(old), 0.0, 130.0, 100.0)
+	var cdata = data.get("center")
+	if cdata is Dictionary:
+		for k in CENTER_KEYS:
+			out["center"][k] = _num(cdata.get(k), -CENTER_RANGE, CENTER_RANGE, 0.0)
+		out["center"]["size"] = _num(cdata.get("size"), SIZE_MIN, SIZE_MAX, 100.0)
 	return out
 
 

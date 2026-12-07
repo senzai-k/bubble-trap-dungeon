@@ -45,7 +45,7 @@ func _process(delta: float) -> void:
 	age += delta
 	var p = game.player
 	var pc: Vector3 = p.global_position + Vector3(0, 0.95 * p.size_scale, 0)
-	if homing > 0.0 and age < homing_time and not p.captured:
+	if homing > 0.0 and age < homing_time and not p.spared():
 		var sp := vel.length()
 		var want := (pc - global_position).normalized() * sp
 		vel = vel.lerp(want, clampf(homing * delta, 0.0, 1.0))

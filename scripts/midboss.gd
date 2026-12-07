@@ -181,7 +181,7 @@ func _process(delta: float) -> void:
 				game.sfx.play_at("snip", global_position, 2.0)
 				if p.invuln <= 0.0:
 					p.knock(to.normalized() * 9.0 + Vector3(0, 3.0, 0), 0.4)
-			if not p.captured and not p.frozen:
+			if not p.spared() and not p.frozen:
 				phase_t -= delta
 				if phase_t <= 0.0:
 					_next_attack()

@@ -7,6 +7,7 @@ extends Control
 #  画面の枠 (背景) は hud.gd の _screen("fit")。この Control はその上に乗せる。
 
 const FX = preload("res://scripts/fx.gd")
+const SharePanel = preload("res://scripts/share_panel.gd")
 const Fit = preload("res://scripts/fit.gd")
 const PlayerScript = preload("res://scripts/player.gd")
 
@@ -28,6 +29,7 @@ const ROWS := [
 const HINTS := {
 	"cap": "全身を包む大きな泡。大きさと位置を変えて、モデルが泡からはみ出したり、泡の中で浮いたりするのを直せます。(標準は半径 1.3 m)",
 	"wrist": "泡の手錠。両手がつかまると、ふくらんで泡のグローブになります。位置は手首が基準です。",
+	"wristb": "両足が大泡 (足の泡玉) のとき、腕の構えが変わって手首の泡の位置がずれるモデル向けです。大きさと位置だけを変えられます (色や 1 つずつの調整は「手首」のものを使います)。標準のままなら「手首」と同じです。",
 	"ankle": "泡の足かせ。両足がつかまると、足の泡玉 (別の項目) になります。位置は足首が基準です。",
 	"legball": "両足の足かせでできる、足全体を包む泡玉。",
 	"sticky": "ひじ・ひざ・手首・足首・胴にぺたりと貼りつく、ねばつく泡。位置は体の各部分が基準です。",
@@ -73,6 +75,7 @@ var progress_row: HBoxContainer
 var progress_slider: HSlider
 var progress_value: Label
 var back_button: Button
+var share: Control
 var part_scroll: ScrollContainer
 var part_grid: GridContainer
 var part_buttons: Array = []
@@ -231,6 +234,14 @@ func _build_controls() -> void:
 	note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	back_button = hud._button(self, "もどる (ESC)", 26, func() -> void: game.open_fit(false))
 	_place(back_button, 1316, 832, 260, 52)
+	# 設定の共有 (ほかのモデルからコピー / コード / ファイル)
+	var share_btn: Button = hud._button(self, "設定の共有…", 20, func() -> void: share.open_for("fit"))
+	_place(share_btn, 1316, 782, 260, 42)
+	share = SharePanel.new()
+	share.game = game
+	share.hud = hud
+	share.on_applied = refresh
+	add_child(share)
 
 
 # 1 つ 1 つの泡を選ぶ・足す・消す・色を変える
@@ -462,7 +473,7 @@ func refresh() -> void:
 # 泡の 1 つ 1 つを選ぶボタンの並びと、その下の操作
 func _part_short(i: int) -> String:
 	match group:
-		"wrist", "ankle":
+		"wrist", "wristb", "ankle":
 			return tr("右") if i == 0 else tr("左")
 		"sticky":
 			if i < 8:
@@ -511,6 +522,9 @@ func _refresh_parts() -> void:
 	at_row.visible = sel_kind == "extra"
 	if sel_kind == "extra":
 		at_pick.select(maxi(0, Fit.EXTRA_AT.find(String(extras[sel_i]["at"]))))
+	var pos_only := Fit.POS_ONLY.has(group)
+	color_pick.get_parent().visible = not pos_only
+	add_button.visible = not pos_only
 	add_button.disabled = extras.size() >= Fit.EXTRA_MAX
 	add_button.text = tr("泡を足す (%d / %d)") % [extras.size(), Fit.EXTRA_MAX]
 	_sync_color()
@@ -587,7 +601,7 @@ func _on_at(i: int) -> void:
 
 # 足した泡の、はじめの場所と大きさ (泡の種類ごとに、見える場所へ)
 const EXTRA_START := {
-	"wrist": ["arm_r", Vector3(0, -0.4, 0), 0.12], "ankle": ["leg_r", Vector3(0, -0.5, 0), 0.12], "legball": ["body", Vector3(0.2, 0.3, 0), 0.14],
+	"wrist": ["arm_r", Vector3(0, -0.4, 0), 0.12], "wristb": ["arm_r", Vector3(0, -0.4, 0), 0.12], "ankle": ["leg_r", Vector3(0, -0.5, 0), 0.12], "legball": ["body", Vector3(0.2, 0.3, 0), 0.14],
 	"sticky": ["body", Vector3(0.2, 1.0, -0.2), 0.12], "heavy": ["leg_r", Vector3(0.05, -0.5, 0), 0.06], "ring": ["body", Vector3(0.5, 0.8, 0), 0.12],
 	"head": ["body", Vector3(0.25, 1.7, 0), 0.12], "confuse": ["body", Vector3(0.2, 1.9, 0), 0.08], "hypno": ["body", Vector3(0.2, 1.75, 0), 0.08],
 	"allure": ["body", Vector3(0.25, 1.9, 0), 0.1], "sleep": ["body", Vector3(0.25, 1.8, 0), 0.08], "gum": ["body", Vector3(0.2, 0.6, -0.4), 0.15],
@@ -714,9 +728,9 @@ func _on_preview_input(event: InputEvent) -> void:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			dragging = event.pressed
 		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			cam_dist = maxf(1.6, cam_dist * 0.9)
+			cam_dist = maxf(0.45, cam_dist * 0.88)
 		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			cam_dist = minf(6.0, cam_dist / 0.9)
+			cam_dist = minf(9.0, cam_dist / 0.88)
 	elif event is InputEventMouseMotion and dragging:
 		cam_yaw -= event.relative.x * 0.012
 
@@ -758,6 +772,7 @@ func _process(delta: float) -> void:
 	elif group == "gum" or group == "nose":
 		doll.preview_group(group, progress)
 	doll.preview_pose("struggle" if group == "cap" else "idle", t, 0.6 if group == "cap" else 1.0, group == "cap")
+	doll.preview_stance(group, t)
 	doll._animate_bubbles(delta)
 	var center := Vector3(0, 0.92, 0)
 	cam.position = center + Vector3(sin(cam_yaw) * cam_dist, 0.25, -cos(cam_yaw) * cam_dist)

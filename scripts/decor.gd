@@ -30,6 +30,7 @@ func _ready() -> void:
 			FX.mesh(self, FX.sphere(0.26, 14), glow, Vector3(0, 1.95, 0))
 			_add_bit(rng, Vector3(0, 1.95, 0), 0.5, 0.3, 0.02)
 			var light := OmniLight3D.new()
+			light.add_to_group("scene_light")
 			light.light_color = Color(1.0, 0.88, 0.7)
 			light.light_energy = 1.6
 			light.omni_range = 8.0

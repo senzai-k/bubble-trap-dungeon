@@ -201,7 +201,7 @@ func _process(delta: float) -> void:
 			position = lv.slide(position, mv * delta, 1.5)
 			if d > 24.0 or not lv.los(aim_point(), pp + Vector3(0, 1, 0)):
 				cd = maxf(cd, 0.6)
-			if not p.captured and not p.frozen:
+			if not p.spared() and not p.frozen:
 				cd -= delta
 				if cd <= 0.0:
 					_next_attack(d)
@@ -271,8 +271,8 @@ func _process(delta: float) -> void:
 			if drop_t <= 0.0:
 				drop_t = 0.36 if enraged() else 0.45
 				_bomb(p)
-			if mt <= 0.0 or p.captured:
-				if enraged() and not p.captured:
+			if mt <= 0.0 or p.spared():
+				if enraged() and not p.spared():
 					# 急降下: プレイヤーのいる場所に印をつけて、少し後に突っこんでくる
 					mode = "dive"
 					mt = 1.0

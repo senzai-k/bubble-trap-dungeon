@@ -5,11 +5,16 @@ extends RefCounted
 
 const PATH := "user://faces.json"
 
-const SITUATIONS := ["normal", "status", "bubble", "squeeze", "swallow", "sleep", "over"]
+const SITUATIONS := ["normal", "status", "bubble", "squeeze", "swallow", "sleep", "over", "hypno", "allure", "sleepy", "doze"]
 const NAMES := {"normal": "ふだん", "status": "泡がついた", "bubble": "泡の中", "squeeze": "挟まれ",
-	"swallow": "丸呑み", "sleep": "ねむり", "over": "ゲームオーバー"}
+	"swallow": "丸呑み", "sleep": "ねむり", "over": "ゲームオーバー",
+	"hypno": "催眠", "allure": "魅了", "sleepy": "眠気", "doze": "うとうと催眠"}
 # その場面の表がないときに使う場面
-const FALLBACK := {"status": "normal", "bubble": "status", "squeeze": "bubble", "swallow": "bubble", "sleep": "status", "over": "bubble", "normal": ""}
+const FALLBACK := {"status": "normal", "bubble": "status", "squeeze": "bubble", "swallow": "bubble", "sleep": "status", "over": "bubble", "normal": "",
+	"hypno": "status", "allure": "status", "sleepy": "status", "doze": "sleep"}
+# 状態異常の場面: 専用の表があるときだけ、そのときの場面 (ふだん・泡がついた・泡の中) より先に使う。
+# なければ何も変わらない (「泡の中」の催眠や魅了も、専用の表があればその表情になる)
+const OVERLAYS := ["hypno", "allure", "sleepy", "doze"]
 
 static var book: Dictionary = {}      # キャラクターのキー -> 1 人ぶん
 static var persist := false           # 自動テスト中は読み書きしない
@@ -69,6 +74,12 @@ static func weights_for(e: Dictionary, situation: String) -> Dictionary:
 			return sets[s]
 		s = FALLBACK.get(s, "")
 	return {}
+
+
+# その場面に、専用の表があるか
+static func has_set(e: Dictionary, situation: String) -> bool:
+	var sets = e.get("sets", {})
+	return sets is Dictionary and sets.has(situation)
 
 
 # どの場面かで使っている表情の名前 (先にメッシュを用意しておくため)

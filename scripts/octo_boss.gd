@@ -11,7 +11,6 @@ extends Node3D
 
 const FX = preload("res://scripts/fx.gd")
 const OctoBody = preload("res://scripts/octo_body.gd")
-const Squeeze = preload("res://scripts/squeeze.gd")
 const PitTentacle = preload("res://scripts/pit_tentacle.gd")
 
 const MAX_HP := 58
@@ -30,6 +29,8 @@ const LEAP_T := 1.0
 const LEAP_H := 4.0
 const LAND_R := 3.7          # 着地点からこの中にいると覆われる
 const STUN_T := 2.0
+const STUN_CHANCE := 0.5     # 飛びかかりを外したあと、弱点をさらして倒れる割合 (そうでなければ、すぐに足を伸ばして絡めとりにくる)
+const GRAB_REACH := 11.5     # 足が絡めとりに伸びる距離 (遠くから撃っていても届く)
 const SPIN_REACH := 6.0      # 回る薙ぎ払いが届く距離
 const WARN_T := 0.9          # 床がひび割れてから崩れるまで (赤く光る)
 const COLOR := Color(0.92, 0.7, 1.0)
@@ -59,6 +60,8 @@ var marker: MeshInstance3D = null
 var spin_phase := "tele"
 var spin_hit := false
 var raised: Array = []
+var grab_spread := false       # 今回の絡めとりは、両腕と両足をつかんで大の字にする (足 4 本)
+var grab_tents: Array = []     # 近づいたとき、足から伸びて絡めとる触手 (全部消えたら、次の攻撃へ)
 var open_dir_now := Vector3.BACK
 var open_t := 0.0
 var move_amount := 0.0
@@ -142,10 +145,10 @@ func _process(delta: float) -> void:
 			var f: Callable = queue[i][1]
 			queue.remove_at(i)
 			f.call()
-	if not p.captured:
+	if not p.spared():
 		swallow_cd = maxf(0.0, swallow_cd - delta)
 	# ステージの仕掛け: 泡だまりから触手が出る (本体の動きとは別に、ときどき)
-	if not p.captured and not p.frozen and mode != "hold":
+	if not p.spared() and not p.frozen and mode != "hold":
 		pit_t -= delta
 		if pit_t <= 0.0:
 			_pit_attack()
@@ -161,7 +164,15 @@ func _process(delta: float) -> void:
 					move_amount = 1.0
 			var w := sin(t * 3.0) * 0.03
 			squash = squash.lerp(Vector2(1.0 + w, 1.0 - w), minf(1.0, delta * 6.0))
-			if not p.captured and not p.frozen:
+			if not grab_tents.is_empty():
+				var alive := false
+				for g in grab_tents:
+					if is_instance_valid(g) and not g.is_queued_for_deletion():
+						alive = true
+				if not alive:
+					grab_tents.clear()
+					phase_t = 2.4
+			if not p.spared() and not p.frozen:
 				phase_t -= delta
 				if phase_t <= 0.0:
 					_next_attack(d)
@@ -227,12 +238,15 @@ func _next_attack(d: float) -> void:
 	var options: Array = [0, 1]
 	if d < 8.0:
 		options.append(2)
-	if d < 5.5:
+	if d < GRAB_REACH:
 		options.append(3)
-		options.append(3)
+	if d < 6.5 or d > 8.0:
+		options.append(3)        # 近づいてきた相手にも、離れて撃っている相手にも、足を伸ばす
 	if enraged():
 		options.append(1)
 	options.erase(last_attack)
+	if game.player.captured:
+		options = [0, 2]         # 泡の中の相手 (「つかまっている間の敵の攻撃」): 飛びかかり・絡めとりはしない
 	var pick: int = options[randi() % options.size()]
 	last_attack = pick
 	match pick:
@@ -251,6 +265,7 @@ func _start_spit() -> void:
 	mode = "spit"
 	var n := 9 if enraged() else 7
 	mt = 0.8 + n * 0.1 + 0.4
+	body.funnel_hold(mt)           # 漏斗は、泡を吐いているあいだだけ出す
 	game.sfx.play_at("charge", global_position, 3.0)
 	for i in n:
 		var k := float(i) / float(n - 1)
@@ -301,13 +316,18 @@ func _land(pp: Vector3) -> void:
 	var near := Vector2(pp.x - global_position.x, pp.z - global_position.z).length() < LAND_R and pp.y < position.y + 2.6
 	if near and swallow_cd <= 0.0 and try_swallow():
 		return
-	mode = "stun"
-	mt = STUN_T
 	swallow_cd = 0.8
 	if near:
 		swallow_cd = 2.0     # 泡の盾などではじかれた
-	else:
+		mode = "stun"
+		mt = STUN_T
+	elif randf() < STUN_CHANCE:
+		mode = "stun"
+		mt = STUN_T
 		game.message("シャボンオクトパスは、ぺたんと倒れて目を回している! 今だ!", 2.5)
+	else:
+		# 弱点はさらさず、すぐに足を伸ばして絡めとりにくる
+		_start_grab()
 
 
 func _update_marker(u: float) -> void:
@@ -383,40 +403,93 @@ func _start_grab() -> void:
 	mode = "grab"
 	mt = 0.9
 	var dir: Vector3 = game.player.global_position - global_position
-	raised = body.legs_toward(dir, 2)
+	grab_spread = game.opt("grip4") == 0 and randf() < (0.55 if enraged() else 0.4)
+	raised = body.legs_toward(dir, 4 if grab_spread else 2)
 	game.sfx.play_at("charge", global_position, 3.0)
 
 
 func _grab_snap(d: float) -> void:
 	var p = game.player
+	var legs_up: Array = raised.duplicate()
 	raised = []
 	var pp: Vector3 = p.global_position
-	var near: bool = d < 5.4 and not p.captured and not p.frozen and p.invuln <= 0.0 and pp.y < position.y + 2.5
+	var near: bool = d < GRAB_REACH and not p.captured and not p.frozen and p.invuln <= 0.0 and pp.y < position.y + 2.5
 	if not near:
 		_idle(1.6)
 		return
-	var out := Vector3(pp.x - global_position.x, 0, pp.z - global_position.z).normalized()
-	var axis := Vector3(-out.z, 0, out.x)
+	# 足の2本が、そのまま伸びて体にからみつく (ステージの触手の「巻きつき」と同じ動き)。
+	#  ときどき 4 本で、両腕と両足をつかんで大の字にする (grab_spread)
 	var pool: Array = game.bubble_kinds("boss", BOSS_KINDS)
-	var kinds: Array = []
-	for i in 2:
-		kinds.append(pool[randi() % pool.size()] if not pool.is_empty() else "bind")
-	var cols: Array = []
-	for k in kinds:
-		cols.append(FX.kind_color(k).lerp(Color.WHITE, 0.4))
-	var s := Squeeze.make(game, "sides", Vector3(pp.x, maxf(game.level.floor_h(pp), 0.0), pp.z), {
-		"axis": axis, "colors": cols, "kinds": kinds, "yaw": p.face_yaw, "power": 20.0, "ease": 0.9,
-		"wrap_msg": "むぎゅうぅ… 太い足に両側から挟まれて、シャボン玉の中に包み込まれてしまった!",
-		"free_msg": "ぷるんっ! 足を押し返して、すき間から抜け出した!",
-		"on_end": func(_result: String) -> void: _idle(2.4)})
-	FX.pop(game.level, pp + Vector3(0, 1.0, 0), Color(1.0, 0.85, 0.95), 0.9)
+	var ks: Array = []
+	for i in 3:
+		ks.append(pool[randi() % pool.size()] if not pool.is_empty() else "bind")
+	var grp := {"members": [], "total": 2, "done": false}
+	var lv = game.level
+	var slot := 0
+	var spread := grab_spread and legs_up.size() >= 4
+	if spread:
+		# 手足首ごとに、いちばん近い足をあてる (交差しないように)
+		var free: Array = legs_up.duplicate()
+		var assigned: Array = []
+		for limb in 4:
+			var gp: Vector3 = p.tent_grip(limb)
+			var best := 0
+			var best_d := INF
+			for k in free.size():
+				var dd: float = (body.legs[free[k]]["root"] as Node3D).global_position.distance_to(gp)
+				if dd < best_d:
+					best_d = dd
+					best = k
+			assigned.append(free[best])
+			free.remove_at(best)
+		legs_up = assigned
+	for li in legs_up:
+		var root: Node3D = body.legs[li]["root"]
+		var n: Node3D = PitTentacle.new()
+		n.set("game", game)
+		n.set("boss", self)
+		n.set("action", "coil")
+		n.set("kinds", ks)
+		n.set("group", grp)
+		n.set("slot", slot)
+		n.set("leg_root", root)
+		if spread:
+			n.set("grip_limb", slot)     # 右手・左手・右足・左足の順に、手足首をつかむ
+		var rp: Vector3 = root.global_position
+		n.position = Vector3(rp.x, maxf(lv.floor_h(rp), 0.0), rp.z)
+		lv.add_child(n)
+		(grp["members"] as Array).append(n)
+		grab_tents.append(n)
+		slot += 1
+	grp["total"] = (grp["members"] as Array).size()
+	FX.pop(lv, pp + Vector3(0, 1.0, 0), Color(1.0, 0.85, 0.95), 0.9)
 	game.sfx.play_at("blub", pp, 3.0)
-	if p.start_squeeze(s):
-		mode = "idle"
-		phase_t = 99.0       # 挟んでいる間は、次の攻撃をしない (終わると決まる)
-		game.message("むぎゅっ! 太い足に挟まれた! 連打で押し返せ!  (抵抗しないと泡に包まれる)", 3.0)
-	else:
-		_idle(2.0)
+	mode = "idle"
+	phase_t = 99.0       # からみついている間は、次の攻撃をしない (全部消えると決まる)
+
+
+# 手足をつかんだ触手の膜が閉じるとき: 口 (漏斗) から大きなシャボン玉を吹きつけて、閉じ込める (squeeze.gd の wrap_shot)
+func shoot_wrap_bubble(sq) -> void:
+	var p = game.player
+	var to: Vector3 = p.global_position - global_position
+	to.y = 0.0
+	if to.length() > 0.1:
+		rotation.y = atan2(-to.x, -to.z)
+	body.funnel_hold(1.4, true)
+	var from: Vector3 = body.mouth_pos()
+	var goal: Vector3 = p.global_position + Vector3(0, 0.95, 0)
+	var dur := 0.85
+	var bub := FX.bubble(0.35, COLOR, 0.4, 0.05)
+	game.level.add_child(bub)
+	bub.global_position = from
+	var tw := bub.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(bub, "global_position", goal, dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tw.tween_property(bub, "scale", Vector3.ONE * 3.2, dur)
+	tw.chain().tween_callback(bub.queue_free)
+	game.sfx.play_at("charge", from, 2.0)
+	game.message("シャボンオクトパスが、大きなシャボン玉を吹きつけてきた!", 2.5)
+	sq.shot_t = dur
 
 
 # ---- 丸呑み ----
@@ -446,7 +519,7 @@ func _hold(delta: float) -> void:
 	if open_t <= 0.0:
 		open_t = 0.6
 		open_dir_now = _open_dir()
-	var want := atan2(open_dir_now.x, open_dir_now.z)
+	var want := atan2(-open_dir_now.x, -open_dir_now.z)
 	rotation.y = lerp_angle(rotation.y, want, minf(1.0, delta * 2.0))
 	var w := sin(t * 3.0) * 0.015
 	squash = squash.lerp(Vector2(1.0 + w, 1.0 - w), minf(1.0, delta * 6.0))
@@ -457,7 +530,8 @@ func spit(broke: bool = false) -> void:
 	if not p.swallowed or p.swallower != self:
 		return
 	var dir := _open_dir()
-	rotation.y = atan2(dir.x, dir.z)
+	rotation.y = atan2(-dir.x, -dir.z)     # 正面 (漏斗) を、開いた向きへ
+	body.funnel_hold(0.9, true)
 	p.global_position = exit_point()
 	var say := tr("ずぼっ! もがいてタコの頭から抜け出した! …けれど、シャボン玉に包まれたままだ!") if broke \
 		else tr("ぷしゅーっ! タコの墨を出す管から、シャボン玉に包まれて吹き出された!")
@@ -488,11 +562,11 @@ func exit_point() -> Vector3:
 
 func _open_dir() -> Vector3:
 	var lv = game.level
-	var back: Vector3 = body.back_dir()
-	var best: Vector3 = back
+	var front: Vector3 = body.front_dir()
+	var best: Vector3 = front
 	var best_score := -1.0
 	for i in 12:
-		var dir: Vector3 = back.rotated(Vector3.UP, TAU * i / 12.0)
+		var dir: Vector3 = front.rotated(Vector3.UP, TAU * i / 12.0)
 		var run := 0.0
 		for s in range(1, 9):
 			if lv.blocked_at(global_position + dir * float(s) * 1.0, 0.8):
@@ -603,15 +677,19 @@ func _pit_attack() -> void:
 		options.append("coil")
 		options.append("press")
 		options.append("snare")
+		if game.opt("grip4") == 0:
+			options.append("grip")
 	if last_pit != "":
 		options.erase(last_pit)
 	if p.captured or p.snare_t > 0.0 or _snared_now():
 		options.erase("snare")
 		options.erase("coil")
 		options.erase("press")
+		options.erase("grip")
 	if n > 0:
-		options.erase("coil")    # 包みこみ・包囲は、ほかの触手がいない間だけ
+		options.erase("coil")    # 包みこみ・包囲・大の字は、ほかの触手がいない間だけ
 		options.erase("press")
+		options.erase("grip")
 	if options.is_empty():
 		return
 	var pp: Vector3 = p.global_position
@@ -663,6 +741,29 @@ func _do_pit(kind: String, pp: Vector3) -> bool:
 			for i in ring.size():
 				_crack(ring[i], "coil", {"group": grp, "slot": i})
 			last_pit = "coil"
+			_pit_hint()
+			return true
+		"grip":
+			if game.opt("grip4") != 0:
+				return false
+			var ring3 := _ring_tiles(pp, 4)
+			if ring3.size() < 4:
+				return false
+			var grp3 := {"members": [], "total": 4, "done": false}
+			# 手足首ごとに、いちばん近い穴をあてる (触手が交差しないように)
+			var free3: Array = ring3.duplicate()
+			for limb in 4:
+				var gp: Vector3 = p.tent_grip(limb)
+				var bi := 0
+				var bd := INF
+				for k in free3.size():
+					var dd: float = game.level.center(free3[k]).distance_to(gp)
+					if dd < bd:
+						bd = dd
+						bi = k
+				_crack(free3[bi], "coil", {"group": grp3, "slot": limb, "grip_limb": limb})
+				free3.remove_at(bi)
+			last_pit = "grip"
 			_pit_hint()
 			return true
 		"press":
@@ -737,6 +838,7 @@ func _animate(delta: float) -> void:
 			leg_mode = "hold"
 	body.shake_amount = move_toward(body.shake_amount, 1.0 if mode == "hold" else 0.0, delta * 3.0)
 	body.prime_amount = move_toward(body.prime_amount, 1.0 if mode == "grab" or mode == "windup" else 0.0, delta * 3.0)
+	body.squint = mode == "hold"
 	body.flash_amount = flash
 	body.animate(delta, leg_mode, t, raised, move_amount)
 

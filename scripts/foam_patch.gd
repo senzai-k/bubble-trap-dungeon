@@ -7,7 +7,7 @@ extends Node3D
 const FX = preload("res://scripts/fx.gd")
 
 const RADIUS := 1.75         # 泡沼の広さ
-const LIFE := 22.0           # 残る秒数
+const LIFE := 22.0           # 残る秒数 (標準。life で変えられる)
 const FADE := 2.5            # 最後のこの秒数で、しぼんで消える
 const GROW := 0.35           # 落ちてから広がりきるまで
 const ARC_H := 3.0           # 飛ぶ山の高さ
@@ -17,6 +17,7 @@ var game
 var from := Vector3.ZERO     # 飛びはじめる位置
 var to := Vector3.ZERO       # 落ちる位置 (床)
 var flight := 1.3            # 飛んでいる時間
+var life := LIFE             # 残る秒数 (アルラウネの花の爆弾は長い)
 var age := 0.0
 var landed := false
 var glob: Node3D = null
@@ -53,7 +54,7 @@ func covers(pos: Vector3) -> bool:
 # いまの広がり (0〜1)
 func _size() -> float:
 	var t := age - flight
-	return minf(clampf(t / GROW, 0.0, 1.0), clampf((LIFE - t) / FADE, 0.0, 1.0))
+	return minf(clampf(t / GROW, 0.0, 1.0), clampf((life - t) / FADE, 0.0, 1.0))
 
 
 func _process(delta: float) -> void:
@@ -65,7 +66,7 @@ func _process(delta: float) -> void:
 		if u >= 1.0:
 			_land()
 		return
-	if age - flight >= LIFE:
+	if age - flight >= life:
 		queue_free()
 		return
 	var k := maxf(_size(), 0.01)

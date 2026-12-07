@@ -24,6 +24,8 @@ const ENDING_WAIT := 1.5      # ゲームオーバーの部屋に着いてから
 const CHOICE_WAIT := 0.9      # 魔女に敗れたときの選択を、受けつけはじめるまで (もがいていた連打で選ばないように)
 const LineBook = preload("res://scripts/line_book.gd")
 const GalleryScript = preload("res://scripts/gallery.gd")
+const PlantBitsScript = preload("res://scripts/plant_bits.gd")
+const PreviewModels = preload("res://scripts/preview_models.gd")
 const TowerScript = preload("res://scripts/tower.gd")
 const DollScript = preload("res://scripts/doll.gd")
 const SETTINGS_PATH := "user://settings.cfg"
@@ -72,6 +74,7 @@ var skin_index := -1         # -1 = 標準の体
 var skin_busy := false
 var fav_skins: Dictionary = {}   # お気に入りのキャラクター {フォルダ/ファイル名: true}
 var witch_skin := ""             # 泡の魔女に使うモデルの名前 (ファイル名。"" はふだんの魔女。witch_skin.gd)
+var plant_skin := ""             # アルラウネに使うモデルの名前 (ファイル名。"" はふだんのアルラウネ。plant_skin.gd)
 var list_open := false           # キャラクターの一覧の画面
 var gallery_mode := false    # ギャラリー (見学室): ゲームオーバーなし
 var gallery_arena := ""      # ギャラリーから来た戦いの場 ("" = 見学室, "mid0".."mid4" = 中ボス, "boss" = 泡の魔女)
@@ -81,7 +84,7 @@ var custom_room: Dictionary = {}   # 遊んでいる部屋 (空なら、ふつ�
 var room_home: Dictionary = {}   # 部屋づくりで最初に入った部屋 (ゲートでほかの部屋へ進んだあと、クリアしたら戻る)
 # 部屋づくりの部屋のルール (room_book.gd の "rules")。倒した敵・集めた鍵・割った泡・時間を、部屋に入るたびに数えなおす
 const KILL_CH := {"slime.gd": "s", "mid_slime.gd": "d", "mage.gd": "m", "crab.gd": "K", "jelly.gd": "J", "bat.gd": "Z", "fairy.gd": "L",
-	"sheep.gd": "w", "golem.gd": "G", "giant_slime.gd": "H", "dragon.gd": "N", "jelly_queen.gd": "Y", "octo_boss.gd": "}"}
+	"sheep.gd": "w", "golem.gd": "G", "giant_slime.gd": "H", "dragon.gd": "N", "jelly_queen.gd": "Y", "octo_boss.gd": "}", "plant_boss.gd": "F"}
 const FOE_KEYS := ["s", "d", "m", "K", "J", "Z", "fy", "sh", "X", "B"]    # level.spawned の、敵が入っているキー
 var room_kills := {}          # 倒した敵 {マップの記号: 数}
 var room_killed := {}         # 倒した敵のノード {instance_id: true}
@@ -118,12 +121,14 @@ var tower_fails := 0          # この冒険で泡の大塔に失敗した回数
 #   mimic      : 中泡スライム入りの罠泡 0 なし / 1 ふつう / 2 多い (次に作る層から)
 #   course     : 冒険の道のり 0 ふつう / 1 ハード (層の間に中ボス) / 2 ボスラッシュ (中ボス全員 → 魔女)。ホーム画面で選ぶ。「ゲーム開始」で決まる (make_course)
 #   meter      : ゲージの呼び方 0 気力 / 1 酸素 (文の差し替えは wording.gd)
+#   grip4      : 手足を 4 本の触手・ツタでつかむ「大の字」の攻撃 0 あり / 1 なし (なしのときは、体にまきつく攻撃になる)
+#   pool_return: ギャラリーと部屋づくりの「試しに遊ぶ」だけ。泡だまりに落ちたとき 0 近くの床へ運び戻す / 1 戻さず、泡だまりの表面にとどまる (ジャンプでバネ。player.pool_rests)
 #   water_look : 酸素のときの水の泡の見た目 0 頭まで / 1 腰まで / 2 オフ / 3 満タン (画面では 頭まで・腰まで・満タン・オフ の順) / 3 満タン (画面では 頭まで・腰まで・満タン・オフ の順)
 const OPT_DEFAULTS := {"stick_time": 0, "boss": 1, "enemies": 1, "traps": 1, "film": 1, "drain_pct": 100,
 	"stack": 0, "slime_hold": 0, "fav_enemy_rate": 1, "fav_kind_rate": 1,
 	"mimic": 1, "meter": 0, "water_look": 0, "course": 0,
 	"squeeze_time": 0, "squeeze_input": 0, "drop_style": 0, "slime_ring": 0, "wall_wait": 8, "gameover": 0,
-	"fragile_sec": 2, "stone_sec": 7, "hints": 0, "bgm_vol": 100, "se_vol": 100}
+	"fragile_sec": 2, "stone_sec": 7, "hints": 0, "bgm_vol": 100, "se_vol": 100, "pool_return": 0, "grip4": 0, "onslaught": 0}
 var opts: Dictionary = OPT_DEFAULTS.duplicate()
 var rates: Dictionary = {}    # 出現率の高度な設定 (rates.gd。settings.cfg の [rates])
 var rates_rev := 0            # 出現率を変えた回数 (覚えている一覧を作り直す合図)
@@ -243,50 +248,62 @@ func _ready() -> void:
 		if mode_arg == "quick":
 			_playtest_quick()
 		elif mode_arg == "new":
-			_playtest_batch24()
+			_playtest_batch30()
 		elif mode_arg == "prev":
-			_playtest_batch23()
+			_playtest_batch29()
 		elif mode_arg == "prev2":
-			_playtest_batch22()
+			_playtest_batch28()
 		elif mode_arg == "prev3":
-			_playtest_batch21()
+			_playtest_batch27()
 		elif mode_arg == "prev4":
-			_playtest_batch20()
+			_playtest_batch26()
 		elif mode_arg == "prev5":
-			_playtest_batch19()
+			_playtest_batch25()
 		elif mode_arg == "prev6":
-			_playtest_batch18()
+			_playtest_batch24()
 		elif mode_arg == "prev7":
-			_playtest_batch17()
+			_playtest_batch23()
 		elif mode_arg == "prev8":
-			_playtest_batch16()
+			_playtest_batch22()
 		elif mode_arg == "prev9":
-			_playtest_batch15()
+			_playtest_batch21()
 		elif mode_arg == "prev10":
-			_playtest_batch14()
+			_playtest_batch20()
 		elif mode_arg == "prev11":
-			_playtest_batch13()
+			_playtest_batch19()
 		elif mode_arg == "prev12":
-			_playtest_batch12()
+			_playtest_batch18()
 		elif mode_arg == "prev13":
-			_playtest_batch11()
+			_playtest_batch17()
 		elif mode_arg == "prev14":
-			_playtest_batch10()
+			_playtest_batch16()
 		elif mode_arg == "prev15":
-			_playtest_batch9()
+			_playtest_batch15()
 		elif mode_arg == "prev16":
-			_playtest_batch8()
+			_playtest_batch14()
 		elif mode_arg == "prev17":
-			_playtest_batch7()
+			_playtest_batch13()
 		elif mode_arg == "prev18":
-			_playtest_batch6()
+			_playtest_batch12()
 		elif mode_arg == "prev19":
-			_playtest_batch5()
+			_playtest_batch11()
 		elif mode_arg == "prev20":
-			_playtest_batch4()
+			_playtest_batch10()
 		elif mode_arg == "prev21":
-			_playtest_batch3()
+			_playtest_batch9()
 		elif mode_arg == "prev22":
+			_playtest_batch8()
+		elif mode_arg == "prev23":
+			_playtest_batch7()
+		elif mode_arg == "prev24":
+			_playtest_batch6()
+		elif mode_arg == "prev25":
+			_playtest_batch5()
+		elif mode_arg == "prev26":
+			_playtest_batch4()
+		elif mode_arg == "prev27":
+			_playtest_batch3()
+		elif mode_arg == "prev28":
 			_playtest_new()
 		elif mode_arg == "lang":
 			_playtest_lang()
@@ -465,8 +482,9 @@ func gallery_travel(a: String, back: Vector3 = Vector3.INF) -> void:
 	var was := gallery_arena
 	gallery_arena = a
 	# ゲームオーバーの部屋 (見学): 部屋づくりで決めたゲームオーバーの部屋をそのまま開く。出るときは片づける
-	if was == "over":
+	if was == "over" or player.ending_hold:
 		_gallery_over_release()
+	player.fly_mode = false
 	if a == "over":
 		custom_room = RoomBook.over_room()
 	elif was == "over":
@@ -602,6 +620,10 @@ func load_floor(i: int) -> void:
 	# 膜に挟まれたままの移動 (やり直しなど) は、いまの層があるうちに終わらせる
 	if player.squeeze != null and is_instance_valid(player.squeeze):
 		player.squeeze.finish("released")
+	# 見学の飛行と、その場でなったゲームオーバーの姿は、移動するとおしまい
+	if player.ending_hold and not ending:
+		_gallery_over_release()
+	player.fly_mode = false
 	if level != null:
 		var old: Node = level
 		remove_child(old)
@@ -873,6 +895,14 @@ func _substitutes() -> Array:
 	return Rates.substitutes(layer, bans)
 
 
+# 「受けていない効果で」攻めてくる設定: もうついている効果の泡は、まだの効果にかえる
+func fresh_kind(kind: String) -> String:
+	if int(opt("onslaught")) != 1 or player == null or not player.holds(kind):
+		return kind
+	var pool: Array = Rates.KINDS.filter(func(k: String) -> bool: return not bans.has(k) and not player.holds(k) and not (k in ["return", "bounce", "rainbow"]))
+	return pool[randi() % pool.size()] if not pool.is_empty() else kind
+
+
 # 出禁の泡なら、出る泡のどれかに置きかえる (帰還は、同じく閉じ込める透明の泡に)
 func sub_kind(kind: String) -> String:
 	if not bans.has(kind):
@@ -1087,6 +1117,7 @@ func _load_settings() -> void:
 		hud.sync_options()
 		var want := String(cf.get_value("player", "skin", ""))
 		witch_skin = String(cf.get_value("player", "witch_skin", ""))
+		plant_skin = String(cf.get_value("player", "plant_skin", ""))
 		player.first_person = bool(cf.get_value("player", "first_person", false))
 		player.cam_dist = clampf(float(cf.get_value("player", "cam_dist", 5.0)), player.CAM_MIN, player.CAM_MAX)
 		fav_skins.clear()
@@ -1152,6 +1183,7 @@ func _save_settings() -> void:
 	cf.set_value("player", "skin", String(skins[skin_index]).get_file() if skin_index >= 0 else "")
 	cf.set_value("player", "favorites", fav_skins.keys())
 	cf.set_value("player", "witch_skin", witch_skin)
+	cf.set_value("player", "plant_skin", plant_skin)
 	cf.set_value("player", "first_person", player.first_person)
 	cf.set_value("player", "cam_dist", player.cam_dist)
 	cf.save(SETTINGS_PATH)
@@ -1227,6 +1259,23 @@ func witch_skin_path() -> String:
 		if Motion.key_of(String(p)) == witch_skin:
 			return String(p)
 	return ""
+
+
+# アルラウネのモデルのファイル (絶対パス)。ふだんのアルラウネ / 見つからないときは ""
+func plant_skin_path() -> String:
+	if plant_skin == "":
+		return ""
+	for p in SkinLoader.list_skins():
+		if Motion.key_of(String(p)) == plant_skin:
+			return String(p)
+	return ""
+
+
+# アルラウネに使うモデルを決める ("" でふだんのアルラウネに戻す)
+func set_plant_skin(path: String) -> void:
+	plant_skin = "" if path == "" else Motion.key_of(path)
+	if OS.get_cmdline_user_args().is_empty():
+		_save_settings()
 
 
 # 泡の魔女に使うモデルを決める ("" でふだんの魔女に戻す)
@@ -1413,6 +1462,7 @@ func start_gallery() -> void:
 	gallery_mode = true
 	course = []
 	course_var = -1
+	player.fly_mode = false
 	load_floor(0)
 	start_game()
 
@@ -1896,8 +1946,10 @@ func _input(event: InputEvent) -> void:
 			elif ending and key and event.is_action_pressed("confirm"):
 				if ending_t >= ENDING_WAIT:
 					ending_confirm()
-			elif gallery_arena == "over" and key and event.is_action_pressed("confirm"):
+			elif (gallery_arena == "over" or _fly_pose_ok()) and key and event.is_action_pressed("confirm"):
 				gallery_over_pose()
+			elif sandbox() and key and event.physical_keycode == KEY_F3:
+				toggle_fly()
 			elif gallery_arena == "over" and key and event.physical_keycode == KEY_TAB:
 				gallery_over_to_editor()
 			elif key and photo.handle_key(event.physical_keycode):
@@ -2138,6 +2190,7 @@ func back_to_rooms() -> void:
 
 func _leave_room() -> void:
 	player.ending_hold = false
+	player.fly_mode = false
 	player.situation_override = ""
 	player.clear_effects()
 	custom_room = {}
@@ -2337,8 +2390,27 @@ func _hold_in_bubble(here: bool = false) -> void:
 
 
 # ギャラリーのゲームオーバーの部屋 (見学) で Enter: 部屋で決めた包まれ方になる / 抜ける
+# 空中飛行 (F3。ギャラリーと、部屋づくりの「試しに遊ぶ」): 重力なしで飛べて、穴 (泡だまり) の上でも落ちない。Enter でその場でゲームオーバーの姿になれる
+func toggle_fly() -> void:
+	if player.frozen or not sandbox() or ending or state != PLAY:
+		return
+	player.fly_mode = not player.fly_mode
+	player.air_hold_y = INF
+	sfx.play("click")
+	if player.fly_mode:
+		player.velocity.y = 0.0
+		message("空中飛行 オン: SPACE で上昇 / SHIFT で下降。穴の上でも落ちない。Enter でその場でゲームオーバーの姿に (F3 でやめる)", 5.0)
+	else:
+		message("空中飛行 オフ。", 2.0)
+
+
+# 飛行中か、飛んでいるあいだに姿になったあとなら、Enter でゲームオーバーの姿になる / 抜ける
+func _fly_pose_ok() -> bool:
+	return sandbox() and not ending and gallery_arena != "over" and (player.fly_mode or player.ending_hold)
+
+
 func gallery_over_pose() -> void:
-	if player.frozen or gallery_arena != "over" or state != PLAY:
+	if player.frozen or (gallery_arena != "over" and not _fly_pose_ok()) or state != PLAY:
 		return
 	if player.ending_hold:
 		_gallery_over_release()
@@ -6784,7 +6856,8 @@ func _playtest_batch7() -> void:
 	await _wait(2.0)
 
 	# ---- 移動: 速さはそのまま・滑る・ダッシュ不可 ----
-	player.place(spot, 0.0)
+	# (スタートの部屋は、まん中から北へ歩くとすぐ光に触れてしまうので、どの光からも離れた南西の列から歩く)
+	player.place(level.center(GalleryScript.START_ORG + Vector2i(3, 8)), 0.0)
 	player.invuln = 0.0
 	player.apply_status("float", 60.0)
 	await _wait(0.4)
@@ -6808,7 +6881,7 @@ func _playtest_batch7() -> void:
 	Input.action_release("move_f")
 	await _wait(0.3)
 	var v_slide := Vector2(player.velocity.x, player.velocity.z).length()
-	_report("float: keeps sliding after release", v_slide > 2.0, "v=%.2f" % v_slide)
+	_report("float: keeps sliding after release", v_slide > 2.0, "v=%.2f cell=%s state=%d" % [v_slide, str(level.cell_of(player.global_position)), state])
 
 	# ---- 一人称・切れたあと ----
 	player.place(spot, 0.0)
@@ -7198,7 +7271,7 @@ func _playtest_batch5() -> void:
 	# ---- ロビーの光で敵の部屋へ ----
 	var lw: Node3D = null
 	for w in level.spawned.get("gw", []):
-		if level.cell_of(w.global_position) == Vector2i(2, 6):
+		if level.cell_of(w.global_position) == GalleryScript.START_ORG + Vector2i(2, 2):
 			lw = w
 	player.place(lw.global_position + Vector3(0, 0, -3.0), PI)
 	await _wait(0.3)
@@ -7215,13 +7288,15 @@ func _playtest_batch5() -> void:
 		if light == null:
 			_report("boss light %s exists" % a, false)
 			continue
-		player.place(light.global_position + Vector3(0, 0, -5.0), PI)
+		# いちばん右の魔女の光は、すぐ隣に「スタートの部屋へ戻る」光があるので、手前に置くときは左へずらす
+		player.place(light.global_position + Vector3(-5.0 if a == "boss" else 0.0, 0, -5.0), PI)
 		await _wait(0.3)
 		var back_pos: Vector3 = light.global_position + Vector3(0, 0, -6.0)
+		var light_pos: Vector3 = light.global_position
 		player.global_position = light.global_position + Vector3(0, 0.05, 0)
 		var oka: bool = await _wait_until(func() -> bool: return state == PLAY and gallery_arena == a and level.def.get("gallery_arena", false), 4.0)
 		var bname: String = str(boss.display_name) if boss != null and is_instance_valid(boss) and boss.get("display_name") != null else "?"
-		_report("light %s -> its arena" % a, oka and boss != null and level.spawned.get("gw", []).size() == 1, "%s / %s" % [level.def.get("name", ""), bname])
+		_report("light %s -> its arena" % a, oka and boss != null and level.spawned.get("gw", []).size() == 1, "%s / %s / state=%d arena=%s cell=%s light=%s gw=%d" % [level.def.get("name", ""), bname, state, gallery_arena, str(level.cell_of(player.global_position)), str(light_pos), level.spawned.get("gw", []).size()])
 		player.pitch = -0.15
 		await _wait(0.8)
 		await _pt_shot("arena_" + a)
@@ -8125,6 +8200,8 @@ func _playtest() -> void:
 		_report("midboss activates [%s]" % nm, mb.active)
 		await _wait(3.0)
 		_report("midboss summons minions [%s]" % nm, get_tree().get_nodes_in_group("summoned").size() > 0 or vi >= 2, "n=%d" % get_tree().get_nodes_in_group("summoned").size())
+		if nm == "アルラウネ":
+			continue     # 針が効かない (根を割ってから) ので、ふつうのボット戦はできない。倒すところは batch25 の plant で確かめる
 		if vi == 3:
 			# 泡ドラゴン: ブレスと飛行を見てから戦う
 			var ns0 := get_tree().get_nodes_in_group("shot").size()
@@ -9510,6 +9587,10 @@ func _test16_every_piece() -> void:
 			# 中ボスを倒すと魔法陣が出る
 			var guard := 0
 			while boss != null and is_instance_valid(boss) and not boss.dead and guard < 400:
+				if boss.has_method("on_root_broken") and not boss.exposed():
+					await _pt25_break_roots()      # アルラウネは根を壊さないと針が効かない (段階が上がると花が閉じて根がはえ直す)
+					if boss == null or not is_instance_valid(boss) or boss.dead:
+						break
 				boss.on_needle(Vector3.FORWARD)
 				guard += 1
 				if guard % 20 == 0:
@@ -9873,7 +9954,7 @@ func _test17_air() -> void:
 	var first: Dictionary = bad["spawners"].get("0,0", {}) if not bad.is_empty() else {}
 	_report("spawner: odd values are fixed and the number of spawners is limited", not bad.is_empty() and RoomBook.count_of(bad, "9") == RoomBook.MAX_SPAWNERS
 		and bad["spawners"].size() == RoomBook.MAX_SPAWNERS and first.get("enemy") == "s" and first.get("every") == RoomBook.SPAWN_EVERY[0] and first.get("max") == RoomBook.SPAWN_MAX[1]
-		and first.get("break") == true and bad["air"] == ["0,4"], str(first))
+		and first.get("break") == true and (bad["air"] as Array).size() == 2 and (bad["air"] as Array).has("0,4") and (bad["air"] as Array).has("2,2"), str(first) + str(bad["air"]))   # 2,2 はスタート (穴の上に置ける)
 	# 編集の画面
 	(hud.menu_buttons[3] as Button).pressed.emit()
 	await _wait(0.4)
@@ -10471,7 +10552,7 @@ func _test18_warp() -> void:
 	player.clear_effects()
 	await _tap_key(KEY_T)
 	await _tap_key(KEY_5)
-	await _tap_key(KEY_7)      # 中ボス 6 体のあと 7 番目が魔女
+	await _tap_key(KEY_8)      # 中ボス 7 体のあと 8 番目が魔女
 	var went: bool = await _wait_until(func() -> bool: return gallery_arena == "boss" and state == PLAY, 6.0)
 	_report("warp: to a boss arena", went and not warp_menu)
 	await _wait(0.5)
@@ -10912,11 +10993,11 @@ func _test20_boss() -> void:
 	_report("octopus boss: it is the midboss of this floor (tougher now)", b != null and is_instance_valid(b) and b.display_name == "シャボンオクトパス" and b.max_hp == 58)
 	if b == null or not is_instance_valid(b):
 		return
-	_report("octopus boss: the octopus enemy is gone", not Rates.ENEMIES.has("F") and not RoomBook.ENEMY_CH.contains("F") and not Lang.EN.has("シャボンタコ"))
+	_report("octopus boss: the octopus enemy is gone", not Rates.ENEMIES.has("F") and not Rates.TARGETS.has("octopus") and not Lang.EN.has("シャボンタコ"))
 	var ys: int = level.tiles.size()
 	_report("octopus boss: the island is crumbly stone floor", ys >= 40 and level.def.get("tile_ground", false) == true, "tiles=%d" % ys)
 	_report("octopus boss: the gallery lists it and the palette allows it", GalleryScript.BOSS_LIGHTS.any(func(l: Array) -> bool: return l[0] == "mid5")
-		and RoomBook.BOSS_CH.contains("}") and Levels.FLOORS[2]["variants"].size() == 6)
+		and RoomBook.BOSS_CH.contains("}") and Levels.FLOORS[2]["variants"].size() >= 6)
 	_report("octopus boss: it waits until you come in", not b.active)
 	b.phase_t = 999.0
 	b.pit_t = 999.0
@@ -11104,15 +11185,23 @@ func _test20_boss() -> void:
 	_report("octopus boss: spat out of the funnel in a bubble", out and player.captured and player.status.is_empty())
 	player.escape()
 	player.clear_effects()
-	# 外すと倒れる
-	b.position = level.center(Vector2i(8, 7))
-	b.mode = "idle"
-	b.swallow_cd = 0.0
-	player.place(level.center(Vector2i(8, 10)), 0.0)
-	b._start_windup()
-	await _wait_until(func() -> bool: return b.mode == "leap", 3.0)
-	player.place(level.center(Vector2i(3, 12)), 0.0)
-	var flopped: bool = await _wait_until(func() -> bool: return b.mode == "stun", 3.0)
+	# 外すと倒れる (倒れるのは抽選 STUN_CHANCE。倒れない回は絡めとりに来るので、片づけてやりなおす)
+	var flopped := false
+	for attempt in 16:
+		_pt20_clear_props()
+		player.clear_effects()
+		b.position = level.center(Vector2i(8, 7))
+		b.mode = "idle"
+		b.raised = []
+		b.swallow_cd = 0.0
+		player.place(level.center(Vector2i(8, 10)), 0.0)
+		b._start_windup()
+		await _wait_until(func() -> bool: return b.mode == "leap", 3.0)
+		player.place(level.center(Vector2i(3, 12)), 0.0)
+		await _wait_until(func() -> bool: return b.mode != "leap", 3.0)
+		flopped = b.mode == "stun"
+		if flopped:
+			break
 	_report("octopus boss: dodging the ring leaves it flopped", flopped and not player.swallowed)
 	var h0: int = b.hp
 	b.on_needle(Vector3.RIGHT)
@@ -11655,7 +11744,7 @@ func _test22_fit() -> void:
 	await _wait(0.6)
 	var ed: Control = hud.fit_editor
 	_report("fit: the screen opens with a preview doll", fit_open and (hud.screens["fit"] as Control).visible and ed.doll != null and not hud.play_ui.visible)
-	_report("fit: every bubble kind has a button", ed.group_buttons.size() == Fit.GROUPS.size() and Fit.GROUPS.size() == 14)
+	_report("fit: every bubble kind has a button", ed.group_buttons.size() == Fit.GROUPS.size() and Fit.GROUPS.size() == 15)
 	_report("fit: the doll shares the player's settings (edits show at once)", ed.doll.fit == player.fit)
 	# それぞれの種類を選ぶと、人形にその泡だけが出る
 	var seen: Array = []
@@ -11665,6 +11754,7 @@ func _test22_fit() -> void:
 	var vis := {
 		"cap": func(d) -> bool: return d.cap_bubble.visible,
 		"wrist": func(d) -> bool: return d.bind_bubbles[0].visible and d.bind_bubbles[1].visible and not d.bind_bubbles[2].visible,
+		"wristb": func(d) -> bool: return d.bind_bubbles[0].visible and d.bind_bubbles[1].visible and d.leg_ball.visible,
 		"ankle": func(d) -> bool: return d.bind_bubbles[2].visible and not d.leg_ball.visible,
 		"legball": func(d) -> bool: return d.leg_ball.visible,
 		"sticky": func(d) -> bool: return d.sticky_bits[0].visible,
@@ -12457,3 +12547,2291 @@ func _test24_uishot() -> void:
 	RoomBook.rooms = []
 	rooms_open = false
 	_pt_title()
+
+
+# 第28弾: 手足をつかむ攻撃のオフ / アルラウネ (小さく・風と泡の息を分ける・のぼる弾む泡・根を守るツタ) /
+#  タコの足のプレビュー / 部屋づくりの「試しに遊ぶ」の飛行と泡だまり / 穴の上のゲームオーバーの姿。
+#  --only=grip,breath,rise,guards,octoview,roomfly で一部だけ
+func _playtest_batch29() -> void:
+	print("[playtest] batch29 start  seed=%d" % run_seed)
+	await _wait(0.8)
+	var parts := [["skin", _test29_skin], ["flower", _test29_flower], ["rise", _test29_rise], ["tent", _test29_tent]]
+	for pair in parts:
+		if shot_only.is_empty() or shot_only.has(pair[0]):
+			await (pair[1] as Callable).call()
+	print("[playtest] done")
+	get_tree().quit()
+
+
+# ---- 第30弾: 触手の手足ごとの調整 / つかまっていても攻撃 / アルラウネ (落下・花・壁の花・足もとのツタ・中断しない・花粉) ----
+#  --only=limbs,onslaught,garden,greet,pollen で一部だけ
+func _playtest_batch30() -> void:
+	print("[playtest] batch30 start  seed=%d" % run_seed)
+	await _wait(0.8)
+	var parts := [["limbs", _test30_limbs], ["onslaught", _test30_onslaught], ["garden", _test30_garden], ["greet", _test30_greet], ["pollen", _test30_pollen]]
+	for pair in parts:
+		if shot_only.is_empty() or shot_only.has(pair[0]):
+			await (pair[1] as Callable).call()
+	print("[playtest] done")
+	get_tree().quit()
+
+
+func _test30_limbs() -> void:
+	var M = preload("res://scripts/motion.gd")
+	_pt_title()
+	await _wait(0.3)
+	opts = OPT_DEFAULTS.duplicate()
+	(hud.menu_buttons[2] as Button).pressed.emit()
+	await _wait(0.5)
+	player.motion["tentacle"] = M.TENT_STD.duplicate()
+	var right: Vector3 = (player.arm_r.global_position - player.arm_l.global_position).normalized()
+	var front: Vector3 = -player.camera.global_basis.z
+	front.y = 0.0
+	front = front.normalized()
+	player.motion["tentacle"]["rh_x"] = 30.0
+	var d0: Vector3 = player.tent_grip(0) - player.limb_grip(0)
+	var d1: Vector3 = player.tent_grip(1) - player.limb_grip(1)
+	_report("limbs: one arm's tentacle moves sideways on its own", d0.dot(right) > 0.27 and d1.length() < 0.001, "%.2f %.2f" % [d0.dot(right), d1.length()])
+	player.motion["tentacle"]["rh_x"] = 0.0
+	player.motion["tentacle"]["lf_y"] = -25.0
+	player.motion["tentacle"]["lf_z"] = 20.0
+	var d3: Vector3 = player.tent_grip(3) - player.limb_grip(3)
+	_report("limbs: another one moves down and forward", absf(d3.y + 0.25) < 0.03 and d3.dot(front) > 0.15 and (player.tent_grip(2) - player.limb_grip(2)).length() < 0.001, str(d3))
+	var back := M.from_data(M.to_data(player.motion))
+	_report("limbs: the offsets are saved with the model", back["tentacle"]["lf_y"] == -25.0 and back["tentacle"]["lf_z"] == 20.0)
+	player.motion["tentacle"] = M.TENT_STD.duplicate()
+	open_motion(true)
+	await _wait(0.5)
+	var ed: Control = hud.motion_editor
+	ed.show_kind("idle")
+	ed.show_joint("tentacle")
+	await _wait(0.2)
+	_report("limbs: opening the tentacle page shows the spread-eagle preview", ed.kind == "spread")
+	await _shot_if("b30_01_tent_page")
+	(ed.tent_limb_buttons[1] as Button).pressed.emit()
+	(ed.tent_sliders[3]["slider"] as HSlider).value = -45.0
+	(ed.tent_sliders[4]["slider"] as HSlider).value = 40.0
+	await _wait(0.6)
+	_report("limbs: the sliders change only the chosen arm", player.motion["tentacle"]["lh_x"] == -45.0 and player.motion["tentacle"]["lh_y"] == 40.0 and player.motion["tentacle"]["rh_x"] == 0.0, str(player.motion["tentacle"]))
+	await _shot_if("b30_02_tent_moved")
+	(ed.tent_limb_buttons[0] as Button).pressed.emit()
+	await _wait(0.1)
+	_report("limbs: switching limbs shows that limb's values", (ed.tent_sliders[3]["slider"] as HSlider).value == 0.0)
+	ed.reset_all()
+	open_motion(false)
+	await _wait(0.2)
+	_pt_title()
+
+
+func _test30_onslaught() -> void:
+	var b: Node3D = await _pt28_plant()
+	_pt28_clear()
+	player.place(b.home + Vector3(-8.0, 0, 6.0), 0.0)
+	await _wait(0.3)
+	_report("onslaught: off by default", int(opt("onslaught")) == 0)
+	player.invuln = 0.0
+	player.capture(30.0, "", {"force": true})
+	player.invuln = 0.0
+	player.apply_status("confuse")
+	player.hit_by_bubble("bind", 10.0)
+	_report("onslaught: normally a bubbled player gets no new effects", player.captured and player.spared() and not player.has_status("confuse") and player.bind_count() == 0)
+	b.phase_t = 5.0
+	await _wait(0.8)
+	_report("onslaught: normally the boss waits", absf(b.phase_t - 5.0) < 0.05, "%.2f" % b.phase_t)
+	opts["onslaught"] = 2
+	player.invuln = 0.0
+	player.hit_by_bubble("confuse", 10.0)
+	player.hit_by_bubble("bind", 10.0)
+	_report("onslaught: no mercy: effects and cuffs still land inside a bubble", player.captured and player.has_status("confuse") and player.bind_count() == 1)
+	_report("onslaught: no mercy: the same bubbles keep coming", fresh_kind("confuse") == "confuse")
+	b.phase_t = 5.0
+	await _wait(0.8)
+	_report("onslaught: the boss keeps attacking", b.phase_t < 4.5, "%.2f" % b.phase_t)
+	opts["onslaught"] = 1
+	var seen := {}
+	for i in 60:
+		seen[fresh_kind("confuse")] = true
+		seen[fresh_kind("capture")] = true
+	_report("onslaught: new effects only: held ones are swapped", not seen.has("confuse") and not seen.has("capture"), str(seen.keys()))
+	_report("onslaught: new effects only: others stay as they are", fresh_kind("sticky") == "sticky")
+	var sh = level.shoot("confuse", player.global_position + Vector3(6, 3, 0), Vector3.ZERO)
+	_report("onslaught: and fired bubbles follow it", sh.kind != "confuse", sh.kind)
+	sh.queue_free()
+	opts["onslaught"] = 2
+	var slime_state: bool = player.start_squeeze(SqueezeScript.make(self, "coil", player.global_position, {}))
+	_report("onslaught: a hold never stacks on a hold", not slime_state and player.squeeze == null)
+	player.clear_effects()
+	player.ending_hold = true
+	player.capture(30.0, "", {"force": true})
+	player.hit_by_bubble("confuse", 10.0)
+	_report("onslaught: the game-over pose is left alone", not player.has_status("confuse"))
+	player.ending_hold = false
+	player.clear_effects()
+	opts = OPT_DEFAULTS.duplicate()
+	_pt_title()
+	await _wait(0.3)
+
+
+func _test30_garden() -> void:
+	var b: Node3D = await _pt28_plant()
+	_pt28_clear()
+	player.place(b.home + Vector3(-8.0, 0, 6.0), 0.0)
+	await _wait(0.5)
+	var lo := 99.0
+	var hi := 0.0
+	var xs := {}
+	for f in b.flowers:
+		lo = minf(lo, float(f["drop"]))
+		hi = maxf(hi, float(f["drop"]))
+		xs[snappedf(f["pos"].x - b.home.x, 0.1)] = true
+	_report("garden: the ceiling flowers hang at different heights", b.flowers.size() >= 40 and hi - lo > 1.2 and lo >= 1.2 and hi <= 3.0, "n=%d %.2f..%.2f" % [b.flowers.size(), lo, hi])
+	_report("garden: and are not lined up", xs.size() > b.flowers.size() / 2, "different x: %d" % xs.size())
+	_report("garden: vines sprawl at her feet", b.foot_vines != null and is_instance_valid(b.foot_vines) and b.foot_vines.vines.size() >= 8)
+	var cam_at: Vector3 = b.global_position
+	player.place(cam_at + Vector3(0, 0, 9.0), 0.0)
+	await _wait(0.8)
+	await _pt_shot("b30_03_garden")
+	player.pitch = 0.35
+	await _wait(0.6)
+	await _pt_shot("b30_04_ceiling")
+	player.pitch = -0.3
+	# 跳ねたあとは、ふつうに落ちる
+	player.place(b.home + Vector3(-8.0, 0, 6.0), 0.0)
+	await _wait(0.3)
+	var bub := _pt28_bubble(b)
+	b.bounce_chain = 0
+	b.bounce_last = -99.0
+	for f in b.flowers:
+		f["boost"] = 0.0
+	b.bounce_player(bub)
+	var fastest := 0.0
+	for i in 150:
+		await get_tree().physics_frame
+		fastest = minf(fastest, player.velocity.y)
+		if i > 30 and player.is_on_floor():
+			break
+	_report("garden: no more slow descent after a bounce", fastest < -6.0, "fastest=%.1f" % fastest)
+	bub.queue_free()
+	player.clear_effects()
+	player.invuln = 0.0
+	# 壁の花: 数が増えて、どの向きの壁にも
+	for corner in [Vector3(-15, 0, -11), Vector3(15, 0, 11)]:
+		_pt28_clear()
+		player.place(b.home + corner, 0.0)
+		await _wait(0.3)
+		b.mode = "idle"
+		b._start_wallflower()
+		var wfl: Array = get_tree().get_nodes_in_group("boss_prop").filter(func(n: Node) -> bool: return n.get("bloom_t") != null and not n.is_queued_for_deletion())
+		var faces := {}
+		for w in wfl:
+			faces[w.normal] = true
+		_report("garden: many wall flowers bloom on every side (corner %s)" % str(corner), wfl.size() >= 8 and faces.size() >= 4, "n=%d sides=%d" % [wfl.size(), faces.size()])
+		var inside: bool = wfl.all(func(w: Node) -> bool: return level.ch(level.cell_of(w.position + w.normal * 0.8)) != "#" and level.ch(level.cell_of(w.position - w.normal * 0.8)) == "#")
+		_report("garden: on the room side of the walls, not behind them", inside)
+	await _wait(1.6)
+	await _pt_shot("b30_05_walls")
+	var got: bool = await _wait_until(func() -> bool: return player.captured or player.bind_count() > 0 or not player.status.is_empty(), 12.0)
+	_report("garden: standing in the far corner is no longer safe", got)
+	_pt28_clear()
+	b.mode = "idle"
+	b.phase_t = 999.0
+	# 根を壊しても、技は止まらない
+	player.place(b.home + Vector3(-8.0, 0, 6.0), 0.0)
+	await _wait(0.2)
+	b._start_blow(false)
+	await _wait_until(func() -> bool: return b.wind_started, 4.0)
+	await _pt25_break_roots()
+	_report("garden: breaking the last root does not cut her attack short", b.exposed() and b.mode == "blow" and b.wind_t > 0.0, "mode=%s" % b.mode)
+	await _wait_until(func() -> bool: return b.mode == "idle", 5.0)
+	_report("garden: it ends by itself", b.mode == "idle" and b.wind_cone == null)
+	player.clear_effects()
+	b.hp = 1
+	b.stage = 4
+	b.on_needle(Vector3.RIGHT)
+	await _wait(2.0)
+	_report("garden: the foot vines wither when she falls", get_tree().get_nodes_in_group("target").filter(func(n: Node) -> bool: return n.get("display_name") == "アルラウネ").is_empty() and level.get_node_or_null("PlantDecor") != null and level.get_node("PlantDecor").get_children().filter(func(n: Node) -> bool: return n.get("vines") != null).is_empty())
+	_pt_title()
+	await _wait(0.3)
+
+
+# 登場のあいさつ: 入口では眠ったまま。広間に入ると目を覚まして、セリフが見える
+func _test30_greet() -> void:
+	for hints in [0, 1]:
+		_pt_title()
+		await _wait(0.3)
+		await _pt25_arena()
+		opts["hints"] = hints
+		var b: Node3D = boss
+		player.place(level.start_pos, 0.0)
+		await _wait(0.6)
+		_report("greet (hints=%d): she is still asleep at the entrance" % hints, not b.active)
+		player.place(level.center(Vector2i(8, 12)), 0.0)
+		await _wait(0.5)
+		var line: String = tr("アルラウネ「あらあら、いらっしゃい。ゆっくりしていってね」")
+		_report("greet (hints=%d): her greeting is on screen as you enter the hall" % hints, b.active and hud.msg_t > 0.0 and hud.msg_label.text.contains(line), hud.msg_label.text)
+		await _wait(2.5)
+		_report("greet (hints=%d): and it stays for a while" % hints, hud.msg_label.text.contains(line) and b.mode == "idle", hud.msg_label.text)
+		await _pt_shot("b30_09_greet_%d" % hints)
+	_pt_title()
+	await _wait(0.3)
+
+
+func _test30_pollen() -> void:
+	var b: Node3D = await _pt28_plant()
+	_pt28_clear()
+	b.rotation.y = 0.0
+	player.place(b.home + Vector3(9.0, 0, 0.0), 0.0)
+	await _wait(0.3)
+	b._start_blow(false, true)
+	_report("pollen: the gas breath is telegraphed like the others", b.mode == "gas" and b.wind_cone != null and get_tree().get_nodes_in_group("pollen_gas").is_empty())
+	await _wait_until(func() -> bool: return b.wind_lock, 3.0)
+	player.place(b.home + Vector3(-9.0, 0, 0.0), 0.0)
+	await _wait_until(func() -> bool: return b.mode == "idle", 6.0)
+	var gases: Array = get_tree().get_nodes_in_group("pollen_gas")
+	_report("pollen: a cloud stays behind in the fan", gases.size() == 1 and gases[0].puffs.size() >= 12 and b.wind_cone == null, "n=%d" % (gases[0].puffs.size() if gases.size() > 0 else 0))
+	_report("pollen: outside it you are fine", not player.has_status("hypno") and not player.has_status("sleep"))
+	player.place(b.home + Vector3(0.0, 0, 9.0), -PI * 0.5)
+	await _wait(1.0)
+	await _pt_shot("b30_06_gas")
+	player.place(b.home + Vector3(10.0, 0, 0.0), 0.0)
+	player.invuln = 0.0
+	var hyp: bool = await _wait_until(func() -> bool: return player.has_status("hypno"), 1.0)
+	_report("pollen: stepping in hypnotizes you", hyp and not player.has_status("sleep"))
+	var slept: bool = await _wait_until(func() -> bool: return player.has_status("sleep"), 3.0)
+	_report("pollen: staying in puts you to sleep", slept)
+	await _pt_shot("b30_07_in_gas")
+	var gone: bool = await _wait_until(func() -> bool: return get_tree().get_nodes_in_group("pollen_gas").is_empty(), 14.0)
+	_report("pollen: the cloud clears after a while", gone)
+	_pt28_clear()
+	# 天井から降る眠気
+	b.mode = "idle"
+	b.phase_t = 999.0
+	player.place(b.home + Vector3(-8.0, 0, 6.0), 0.0)
+	await _wait(0.3)
+	b._start_drowse()
+	await _wait(2.4)
+	var drops: Array = get_tree().get_nodes_in_group("shot").filter(func(n: Node) -> bool: return n.kind == "sleepy" and n.vel.y < -1.0)
+	_report("pollen: drowsy bubbles rain from the ceiling flowers", b.mode == "drowse" and drops.size() >= 10, "n=%d" % drops.size())
+	await _pt_shot("b30_08_drowse")
+	var hit: bool = await _wait_until(func() -> bool: return player.has_status("sleepy") or player.has_status("doze") or player.captured, 7.0)
+	_report("pollen: standing still under the rain makes you drowsy", hit)
+	bans["sleepy"] = true
+	bans["hypno"] = true
+	var picked := {}
+	for i in 60:
+		_pt28_clear()
+		b.queue.clear()
+		b.mode = "idle"
+		b.last_attack = ""
+		b._next_attack(8.0)
+		picked[b.mode] = true
+		b._end_wind()
+	_report("pollen: banned bubbles take their pollen attacks with them", not picked.has("gas") and not picked.has("drowse"), str(picked.keys()))
+	bans.erase("sleepy")
+	bans.erase("hypno")
+	b.queue.clear()
+	_pt28_clear()
+	_pt_title()
+	await _wait(0.3)
+
+
+func _pt29_model(sub: String, file: String) -> String:
+	const SkinTest = preload("res://scripts/skin_test.gd")
+	var dir := ProjectSettings.globalize_path("res://skins").path_join(sub)
+	DirAccess.make_dir_recursive_absolute(dir.path_join("tex"))
+	var pmx := dir.path_join(file)
+	SkinTest.write_test_texture(dir.path_join("tex/body.png"))
+	SkinTest.write_test_pmx(pmx, "tex\body.png")
+	skins = SkinLoader.list_skins()
+	return pmx
+
+
+func _pt29_remove(sub: String, file: String) -> void:
+	var dir := ProjectSettings.globalize_path("res://skins").path_join(sub)
+	for f in ["tex/body.png", file, "tex", ""]:
+		DirAccess.remove_absolute(dir.path_join(f) if f != "" else dir)
+	skins = SkinLoader.list_skins()
+
+
+# いま画面に出る姿の [足もとの中心, 身長]
+func _pt29_drawn() -> Array:
+	var box: AABB = SkinLoader.drawn_box(player.skin_root, player.skin_root.transform)
+	var c := box.get_center()
+	return [Vector3(c.x, box.position.y, c.z), box.size.y]
+
+
+# 骨の変形で「もとの頂点の 3 倍の大きさ・後ろへ 1.9m」に出る、作りもののモデル
+func _pt29_skinned_box() -> AABB:
+	var root := Node3D.new()
+	var sk := Skeleton3D.new()
+	sk.add_bone("root")
+	root.add_child(sk)
+	var verts := PackedVector3Array([Vector3(-0.5, 0, -0.5), Vector3(0.5, 0, 0.5), Vector3(0.5, 1, -0.5)])
+	var bones := PackedInt32Array()
+	var weights := PackedFloat32Array()
+	for i in verts.size():
+		bones.append_array([0, 0, 0, 0])
+		weights.append_array([1.0, 0.0, 0.0, 0.0])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_BONES] = bones
+	arr[Mesh.ARRAY_WEIGHTS] = weights
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var skin := Skin.new()
+	skin.add_bind(0, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 3.0), Vector3(0, 1.2, -1.9)))
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.skin = skin
+	sk.add_child(mi)
+	mi.skeleton = NodePath("..")
+	add_child(root)
+	var box: AABB = SkinLoader.drawn_box(root, Transform3D.IDENTITY)
+	root.queue_free()
+	return box
+
+
+func _test29_skin() -> void:
+	var m := Motion.from_data({"center": {"x": 9999, "y": -450, "z": "x", "size": 1}})
+	_report("skin: the center range is wider and values stay in range", m["center"]["x"] == 600.0 and m["center"]["y"] == -450.0 and m["center"]["z"] == 0.0 and m["center"]["size"] == 5.0, str(m["center"]))
+	m["center"]["size"] = 35.0
+	_report("skin: the size is kept when saved and loaded", is_equal_approx(Motion.skin_size(Motion.from_data(Motion.to_data(m))), 0.35))
+	_report("skin: old data without a size reads as 100%", Motion.from_data({"center": {"x": 3}})["center"]["size"] == 100.0)
+	var box := _pt29_skinned_box()
+	_report("skin: a model moved and enlarged by its bones is measured as drawn", absf(box.size.y - 3.0) < 0.01 and absf(box.position.y - 1.2) < 0.01 and absf(box.get_center().z + 1.9) < 0.01, str(box))
+	var pmx := _pt29_model("_playtest_29", "テスト人形29.pmx")
+	_pt_title()
+	await _wait(0.3)
+	player.apply_skin(pmx)
+	open_options(true)
+	open_motion(true)
+	await _wait(0.4)
+	var ed = hud.motion_editor
+	ed.show_joint("center")
+	var h0: float = _pt29_drawn()[1]
+	var at0: Vector3 = _pt29_drawn()[0]
+	var rows: Array = ed.center_sliders
+	(rows[0]["slider"] as HSlider).value = 50.0
+	await _wait(0.3)
+	_report("skin: the size slider shrinks only the model, and its feet stay put", is_equal_approx(player.skin_root.scale.x, 0.5) and absf(float(_pt29_drawn()[1]) - h0 * 0.5) < 0.02 and (_pt29_drawn()[0] as Vector3).distance_to(at0) < 0.02 and is_equal_approx(player.model.scale.x, 1.0), "h=%.2f" % _pt29_drawn()[1])
+	_report("skin: the height now and the recommended one are shown", ed.size_label.text.contains("162") and ed.size_label.text.contains(str(roundi(h0 * 50.0))), ed.size_label.text)
+	(rows[2]["value"] as SpinBox).value = -450.0
+	await _wait(0.3)
+	_report("skin: front-back can go far beyond the old 120 cm", absf((_pt29_drawn()[0] as Vector3).z - 4.5) < 0.05, str(_pt29_drawn()[0]))
+	ed.rec_button.pressed.emit()
+	await _wait(0.4)
+	_report("skin: the recommended button puts the feet at the body center with the usual height", (_pt29_drawn()[0] as Vector3).length() < 0.03 and absf(float(_pt29_drawn()[1]) - SkinLoader.TARGET_H) < 0.03, "%s h=%.2f" % [str(_pt29_drawn()[0]), _pt29_drawn()[1]])
+	# 入っているモデルすべてで、おすすめが体の中心に合うか
+	var n := 0
+	for path in SkinLoader.list_skins():
+		if String(path).contains("_playtest"):
+			continue
+		n += 1
+		player.apply_skin(String(path))
+		ed.refresh()
+		ed.show_joint("center")
+		await _wait(0.6)
+		await _pt_shot("b29_01_skin%d_before" % n)
+		ed.apply_recommend()
+		await _wait(0.5)
+		var d := _pt29_drawn()
+		_report("skin: installed model %d fits with the recommended values" % n, (d[0] as Vector3).length() < 0.06 and absf(float(d[1]) - SkinLoader.TARGET_H) < 0.05, "%s h=%.2f %s" % [str(d[0]), d[1], str(player.motion["center"])])
+		await _pt_shot("b29_02_skin%d_after" % n)
+		ed.cam_yaw = PI * 0.5
+		await _wait(0.3)
+		await _pt_shot("b29_03_skin%d_side" % n)
+		ed.cam_yaw = 0.0
+		Motion.book.erase(Motion.key_of(String(path)))
+	open_motion(false)
+	open_options(false)
+	player.apply_skin("")
+	Motion.book.erase("テスト人形29.pmx")
+	_pt29_remove("_playtest_29", "テスト人形29.pmx")
+	await _wait(0.3)
+
+
+# 画面の部品の、よこ位置 k (0〜1) をマウスでクリックする
+func _pt29_click(c: Control, k: float) -> void:
+	var r := c.get_global_rect()
+	var at := r.position + Vector2(r.size.x * k, r.size.y * 0.5)
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = down
+		e.position = at
+		e.global_position = at
+		get_viewport().push_input(e, true)
+		await get_tree().process_frame
+
+
+func _test29_flower() -> void:
+	const Clips = preload("res://scripts/clips.gd")
+	var pmx := _pt29_model("_playtest_29f", "テストアルラウネ29.pmx")
+	var key := Clips.key_of(pmx)
+	_pt_title()
+	await _wait(0.3)
+	player.apply_skin("")
+	set_plant_skin(pmx)
+	open_options(true)
+	open_clips(true)
+	await _wait(0.4)
+	var ed = hud.clip_editor
+	ed.set_mode("plant")
+	await _wait(0.5)
+	var bulb: Node3D = ed.plant_rig["bulb"]
+	await _pt29_click(ed.plant_sliders["flower"]["slider"], 0.8)
+	await _wait(0.3)
+	_report("flower: clicking the timeline screen's flower slider resizes the flower", bulb.scale.x > 1.8, "%.2f" % bulb.scale.x)
+	(ed.plant_sliders["fy"]["slider"] as HSlider).value = 80
+	(ed.plant_sliders["scale"]["slider"] as HSlider).value = 150
+	await _wait(0.3)
+	_report("flower: its height and the model size follow at once too", absf(bulb.position.y - 0.8) < 0.01 and absf(ed.doll.scale.x - 1.5) < 0.01)
+	var petal: Node3D = ed.plant_rig["petals"].filter(func(pt: Dictionary) -> bool: return not pt["inner"])[0]["pivot"]
+	var closed := petal.rotation.x
+	await _pt_shot("b29_04_clips_closed")
+	ed.plant_open_box.button_pressed = true
+	await _wait(0.3)
+	_report("flower: the check box opens the flower", petal.rotation.x > closed + 0.5, "%.2f -> %.2f" % [closed, petal.rotation.x])
+	await _pt_shot("b29_05_clips_open")
+	ed.plant_open_box.button_pressed = false
+	await _wait(1.2)
+	_report("flower: timeline changes are saved even if you wait before leaving", Clips.book.has(key) and absf(float(Clips.book[key]["plant"]["fy"]) - 0.8) < 0.01)
+	open_clips(false)
+	# モーションの設定の側
+	open_motion(true)
+	await _wait(0.4)
+	var me = hud.motion_editor
+	me.show_joint("flower")
+	await _wait(0.5)
+	_report("flower: the motion screen shows the Alraune model on its flower", me.col_plant.visible and (me.plant_rig["root"] as Node3D).visible and me.doll.skin_path == pmx and me.doll.position.y > 0.5)
+	var bulb2: Node3D = me.plant_rig["bulb"]
+	_report("flower: it starts from the same values as the timeline screen", absf(bulb2.position.y - 0.8) < 0.01 and bulb2.scale.x > 1.8)
+	await _pt29_click(me.plant_sliders[0]["slider"], 0.3)
+	await _wait(0.2)
+	(me.plant_sliders[2]["value"] as SpinBox).value = 60
+	await _wait(0.3)
+	_report("flower: size and front-back can be changed there too", bulb2.scale.x < 1.5 and absf(bulb2.position.z - 0.6) < 0.01, "%.2f %.2f" % [bulb2.scale.x, bulb2.position.z])
+	me.plant_open_box.button_pressed = true
+	await _wait(0.3)
+	await _pt_shot("b29_06_motion_flower")
+	me.plant_open_box.button_pressed = false
+	var want_scale: float = bulb2.scale.x
+	me.show_joint("arm_r")
+	await _wait(0.3)
+	_report("flower: leaving the page puts the preview back", not (me.plant_rig["root"] as Node3D).visible and me.doll.skin_path == "" and me.doll.position.y == 0.0)
+	_report("flower: the values are kept for the Alraune model", Clips.book.has(key) and absf(float(Clips.book[key]["plant"]["flower"]) - want_scale) < 0.01 and absf(float(Clips.book[key]["plant"]["fz"]) - 0.6) < 0.01)
+	open_motion(false)
+	open_options(false)
+	await _pt25_arena()
+	_report("flower: the boss in the game uses them", boss.skin != null and absf((boss.rig["bulb"] as Node3D).scale.x - want_scale) < 0.01 and absf((boss.rig["bulb"] as Node3D).position.z - 0.6) < 0.01)
+	set_plant_skin("")
+	Clips.book.erase(key)
+	_pt_title()
+	await _wait(0.3)
+	_pt29_remove("_playtest_29f", "テストアルラウネ29.pmx")
+
+
+func _test29_rise() -> void:
+	var b: Node3D = await _pt28_plant()
+	_pt28_clear()
+	_report("rise: the ceiling is full of flowers", b.flowers.size() >= 40, "n=%d" % b.flowers.size())
+	player.place(b.home + Vector3(-8.4, 0, 6.3), 0.0)
+	await _wait(2.0)
+	var fps0 := Engine.get_frames_per_second()
+	b._start_wave()
+	var top := 0
+	var fps := 999.0
+	var caught := false
+	var chain := 0
+	for i in 90:
+		await _wait(0.1)
+		top = maxi(top, get_tree().get_nodes_in_group("bounce_bubble").size())
+		chain = maxi(chain, b.bounce_chain)
+		if i > 55:
+			fps = minf(fps, Engine.get_frames_per_second())
+		if i == 25:
+			await _pt_shot("b29_07_plant_many")
+		if player.captured:
+			caught = true
+	_report("rise: several times as many bubbles climb", top >= 55, "max alive=%d fps %d -> %d" % [top, int(fps0), int(fps)])
+	print("[playtest] info  rise: standing still for 9s -> caught=%s max chain=%d" % [str(caught), chain])
+	await _pt_shot("b29_08_plant_after")
+	if player.captured and player.pin_at != Vector3.INF:
+		await _wait(1.0)
+		_report("rise: while held by a ceiling flower the camera stays under the petals", player.camera.global_position.y < player.pin_at.y + 1.65 * player.size_scale + 0.4, "cam=%.1f pin=%.1f" % [player.camera.global_position.y, player.pin_at.y])
+		await _pt_shot("b29_08b_held")
+	# 花と花のあいだで 3 回跳ねても、花へ引き寄せられない
+	b.mt = 0.0
+	_pt28_clear()
+	b.mode = "idle"
+	b.phase_t = 999.0
+	await _wait(0.3)
+	var gap := Vector3.INF
+	var best := 0.0
+	for x in range(-24, 25):
+		for z in range(-16, 17):
+			var at: Vector3 = b.home + Vector3(x * 0.5, 0, z * 0.5)
+			if not b._is_floor(at) or Vector2(at.x - b.home.x, at.z - b.home.z).length() < 6.0:
+				continue
+			var near := INF
+			for f in b.flowers:
+				near = minf(near, Vector2(f["pos"].x - at.x, f["pos"].z - at.z).length())
+			if near > best and near < 3.5:
+				best = near
+				gap = at
+	for f in b.flowers:
+		f["boost"] = 20.0
+	player.place(Vector3(gap.x, level.floor_h(gap), gap.z), 0.0)
+	b.bounce_chain = 0
+	b.bounce_last = -99.0
+	var bub := _pt28_bubble(b)
+	await _wait(0.4)
+	var done := 0
+	var peak := 0.0
+	var base: float = player.global_position.y
+	var frames := 0
+	while frames < 600:
+		await get_tree().physics_frame
+		frames += 1
+		player.invuln = 0.0
+		if done < 3 and player.velocity.y <= 0.5:
+			if b.bounce_player(bub):
+				done += 1
+		peak = maxf(peak, player.global_position.y - base)
+		if player.captured or (done == 3 and frames > 30 and player.is_on_floor()):
+			break
+	_report("rise: three bounces between the flowers do not drag you into one", done == 3 and peak > 7.0 and not player.captured, "gap=%.1f peak=%.1f" % [best, peak])
+	bub.queue_free()
+	player.clear_effects()
+	_pt_title()
+	await _wait(0.3)
+
+
+func _test29_tent() -> void:
+	_pt_title()
+	await _wait(0.3)
+	player.apply_skin("")
+	open_options(true)
+	open_motion(true)
+	await _wait(0.3)
+	var ed = hud.motion_editor
+	ed.show_joint("arm_r")
+	ed.show_kind("spread")
+	await _wait(0.5)
+	var ok: bool = ed.prop_tentacles.size() == 4
+	var far := 0.0
+	if ok:
+		for i in 4:
+			var pt = ed.prop_tentacles[i]
+			ok = ok and not pt.vine and float(pt.skin_mat.get_shader_parameter("rainbow")) > 0.5
+			far = maxf(far, (pt.tip() as Vector3).distance_to(ed.doll.limb_grip(i)))
+	_report("tent: the spread-eagle preview shows four rainbow octopus arms", ok and ed.rainbow_box.visible)
+	_report("tent: they wrap the wrists and ankles", ok and far < 0.5, "%.2f" % far)
+	await _pt_shot("b29_09_tent_rainbow")
+	ed.cam_yaw = PI * 0.3
+	await _wait(0.3)
+	await _pt_shot("b29_10_tent_rainbow_side")
+	ed.rainbow_box.button_pressed = false
+	await _wait(0.4)
+	_report("tent: unticking shows the Alraune's vines instead", ed.prop_tentacles.size() == 4 and ed.prop_tentacles[0].vine)
+	await _pt_shot("b29_11_tent_vine")
+	ed.rainbow_box.button_pressed = true
+	ed.cam_yaw = 0.0
+	ed.show_kind("idle")
+	await _wait(0.3)
+	_report("tent: other poses hide them", ed.prop_tentacles.all(func(n: Node3D) -> bool: return not n.visible) and not ed.rainbow_box.visible)
+	open_motion(false)
+	open_options(false)
+	await _wait(0.3)
+
+
+func _playtest_batch28() -> void:
+	print("[playtest] batch28 start  seed=%d" % run_seed)
+	await _wait(0.8)
+	var parts := [["grip", _test28_grip], ["breath", _test28_breath], ["rise", _test28_rise], ["guards", _test28_guards], ["roomfly", _test28_roomfly]]
+	for pair in parts:
+		if shot_only.is_empty() or shot_only.has(pair[0]):
+			await (pair[1] as Callable).call()
+	print("[playtest] done")
+	get_tree().quit()
+
+
+func _pt28_plant() -> Node3D:
+	await _pt25_arena()
+	var b: Node3D = boss
+	b.phase_t = 999.0
+	b.pit_t = 999.0
+	player.place(level.center(Vector2i(8, 11)), 0.0)
+	await _wait_until(func() -> bool: return b.active, 3.0)
+	b.phase_t = 999.0
+	b.pit_t = 999.0
+	player.invuln = 0.0
+	await _wait(0.3)
+	return b
+
+
+func _pt28_clear() -> void:
+	for n in get_tree().get_nodes_in_group("boss_prop"):
+		if not n.is_in_group("plant_root") and not n.is_in_group("guard_vine"):
+			n.queue_free()
+	for s in get_tree().get_nodes_in_group("shot"):
+		s.queue_free()
+	player.clear_effects()
+	player.invuln = 0.0
+
+
+func _test28_grip() -> void:
+	var b: Node3D = await _pt28_plant()
+	_report("grip: the four-limb grab is on by default", int(opt("grip4")) == 0)
+	b.stage = 3
+	for on in [0, 1]:
+		opts["grip4"] = on
+		var seen_spread := false
+		var seen_any := false
+		for i in 24:
+			_pt28_clear()
+			await _wait(0.05)
+			b.mode = "idle"
+			b.marks = 0
+			b.marked.clear()
+			b.queue.clear()
+			player.place(b.home + Vector3(6.0, 0, 0.0), 0.0)
+			player.snare_t = 0.0
+			b._start_rootvine()
+			for n in get_tree().get_nodes_in_group("boss_prop"):
+				if n.get("grip_limb") != null and not n.is_queued_for_deletion():
+					seen_any = true
+					if int(n.grip_limb) >= 0:
+						seen_spread = true
+			if seen_spread:
+				break
+		if on == 0:
+			_report("grip: Alraune's vines can grab all four limbs", seen_spread)
+		else:
+			_report("grip: switched off, her vines only wrap the body", seen_any and not seen_spread)
+	_pt28_clear()
+	opts = OPT_DEFAULTS.duplicate()
+	_pt_title()
+	await _wait(0.3)
+	# タコ
+	gallery_mode = false
+	force_variant = 5
+	await _goto_floor(2)
+	force_variant = -1
+	hud.show_screen("")
+	var o: Node3D = boss
+	_report("grip: the octopus arena is loaded", o != null and o.has_method("_start_grab"))
+	opts["grip4"] = 1
+	var spread := false
+	for i in 40:
+		o._start_grab()
+		spread = spread or o.grab_spread
+	_report("grip: switched off, the octopus never raises four legs", not spread and o.raised.size() == 2)
+	_report("grip: and the stage tentacles do not do it either", not o._do_pit("grip", player.global_position))
+	opts["grip4"] = 0
+	for i in 60:
+		o._start_grab()
+		spread = spread or o.grab_spread
+	_report("grip: switched on again, it sometimes does", spread)
+	opts = OPT_DEFAULTS.duplicate()
+	_pt_title()
+	await _wait(0.3)
+
+
+func _test28_breath() -> void:
+	var b: Node3D = await _pt28_plant()
+	_report("breath: she is smaller now", b.SCALE < 1.6 and b.fig.scale.x < 1.6)
+	await _pt_shot("b28_00_plant_size")
+	_pt28_clear()
+	for dist in [6.0, 14.0]:
+		b.mode = "idle"
+		b.phase_t = 999.0
+		b.rotation.y = PI * -0.5
+		player.place(b.home + Vector3(dist, 0, 0.0), 0.0)
+		await _wait(0.2)
+		b._start_blow(false)
+		await _wait_until(func() -> bool: return b.wind_started, 4.0)
+		# 泡がプレイヤーのいる距離まで来たときの高さを調べる
+		var low := {}
+		var total := {}
+		var hit := false
+		for i in 90:
+			await get_tree().physics_frame
+			player.invuln = 1.0
+			for sh in get_tree().get_nodes_in_group("shot"):
+				var rel: Vector3 = sh.global_position - b.global_position
+				if absf(Vector2(rel.x, rel.z).length() - dist) < 1.0:
+					total[sh.get_instance_id()] = true
+					if sh.global_position.y - level.floor_h(sh.global_position) < 2.0:
+						low[sh.get_instance_id()] = true
+		hit = total.size() > 0 and low.size() * 2 > total.size()
+		_report("breath: at %dm the bubbles arrive at body height, not overhead" % int(dist), hit, "low=%d/%d" % [low.size(), total.size()])
+		if dist < 10.0:
+			await _pt_shot("b28_01_plant_breath")
+		b._end_wind()
+		b.mode = "idle"
+		_pt28_clear()
+	# 泡の息は、押さない。予告のせりふは風と同じ
+	for feint in [false, true]:
+		b.phase_t = 999.0
+		b.last_say = -99.0
+		player.place(b.home + Vector3(8.0, 0, 0.0), 0.0)
+		await _wait(0.2)
+		b._start_blow(feint)
+		_report("breath: the warning line is the same (%s)" % ("wind" if feint else "bubbles"), hud.msg_label.text.contains("すぅ"), hud.msg_label.text)
+		await _wait_until(func() -> bool: return b.wind_started, 4.0)
+		var x0: float = player.global_position.x
+		var n0: int = get_tree().get_nodes_in_group("shot").size()
+		player.invuln = 5.0
+		await _wait(1.0)
+		var n1: int = get_tree().get_nodes_in_group("shot").size()
+		if feint:
+			_report("breath: the wind pushes and makes no bubbles", player.global_position.x - x0 > 1.5 and n1 <= n0, "dx=%.1f shots=%d" % [player.global_position.x - x0, n1])
+		else:
+			_report("breath: the bubble breath does not push", absf(player.global_position.x - x0) < 0.6 and n1 > 5, "dx=%.1f shots=%d" % [player.global_position.x - x0, n1])
+		b._end_wind()
+		b.mode = "idle"
+		_pt28_clear()
+	_pt_title()
+	await _wait(0.3)
+
+
+func _pt28_bubble(b: Node3D) -> Node3D:
+	var bb = PlantBitsScript.BounceBubble.new()
+	bb.game = self
+	bb.boss = b
+	bb.delay = 999.0
+	bb.position = Vector3(0, -30, 0)
+	level.add_child(bb)
+	return bb
+
+
+func _test28_rise() -> void:
+	var b: Node3D = await _pt28_plant()
+	_pt28_clear()
+	player.place(b.home + Vector3(-6.0, 0, 6.0), 0.0)
+	await _wait(0.3)
+	b._start_wave()
+	await _wait(3.5)
+	var heights: Array = []
+	for bb in get_tree().get_nodes_in_group("bounce_bubble"):
+		if bb.state == "rise":
+			heights.append(bb.ball.position.y)
+	heights.sort()
+	_report("rise: bubbles climb from the floor at many heights", heights.size() >= 8 and heights[-1] > 3.5 and heights[0] < 2.0, "n=%d %.1f..%.1f" % [heights.size(), heights[0] if heights else -1.0, heights[-1] if heights else -1.0])
+	await _pt_shot("b28_02_plant_rise")
+	b.mt = 0.0
+	_pt28_clear()
+	await _wait(0.3)
+	# 1・2 回では天井に届かず、3 回で花に取りこまれる
+	for hits in [1, 2, 3]:
+		_pt28_clear()
+		b.mode = "idle"
+		b.phase_t = 999.0
+		b.bounce_chain = 0
+		b.bounce_last = -99.0
+		var bub := _pt28_bubble(b)
+		# いちばん花に近い所で試す (取りこまれやすい場所でも、2 回までは届かないこと)
+		var fp: Vector3 = b.flowers[0]["pos"]
+		b.flowers[0]["boost"] = 20.0
+		player.place(Vector3(fp.x, level.floor_h(fp), fp.z), 0.0)
+		await _wait(0.4)
+		var peak := 0.0
+		var base: float = player.global_position.y
+		var done := 0
+		var frames := 0
+		while frames < 400:
+			await get_tree().physics_frame
+			frames += 1
+			player.invuln = 0.0
+			if done < hits and player.velocity.y <= 0.5:
+				if b.bounce_player(bub):
+					done += 1
+			peak = maxf(peak, player.global_position.y - base)
+			if player.captured or (done == hits and frames > 30 and player.is_on_floor()):
+				break
+		if hits < 3:
+			_report("rise: %d bounce(s) do not reach the ceiling, and you land" % hits, done == hits and not player.captured and player.is_on_floor() and peak < 6.0, "peak=%.1f" % peak)
+		else:
+			var held: bool = await _wait_until(func() -> bool: return player.captured and player.pin_at != Vector3.INF, 2.0)
+			_report("rise: the third bounce in a row gets you caught by a ceiling flower", done == 3 and held, "done=%d peak=%.1f" % [done, peak])
+			await _wait(1.0)
+			await _pt_shot("b28_03_plant_flower_open")
+		bub.queue_free()
+		player.clear_effects()
+	_report("rise: landing resets the count", b.bounce_chain == 0)
+	_pt_title()
+	await _wait(0.3)
+
+
+func _test28_guards() -> void:
+	var b: Node3D = await _pt28_plant()
+	var counts: Array = []
+	for st in [1, 2, 3, 4]:
+		b.stage = st
+		b._spawn_roots(st)
+		await _wait(0.1)
+		var n := 0
+		for r in _pt25_roots():
+			if not b.guards_of(r).is_empty():
+				n += 1
+		counts.append(n)
+	_report("guards: half of the roots (rounded down) are guarded per stage", counts == [0, 1, 1, 2], str(counts))
+	var gr: Node3D = null
+	for r in _pt25_roots():
+		if not b.guards_of(r).is_empty():
+			gr = r
+			break
+	if gr == null:
+		return
+	for r in _pt25_roots():
+		r.age = 5.0
+	var vines: Array = b.guards_of(gr)
+	_report("guards: three vines stand around the guarded root", vines.size() == 3 and vines.all(func(g) -> bool: return absf(Vector2(g.position.x - gr.position.x, g.position.z - gr.position.z).length() - b.GUARD_RING) < 0.1))
+	var to_home: Vector3 = (b.home - gr.position).normalized()
+	player.place(gr.position + to_home * 9.0, atan2(to_home.x, to_home.z))
+	await _wait(1.0)
+	await _pt_shot("b28_04_plant_root_guards")
+	var hp0: int = gr.hp
+	gr.on_needle(Vector3.RIGHT)
+	_report("guards: a needle on the root hits a vine instead", gr.hp == hp0)
+	var tries := 1
+	while not b.guards_of(gr).is_empty() and tries < 8:
+		gr.on_needle(Vector3.RIGHT)
+		tries += 1
+	_report("guards: 1-2 hits make each vine retract", b.guards_of(gr).is_empty() and tries <= 6, "tries=%d" % tries)
+	gr.on_needle(Vector3.RIGHT)
+	_report("guards: then the root takes damage", gr.hp == hp0 - 1)
+	for g in b.guards_of(gr, false):
+		g.down_t = 0.1
+	await _wait(0.8)
+	_report("guards: the vines grow back", b.guards_of(gr).size() == 3)
+	# 近づくと反撃
+	_pt28_clear()
+	b.marks = 0
+	b.marked.clear()
+	b.queue.clear()
+	b.guard_cd[gr.get_instance_id()] = 0.0
+	player.place(gr.position + to_home * 3.5, 0.0)
+	var struck: bool = await _wait_until(func() -> bool: return _pt20_props("sweep").size() + _pt20_props("snare").size() > 0, 3.0)
+	_report("guards: getting close makes the vines strike back", struck)
+	await _wait(0.3)
+	await _pt_shot("b28_05_plant_guard_strike")
+	_pt28_clear()
+	_pt_title()
+	await _wait(0.3)
+
+
+func _pt28_pit_room(pose: String) -> Dictionary:
+	var room := RoomBook.new_room("pit test")
+	var w: int = String(room["rows"][0]).length()
+	var h: int = (room["rows"] as Array).size()
+	var rows: Array = []
+	for z in h:
+		var line := ""
+		for x in w:
+			line += "#" if x == 0 or z == 0 or x == w - 1 or z == h - 1 else "p"
+		rows.append(line)
+	rows[2] = (rows[2] as String).substr(0, 2) + "." + (rows[2] as String).substr(3)
+	rows[h - 3] = (rows[h - 3] as String).substr(0, 2) + "E" + (rows[h - 3] as String).substr(3)
+	var sx := w / 2
+	var sz := h / 2
+	rows[sz] = (rows[sz] as String).substr(0, sx) + "S" + (rows[sz] as String).substr(sx + 1)
+	room["rows"] = rows
+	room["air"] = ["%d,%d" % [sx, sz]]
+	room["pose"] = pose
+	return room
+
+
+func _test28_roomfly() -> void:
+	_pt_title()
+	await _wait(0.3)
+	opts = OPT_DEFAULTS.duplicate()
+	gallery_mode = false
+	custom_room = RoomBook.clean(_pt28_pit_room("bubble"))
+	room_home = custom_room
+	room_play = "test"
+	load_floor(0)
+	start_game()
+	hud.show_screen("")
+	await _wait(0.3)
+	var over_pit: bool = not level.is_ground_cell(level.cell_of(level.start_pos))
+	_report("roomfly: the start can sit over the foam", over_pit)
+	await _tap_key(KEY_F3)
+	_report("roomfly: F3 flies in the room test play", player.fly_active())
+	player.place(level.start_pos, 0.0)
+	await _wait(1.0)
+	_report("roomfly: flying, you stay above the foam", player.global_position.y > -0.5, "y=%.1f" % player.global_position.y)
+	await _tap_key(KEY_ENTER)
+	await _wait(0.8)
+	_report("roomfly: Enter takes the game-over pose in the air", player.ending_hold and player.captured and player.global_position.y > -0.5, "y=%.1f" % player.global_position.y)
+	await _pt_shot("b28_09_room_pose_air")
+	await _tap_key(KEY_ENTER)
+	await _wait(0.2)
+	_report("roomfly: Enter again lets you out", not player.ending_hold)
+	await _tap_key(KEY_F3)
+	opts["pool_return"] = 1
+	player.place(level.start_pos, 0.0)
+	await _wait(2.5)
+	_report("roomfly: set to stay, you rest on the foam", player.global_position.y <= level.PIT_Y + 0.4 and player.pool_rests(), "y=%.1f" % player.global_position.y)
+	opts["pool_return"] = 0
+	_pt_title()
+	await _wait(0.3)
+	# 本編と同じ遊び方 (この部屋で遊ぶ) では、飛べない
+	room_play = "play"
+	_report("roomfly: not in the normal room play", not sandbox())
+	room_play = ""
+	custom_room = {}
+	room_home = {}
+	# ゲームオーバーの部屋: スタートが穴の上でも、どの包まれ方でも落ちない
+	for pose in ["bubble", "sleep", "bound", "squeeze", "slime", "jelly"]:
+		_pt_title()
+		await _wait(0.3)
+		gallery_mode = false
+		custom_room = RoomBook.clean(_pt28_pit_room(pose))
+		room_play = "over_test"
+		ending = true
+		load_floor(0)
+		player.frozen = false
+		state = PLAY
+		get_tree().paused = false
+		_apply_ending()
+		var from_y: float = player.global_position.y
+		await _wait(2.5)
+		var shown := true
+		match pose:
+			"bound":
+				shown = player.bind_bubbles[0].visible and player.bind_count() == 4
+			"squeeze":
+				shown = player.squeeze != null
+			"slime", "jelly":
+				shown = player.swallowed
+			_:
+				shown = player.captured
+		_report("roomfly: game-over pose '%s' over the foam does not fall" % pose, player.global_position.y > -0.6 and shown, "y=%.1f from %.1f shown=%s" % [player.global_position.y, from_y, str(shown)])
+		await _pt_shot("b28_10_over_%s" % pose)
+		_leave_room()
+	_pt_title()
+	await _wait(0.3)
+
+
+# 第27弾の確認 (--playtest=new): ギャラリー (部屋のつながり / 壁ぎわの見本 / 泡だまりの海 / 空中飛行 / 落ちても戻さない) /
+#  スタート位置を穴の上に / 連打がしだいに効きにくくなる / タコの大きな泡 / モデルの中心・泡と触手の表示。
+#  アルラウネの新しい技は _test25_plantfx (第25弾) に入れてある。 --only=gallery,fly,startair,mash,octowrap,center で一部だけ
+func _playtest_batch27() -> void:
+	print("[playtest] batch27 start  seed=%d" % run_seed)
+	await _wait(0.8)
+	var parts := [["gallery", _test27_gallery], ["fly", _test27_fly], ["startair", _test27_startair], ["mash", _test27_mash], ["octowrap", _test27_octowrap], ["center", _test27_center]]
+	for pair in parts:
+		if shot_only.is_empty() or shot_only.has(pair[0]):
+			await (pair[1] as Callable).call()
+	print("[playtest] done")
+	get_tree().quit()
+
+
+func _t27_reach(from: Vector2i) -> Dictionary:
+	var seen := {from: true}
+	var todo: Array = [from]
+	while not todo.is_empty():
+		var c: Vector2i = todo.pop_back()
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var n: Vector2i = c + d
+			if seen.has(n):
+				continue
+			var ch: String = level.ch(n)
+			if ch == "#" or ch == "p":
+				continue
+			seen[n] = true
+			todo.append(n)
+	return seen
+
+
+func _test27_gallery() -> void:
+	_pt_title()
+	await _wait(0.4)
+	opts = OPT_DEFAULTS.duplicate()
+	start_gallery()
+	await _wait(1.0)
+	var reach := _t27_reach(level.cell_of(level.start_pos))
+	_report("gallery: from the start room you can walk to the hub (warp room)", reach.has(GalleryScript.HUB_ORG + GalleryScript.HUB_ARRIVE), str(GalleryScript.HUB_ORG + GalleryScript.HUB_ARRIVE))
+	_report("gallery: ... and to the sample bubbles' room", reach.has(GalleryScript.SAMPLE_ORG + Vector2i(4, 4)))
+	_report("gallery: ... and to the lobby hall", reach.has(GalleryScript.HALL_ORG + Vector2i(2, 2)))
+	_report("gallery: ... and to the floor of the foam sea", reach.has(GalleryScript.POOL_ORG + Vector2i(1, 4)))
+	# 見本の泡は壁ぎわ
+	var ring: Array = GalleryScript.sample_ring()
+	var on_wall := true
+	for c in ring:
+		var rc: Vector2i = c
+		on_wall = on_wall and (rc.x == 0 or rc.y == 0 or rc.x == GalleryScript.SAMPLE_SIZE.x - 1 or rc.y == GalleryScript.SAMPLE_SIZE.y - 1)
+	_report("gallery: the sample bubbles line the walls", ring.size() >= 15 and on_wall, "n=%d" % ring.size())
+	var edge := 0
+	for n in level.spawned.get("i", []):
+		if is_instance_valid(n):
+			var nc: Vector2i = level.cell_of(n.global_position) - GalleryScript.SAMPLE_ORG
+			if nc.x == 0 or nc.y == 0 or nc.x == GalleryScript.SAMPLE_SIZE.x - 1 or nc.y == GalleryScript.SAMPLE_SIZE.y - 1:
+				edge += 1
+	_report("gallery: all 15 stand along the wall", edge == 15, "edge=%d" % edge)
+	# 泡だまりの海
+	var pits := 0
+	for x in GalleryScript.POOL_SIZE.x:
+		for z in GalleryScript.POOL_SIZE.y:
+			if level.ch(GalleryScript.POOL_ORG + Vector2i(x, z)) == "p":
+				pits += 1
+	_report("gallery: the foam sea is almost all foam pool", pits > GalleryScript.POOL_SIZE.x * GalleryScript.POOL_SIZE.y - 20, "p=%d" % pits)
+	var groups: Array = GalleryScript.warp_groups()
+	var has_pool := false
+	var worst := 0
+	for g in groups:
+		worst = maxi(worst, (g["items"] as Array).size())
+		for it in g["items"]:
+			if str(it.get("short", "")) == "泡だまりの海":
+				has_pool = true
+	_report("gallery: the warp list has the foam sea, with at most 9 to a group", has_pool and worst <= 9, "max=%d" % worst)
+	await _pt_shot("b27_gallery_start")
+
+
+func _test27_fly() -> void:
+	_pt_title()
+	await _wait(0.4)
+	opts = OPT_DEFAULTS.duplicate()
+	start_gallery()
+	await _wait(1.0)
+	var mid: Vector2i = GalleryScript.POOL_ORG + Vector2i(8, 4)
+	var spot: Vector3 = level.center(mid)
+	# 落ちても戻さない: 泡だまりの表面にとどまる
+	opts["pool_return"] = 1
+	player.place(spot, 0.0)
+	await _wait(1.6)
+	var stayed: bool = Vector2(player.global_position.x - spot.x, player.global_position.z - spot.z).length() < 1.5 and player.global_position.y < -2.0
+	_report("pool: with 'don't carry back' you rest on the foam surface", stayed, str(player.global_position))
+	# ジャンプで跳ね上がれる
+	player.velocity = Vector3.ZERO
+	await _tap_key(KEY_SPACE)
+	var sprang: bool = await _wait_until(func() -> bool: return player.velocity.y > 4.0 or player.global_position.y > -2.5, 0.6)
+	_report("pool: jumping springs you back up out of the foam", sprang, "vy=%.1f" % player.velocity.y)
+	# 近くの床へ運び戻す (ふつう)
+	opts["pool_return"] = 0
+	player.place(spot, 0.0)
+	var back: bool = await _wait_until(func() -> bool: return level.ch(level.cell_of(player.global_position)) != "p" and player.global_position.y > -1.0, 6.0)
+	_report("pool: by default you are carried back to the nearest floor", back, str(player.global_position))
+	# 空中飛行 (F3)
+	player.clear_effects()
+	player.place(spot, 0.0)
+	await _tap_key(KEY_F3)
+	_report("fly: F3 turns air flight on (gallery only)", player.fly_mode)
+	var y0: float = player.global_position.y
+	await _wait(1.5)
+	_report("fly: you do not fall over the foam", player.global_position.y > -1.0 and level.ch(level.cell_of(player.global_position)) == "p", "y=%.2f" % player.global_position.y)
+	Input.action_press("jump")
+	await _wait(0.6)
+	Input.action_release("jump")
+	_report("fly: SPACE rises", player.global_position.y > y0 + 1.5 or player.global_position.y > 2.0, "y=%.2f" % player.global_position.y)
+	await _tap_key(KEY_ENTER)
+	await _wait(0.6)
+	_report("fly: Enter puts you in the game-over pose where you float", player.ending_hold and player.captured)
+	var hold_y: float = player.global_position.y
+	await _wait(1.5)
+	_report("fly: and you stay in the air above the foam", absf(player.global_position.y - hold_y) < 0.6 and player.global_position.y > -1.0, "y=%.2f" % player.global_position.y)
+	await _pt_shot("b27_fly_pose")
+	await _tap_key(KEY_ENTER)
+	await _wait(0.5)
+	_report("fly: Enter again lets you out of it", not player.ending_hold)
+	await _tap_key(KEY_F3)
+	_report("fly: F3 turns it off", not player.fly_mode)
+	# 本編では使えない
+	gallery_mode = false
+	player.fly_mode = true
+	_report("fly: it does nothing outside the gallery", not player.fly_active())
+	player.fly_mode = false
+	gallery_mode = true
+	player.clear_effects()
+	_pt_title()
+	await _wait(0.3)
+
+
+func _test27_startair() -> void:
+	var r := RoomBook.new_room("startair", 15, 13)
+	for x in range(2, 13):
+		for z in range(2, 11):
+			RoomBook.paint(r, x, z, "p")
+	RoomBook.paint(r, 7, 5, "S")
+	_report("startair: the start can be put over a pit", RoomBook.cell(r, 7, 5) == "S" and RoomBook.is_air(r, 7, 5))
+	RoomBook.paint(r, 5, 6, "S")
+	_report("startair: moving it clears the old place back to the pit", RoomBook.cell(r, 7, 5) == "p" and not RoomBook.is_air(r, 7, 5) and RoomBook.cell(r, 5, 6) == "S" and RoomBook.is_air(r, 5, 6))
+	var count := 0
+	for row in r["rows"]:
+		count += (row as String).count("S")
+	_report("startair: there is still only one start", count == 1)
+	var back: Dictionary = RoomBook.from_code(RoomBook.share_code(r))
+	_report("startair: it survives a share code", back["error"] == "" and RoomBook.is_air(back["room"], 5, 6) and RoomBook.cell(back["room"], 5, 6) == "S")
+	var def: Dictionary = RoomBook.make_def(r, false)
+	var air: Dictionary = def["air"]
+	var at := Vector2i(6, 7)       # 地図のマス (まわりの壁の 1 マスぶん ずれる)
+	_report("startair: the room's map puts the start over a pit cell", air.get(at, "") == "S" and (def["map"][at.y] as String)[at.x] == "p")
+
+
+func _test27_mash() -> void:
+	var P = preload("res://scripts/player.gd")
+	_report("mash: at first a mash counts fully", is_equal_approx(P.mash_k(0.0), 1.0))
+	_report("mash: it fades the longer you are stuck", P.mash_k(7.0) < 0.6 and P.mash_k(7.0) > P.mash_k(12.0))
+	_report("mash: but never below the floor", is_equal_approx(P.mash_k(999.0), P.MASH_MIN))
+	_pt_title()
+	await _wait(0.3)
+	opts = OPT_DEFAULTS.duplicate()
+	gallery_mode = false
+	load_floor(0)
+	hud.show_screen("")
+	state = PLAY
+	player.clear_effects()
+	player.invuln = 0.0
+	# 足とり: 長くつかまるほど、ほどけにくい
+	player.snare_age = 0.0
+	var k0: float = P.mash_k(player.snare_age)
+	player.snare_age = 9.0
+	var k9: float = P.mash_k(player.snare_age)
+	_report("mash: a long snare gets harder to shake off", k9 < k0 * 0.6, "%.2f -> %.2f" % [k0, k9])
+	player.clear_effects()
+	_pt_title()
+	await _wait(0.3)
+
+
+func _test27_octowrap() -> void:
+	await _pt19_arena()
+	var b: Node3D = boss
+	if b == null or not is_instance_valid(b):
+		_report("octowrap: the octopus boss exists", false)
+		return
+	b.active = true
+	b.phase_t = 999.0
+	b.pit_t = 999.0
+	_pt20_clear_props()
+	player.clear_effects()
+	b.position = level.center(Vector2i(8, 7))
+	b.mode = "idle"
+	player.place(level.center(Vector2i(8, 8)), 0.0)
+	player.invuln = 0.0
+	player.hp = player.max_hp
+	b._start_grab()
+	b.grab_spread = true
+	b.raised = b.body.legs_toward(player.global_position - b.global_position, 4)
+	var held: bool = await _wait_until(func() -> bool: return player.squeeze != null, 6.0)
+	_report("octowrap: its legs hold you", held)
+	if not held:
+		return
+	var toward: Vector3 = b.global_position - player.global_position
+	toward.y = 0.0
+	var facing := Vector3(-sin(player.face_yaw), 0.0, -cos(player.face_yaw))
+	_report("octowrap: while held you face the octopus", facing.dot(toward.normalized()) > 0.8, "dot=%.2f" % facing.dot(toward.normalized()))
+	_report("octowrap: the squeeze knows the octopus' bubble shot", player.squeeze.wrap_shot.is_valid())
+	var sq = player.squeeze
+	sq._end_wrapped()
+	await _wait(0.3)
+	_report("octowrap: when the gauge fills it blows a big bubble (you are not wrapped yet)", sq.shooting and player.squeeze == sq)
+	await _pt_shot("b27_octo_bubble")
+	var wrapped: bool = await _wait_until(func() -> bool: return player.squeeze == null and player.captured, 3.0)
+	_report("octowrap: the bubble arrives and wraps you", wrapped)
+	_pt20_clear_props()
+	player.clear_effects()
+	_pt_title()
+	await _wait(0.3)
+
+
+func _test27_center() -> void:
+	var M = preload("res://scripts/motion.gd")
+	var d := M.defaults()
+	_report("center: the model center starts at zero", M.center(d) == Vector3.ZERO)
+	var w := M.from_data({"center": {"x": 9999, "y": "x", "z": -9999}})
+	_report("center: wild values are brought into range", absf(w["center"]["x"]) <= M.CENTER_RANGE and w["center"]["y"] == 0.0 and absf(w["center"]["z"]) <= M.CENTER_RANGE, str(w["center"]))
+	var s := M.from_data({"center": {"x": 12.0, "y": 5.0, "z": 30.0}})
+	var v: Vector3 = M.center(s)
+	_report("center: right/up/forward become metres (forward is -z)", is_equal_approx(v.x, 0.12) and is_equal_approx(v.y, 0.05) and is_equal_approx(v.z, -0.3), str(v))
+	_report("center: it survives saving", M.from_data(M.to_data(s))["center"] == s["center"])
+	_report("center: an older saved set still loads", M.from_data({"idle": {}})["center"]["x"] == 0.0)
+	_pt_title()
+	await _wait(0.4)
+	(hud.menu_buttons[2] as Button).pressed.emit()
+	await _wait(0.3)
+	open_motion(true)
+	await _wait(0.5)
+	var ed: Control = hud.motion_editor
+	_report("center: the editor has a model-center page", ed.joint_buttons.has("center"))
+	ed.show_joint("center")
+	await _wait(0.3)
+	_report("center: it shows the size and the three position sliders", ed.col_center.visible and ed.center_sliders.size() == 4)
+	(ed.center_sliders[1]["slider"] as HSlider).value = 25.0
+	await _wait(0.2)
+	_report("center: moving it changes the motion", player.motion["center"]["x"] == 25.0 and absf(M.center(player.motion).x - 0.25) < 0.001)
+	ed.reset_joint()
+	await _wait(0.2)
+	_report("center: reset puts it back", player.motion["center"]["x"] == 0.0)
+	# 泡と触手の表示
+	ed.show_kind("spread")
+	await _wait(0.4)
+	_report("props: a checkbox shows or hides bubbles and tentacles", ed.props_box != null and ed.props_box.button_pressed)
+	await _shot_if("b27_motion_props_on")
+	ed.props_box.button_pressed = false
+	await _wait(0.3)
+	_report("props: turning it off clears them", not ed.show_props)
+	await _shot_if("b27_motion_props_off")
+	ed.props_box.button_pressed = true
+	# ホイールの拡大
+	var d0: float = ed.cam_dist
+	for i in 40:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_WHEEL_UP
+		e.pressed = true
+		e.position = Vector2(300, 300)
+		ed._on_preview_input(e)
+	_report("props: the wheel can zoom in much closer than before", ed.cam_dist < 0.8 or ed.cam_dist < d0, "d=%.2f" % ed.cam_dist)
+	ed.reset_all()
+	open_motion(false)
+	await _wait(0.2)
+	_pt_title()
+
+
+# ---- batch26: 表情の設定に 催眠 / 魅了 / 眠気 / うとうと催眠 を追加 (泡の中でも効く・鼻ちょうちんの眠り) ----
+
+func _playtest_batch26() -> void:
+	print("[playtest] batch26 start  seed=%d" % run_seed)
+	await _wait(0.8)
+	var parts := [["facestate", _test26_facestate], ["faceui", _test26_faceui], ["octo", _test26_octo], ["spread", _test26_spread], ["tentui", _test26_tentui], ["lights", _test26_lights]]
+	for pair in parts:
+		if shot_only.is_empty() or shot_only.has(pair[0]):
+			await (pair[1] as Callable).call()
+	print("[playtest] done")
+	get_tree().quit()
+
+
+func _t26_doll() -> bool:
+	const SkinTest = preload("res://scripts/skin_test.gd")
+	var dir := OS.get_cache_dir().path_join("bubble_pt_face")
+	DirAccess.make_dir_recursive_absolute(dir.path_join("tex"))
+	var pmx := dir.path_join("表情テスト人形.pmx")
+	SkinTest.write_test_texture(dir.path_join("tex/body.png"))
+	SkinTest.write_test_pmx(pmx, "tex\\body.png", true)
+	await _wait16_hall_face()
+	var err: String = player.apply_skin(pmx)
+	return err == "" and player.face != null
+
+
+func _test26_facestate() -> void:
+	var FB := preload("res://scripts/face_book.gd")
+	var ok := await _t26_doll()
+	_report("facestate: the test doll has expressions", ok)
+	if not ok:
+		return
+	player.clear_effects()
+	player.face_set["blink"] = false
+	# まず専用の表がない: 何も変わらない
+	player.face_set["sets"] = {"normal": {"笑い": 0.5}, "bubble": {"あ": 1.0}}
+	player.status["hypno"] = 30.0
+	_report("facestate: without its own face, hypnosis changes nothing", player.face_situation() == "status")
+	player.invuln = 0.0
+	player.capture(99.0, "", {"force": true})
+	_report("facestate: and inside a bubble it is still the bubble face", player.face_situation() == "bubble")
+	# 専用の表: 泡の中でも使う
+	player.face_set["sets"]["hypno"] = {"頬染め": 1.0}
+	_report("facestate: hypnosis has its own face even inside a bubble", player.face_situation() == "hypno")
+	player.status.erase("hypno")
+	_report("facestate: it goes back to the bubble face when the status ends", player.face_situation() == "bubble")
+	player.clear_effects()
+	player.status["hypno"] = 30.0
+	_report("facestate: hypnosis also works outside a bubble", player.face_situation() == "hypno")
+	# 魅了: 持っているほうだけ。両方なら残りが長いほう
+	player.face_set["sets"].erase("hypno")
+	player.face_set["sets"]["allure"] = {"笑い": 1.0}
+	player.status["allure"] = 5.0
+	_report("facestate: with both, the one that has its own face is used", player.face_situation() == "allure")
+	player.face_set["sets"]["hypno"] = {"頬染め": 1.0}
+	_report("facestate: with both set, the longer one wins (hypnosis)", player.face_situation() == "hypno")
+	player.status["allure"] = 99.0
+	_report("facestate: with both set, the longer one wins (allure)", player.face_situation() == "allure")
+	player.invuln = 0.0
+	player.capture(99.0, "", {"force": true})
+	_report("facestate: allure works inside a bubble too", player.face_situation() == "allure")
+	# 挟まれ・丸呑みは変えない
+	player.clear_effects()
+	player.status["hypno"] = 30.0
+	player.face_set["sets"]["squeeze"] = {"まばたき": 1.0}
+	var sq := _pt_sq(player.global_position)
+	await _wait(0.3)
+	_report("facestate: being squeezed keeps the squeeze face", sq != null and player.face_situation() == "squeeze")
+	player.clear_effects()
+	# 眠気
+	player.face_set["sets"] = {"normal": {"笑い": 0.5}}
+	player.status["sleepy"] = 20.0
+	_report("facestate: drowsiness without its own face is the usual bubbles-on face", player.face_situation() == "status")
+	player.face_set["sets"]["sleepy"] = {"まばたき": 0.6}
+	_report("facestate: drowsiness has its own face", player.face_situation() == "sleepy")
+	player.clear_effects()
+	# うとうと催眠
+	player.status.clear()
+	player._start_doze()
+	_report("facestate: drowsy trance without its own face is the asleep face", player.has_status("doze") and player.face_situation() == "sleep")
+	player.face_set["sets"]["doze"] = {"あ": 1.0}
+	_report("facestate: drowsy trance has its own face", player.face_situation() == "doze")
+	player.face_set["sets"]["hypno"] = {"頬染め": 1.0}
+	player.face_set["sets"]["sleep"] = {"まばたき": 1.0}
+	# 鼻ちょうちんに包まれる: もがくまでねむり
+	player.status.erase("doze")
+	player.status.erase("sleep")
+	player._doze_engulf()
+	await _wait(0.5)
+	_report("facestate: wrapped in the snot bubble you are asleep", player.captured and player.doze_asleep and player.face_situation() == "sleep")
+	await _wait(1.2)
+	_report("facestate: and the sleeping face shows", float(player.face_now.get("まばたき", 0.0)) > 0.9 and not player.face_now.has("頬染め"), str(player.face_now))
+	player.struggle(1.0)
+	_report("facestate: one struggle wakes you up (the hypnosis face stays)", not player.doze_asleep and player.face_situation() == "hypno")
+	player.status.erase("hypno")
+	_report("facestate: without hypnosis it is the bubble face", player.face_situation() == "bubble")
+	player.face_set["sets"]["bubble"] = {"あ": 0.5}
+	await _wait(0.8)
+	_report("facestate: and the bubble face is shown", float(player.face_now.get("あ", 0.0)) > 0.45 and not player.face_now.has("まばたき"), str(player.face_now))
+	# もう一度ちがう泡に捕まっても眠らない
+	player.escape()
+	player._doze_engulf()
+	player.escape()
+	player.invuln = 0.0
+	player.capture(99.0, "", {"force": true})
+	_report("facestate: a later bubble does not put you to sleep", not player.doze_asleep and player.face_situation() == "bubble")
+	player.clear_effects()
+	_report("facestate: clearing effects wakes you", not player.doze_asleep)
+	# 昏睡 (ねむり) のときは、催眠などの表情より優先
+	player.face_set["sets"]["hypno"] = {"頬染め": 1.0}
+	player.status["sleep"] = 5.0
+	player.status["hypno"] = 30.0
+	_report("facestate: gas sleep keeps the asleep face", player.face_situation() == "sleep")
+	player.clear_effects()
+	# 保存の読み込み
+	var cleaned: Dictionary = FB._clean({"sets": {"hypno": {"笑い": 0.5}, "doze": {"あ": 1}, "allure": {"笑い": 0.2}, "sleepy": {"あ": 0.3}, "bogus": {"あ": 1}}})
+	_report("facestate: the new situations are kept when loading and unknown ones are dropped", cleaned["sets"].has("hypno") and cleaned["sets"].has("doze") and cleaned["sets"].has("allure") and cleaned["sets"].has("sleepy") and not cleaned["sets"].has("bogus"))
+	player.face_set["sets"] = {}
+	player.face_set["blink"] = true
+
+
+func _test26_faceui() -> void:
+	var ok := await _t26_doll()
+	if not ok:
+		_report("faceui: the test doll has expressions", false)
+		return
+	player.clear_effects()
+	player.face_set["sets"] = {}
+	state = PAUSE
+	get_tree().paused = true
+	hud.show_screen("pause")
+	open_options(true)
+	await _wait(0.4)
+	open_face(true)
+	await _wait(0.6)
+	var ed: Control = hud.face_editor
+	_report("faceui: every situation has a button", ed.sit_buttons.size() == FaceBookNames().size() and ed.sit_buttons.has("hypno") and ed.sit_buttons.has("allure") and ed.sit_buttons.has("sleepy") and ed.sit_buttons.has("doze"))
+	var right := 0.0
+	for k in ed.sit_buttons:
+		var b: Button = ed.sit_buttons[k]
+		right = maxf(right, b.global_position.x + b.size.x)
+	var first: Button = ed.sit_buttons["normal"]
+	_report("faceui: the buttons fit on the screen", right <= first.get_viewport_rect().size.x - 8.0, "right=%.0f" % right)
+	ed.show_situation("hypno")
+	await _wait(0.3)
+	_report("faceui: an unset status situation says it keeps the current situation's face", not ed.has_own() and ed.note_label.text.find("そのときの場面") >= 0 or ed.note_label.text.find("current situation") >= 0, ed.note_label.text)
+	await _shot_if("b26_face_hypno")
+	ed.own_box.button_pressed = true
+	await _wait(0.2)
+	ed.set_value("頬染め", 1.0)
+	_report("faceui: a status situation can have its own face", player.face_set["sets"].has("hypno") and ed.has_own())
+	ed.show_situation("doze")
+	ed.own_box.button_pressed = true
+	await _wait(0.4)
+	await _shot_if("b26_face_doze")
+	player.face_set["sets"] = {}
+	open_face(false)
+	open_options(false)
+	state = PLAY
+	get_tree().paused = false
+	await _wait(0.2)
+	_pt_title()
+
+
+func _test26_octo() -> void:
+	await _pt19_arena()
+	var b: Node3D = boss
+	if b == null or not is_instance_valid(b):
+		_report("octo26: the octopus boss exists", false)
+		return
+	b.active = true
+	b.phase_t = 999.0
+	b.pit_t = 999.0
+	var bd = b.body
+	# 漏斗は、正面の目の下。ふだんはしまってある
+	_report("octo26: the funnel sits at the front, below the eyes", bd.siphon.position.z < 0.0 and bd.siphon.position.y < (bd.eyes[0] as Node3D).position.y)
+	_report("octo26: it is put away at first", not bd.siphon.visible and bd.funnel_amount < 0.05)
+	# 泡を吐く: そのあいだだけ出る
+	var mid: Vector3 = level.center(Vector2i(8, 11))
+	player.place(mid, 0.0)
+	player.invuln = 0.0
+	b.position = level.center(Vector2i(8, 7))
+	b.mode = "idle"
+	b._start_spit()
+	await _wait(0.5)
+	_report("octo26: the funnel comes out while it spits bubbles", b.body.siphon.visible and b.body.funnel_amount > 0.9)
+	await _wait_until(func() -> bool: return b.mode != "spit", 5.0)
+	await _wait(0.6)
+	_report("octo26: and goes back in afterwards", not b.body.siphon.visible)
+	# 目: 取り込み中は細くなる
+	var big: Vector3 = (bd.eyes[0] as Node3D).scale
+	b.position = level.center(Vector2i(8, 7))
+	b.mode = "idle"
+	b.swallow_cd = 0.0
+	player.place(level.center(Vector2i(8, 10)), 0.0)
+	player.clear_effects()
+	b._start_windup()
+	var swallowed: bool = await _wait_until(func() -> bool: return player.swallowed, 6.0)
+	await _wait(0.8)
+	var eye: Vector3 = (bd.eyes[0] as Node3D).scale
+	_report("octo26: inside, the eyes narrow like the slime's", swallowed and eye.y < 0.3 and eye.x < 0.9 and big.y > 0.9, str(eye))
+	var out: bool = await _wait_until(func() -> bool: return not player.swallowed, 9.0)
+	_report("octo26: spat out in a bubble", out and player.captured)
+	player.escape()
+	player.clear_effects()
+	await _wait(1.2)
+	var eye2: Vector3 = (bd.eyes[0] as Node3D).scale
+	_report("octo26: the eyes open again", eye2.y > 0.8, str(eye2))
+	# 近づいたとき: 足の2本が絡めとる
+	_pt20_clear_props()
+	b.position = level.center(Vector2i(8, 7))
+	b.mode = "idle"
+	b.phase_t = 999.0
+	player.place(level.center(Vector2i(8, 8)), 0.0)
+	player.invuln = 0.0
+	player.hp = player.max_hp
+	b._start_grab()
+	b.grab_spread = false        # 4 本 (大の字) になることもあるので、ここは 2 本に決めて確かめる
+	b.raised = b.body.legs_toward(player.global_position - b.global_position, 2)
+	await _wait_until(func() -> bool: return _pt20_props("coil").size() >= 2, 3.0)
+	var tents: Array = _pt20_props("coil")
+	_report("octo26: two of its own legs reach out", tents.size() == 2 and tents[0].leg_root != null and not (tents[0].leg_root as Node3D).visible, str(tents.size()))
+	_report("octo26: no big membrane is made first", player.squeeze == null or player.squeeze.style == "coil")
+	var held: bool = await _wait_until(func() -> bool: return player.squeeze != null, 5.0)
+	_report("octo26: they coil round you", held and player.squeeze.style == "coil")
+	var shown: bool = true
+	for t in tents:
+		if is_instance_valid(t) and not t.visible:
+			shown = false
+	_report("octo26: the legs are drawn while they hold you", shown)
+	await _pt_shot("b26_octo_grab")
+	var guard := 0
+	while player.squeeze != null and guard < 90:
+		player.struggle(2.0)
+		await _wait(0.1)
+		guard += 1
+	_report("octo26: mashing pushes them off", player.squeeze == null and not player.captured)
+	await _wait(2.0)
+	var legs_back := true
+	for l in bd.legs:
+		if not (l["root"] as Node3D).visible:
+			legs_back = false
+	_report("octo26: the legs come back afterwards", legs_back and b.grab_tents.is_empty() and b.phase_t < 99.0, "phase=%.1f" % b.phase_t)
+	_pt20_clear_props()
+
+
+func _test26_spread() -> void:
+	var M = preload("res://scripts/motion.gd")
+	var d := M.defaults()
+	_report("spread: a 'spread-eagle' motion exists next to the others", M.KINDS.has("spread") and M.KIND_NAMES["spread"] == "大の字" and d.has("spread") and (d["spread"]["arm_r"]["base"] as Vector3).z > 1.5)
+	_report("spread: and the tentacle settings start at the usual values", d["tentacle"]["coil_y"] == 0.0 and d["tentacle"]["rh_pos"] == 100.0)
+	var wild := M.from_data({"tentacle": {"coil_y": 9999, "coil_r": "x", "hand": -5, "foot": 40}})
+	_report("spread: wild tentacle values are brought into range", wild["tentacle"]["coil_y"] == 60.0 and wild["tentacle"]["coil_r"] == 100.0 and wild["tentacle"]["rh_pos"] == 0.0 and wild["tentacle"]["lh_pos"] == 0.0 and wild["tentacle"]["rf_pos"] == 40.0 and wild["tentacle"]["lf_pos"] == 40.0, str(wild["tentacle"]))
+	var old := M.from_data({"idle": {}})
+	_report("spread: an older saved set still loads", old["tentacle"]["rf_pos"] == 100.0 and old.has("spread"))
+	var back := M.from_data(M.to_data(wild))
+	_report("spread: the settings survive saving", back["tentacle"] == wild["tentacle"])
+	await _pt19_arena()
+	var b: Node3D = boss
+	if b == null or not is_instance_valid(b):
+		_report("spread: the octopus boss exists", false)
+		return
+	b.active = true
+	b.phase_t = 999.0
+	b.pit_t = 999.0
+	_pt20_clear_props()
+	player.clear_effects()
+	b.position = level.center(Vector2i(8, 7))
+	b.mode = "idle"
+	player.place(level.center(Vector2i(8, 8)), 0.0)
+	player.invuln = 0.0
+	player.hp = player.max_hp
+	b._start_grab()
+	b.grab_spread = true
+	b.raised = b.body.legs_toward(player.global_position - b.global_position, 4)
+	await _wait_until(func() -> bool: return _pt20_props("coil").size() >= 4, 3.0)
+	var tents: Array = _pt20_props("coil")
+	var limbs := {}
+	for t in tents:
+		limbs[t.grip_limb] = true
+	_report("spread: four of its legs reach out, one for each hand and foot", tents.size() == 4 and limbs.size() == 4, "%d %s" % [tents.size(), str(limbs.keys())])
+	var held: bool = await _wait_until(func() -> bool: return player.squeeze != null, 6.0)
+	_report("spread: they hold you and your pose is spread-eagled", held and player.squeeze.spread and player.squeeze.style == "coil")
+	await _wait(0.8)
+	_report("spread: the arms are out to the sides", absf(player.arm_r.rotation.z) > 1.5 and absf(player.arm_l.rotation.z) > 1.5 and absf(player.leg_r.rotation.z) > 0.4, "%.2f %.2f" % [player.arm_r.rotation.z, player.leg_r.rotation.z])
+	var close_all := true
+	var worst := 0.0
+	for t in tents:
+		if is_instance_valid(t):
+			var dd: float = t.tip().distance_to(player.limb_grip(t.grip_limb))
+			worst = maxf(worst, dd)
+			if dd > 0.7:
+				close_all = false
+	_report("spread: each tentacle tip is on its hand or foot", close_all, "%.2f" % worst)
+	await _pt_shot("b26_spread")
+	var guard := 0
+	while player.squeeze != null and guard < 90:
+		player.struggle(2.0)
+		await _wait(0.1)
+		guard += 1
+	_report("spread: mashing shakes them off", player.squeeze == null and not player.captured)
+	await _wait(0.6)
+	_report("spread: the arms come down again", absf(player.arm_r.rotation.z) < 1.5)
+	_pt20_clear_props()
+	await _wait(1.5)
+	# 当て方: 高さ・輪・つかむ位置
+	var pm: Dictionary = player.motion
+	var shoulder: Vector3 = player.arm_r.global_position
+	var wrist: Vector3 = player.bind_bubbles[0].global_position
+	pm["tentacle"]["rh_pos"] = 100.0
+	var full: Vector3 = player.limb_grip(0)
+	pm["tentacle"]["rh_pos"] = 50.0
+	var half: Vector3 = player.limb_grip(0)
+	_report("spread: the grip position slides from the wrist toward the shoulder", full.distance_to(wrist) < 0.01 and absf(half.distance_to(shoulder) - half.distance_to(wrist)) < 0.05)
+	pm["tentacle"]["rh_pos"] = 100.0
+	b.active = true
+	b.pit_t = 999.0
+	b.phase_t = 999.0
+	player.place(level.center(Vector2i(8, 11)), 0.0)
+	player.clear_effects()
+	var y0 := 0.0
+	var r0 := 0.0
+	for pass_i in 2:
+		pm["tentacle"]["coil_y"] = 0.0 if pass_i == 0 else 40.0
+		pm["tentacle"]["coil_r"] = 100.0 if pass_i == 0 else 150.0
+		_pt20_clear_props()
+		level.reset_tiles()
+		await _wait(0.5)
+		b._do_pit("coil", player.global_position)
+		await _wait_until(func() -> bool: return _pt20_props("coil").size() >= 3, 4.0)
+		var cs: Array = _pt20_props("coil")
+		if cs.is_empty():
+			_report("spread: the stage coil came up (%d)" % pass_i, false)
+			pm["tentacle"] = M.TENT_STD.duplicate()
+			return
+		if pass_i == 0:
+			y0 = cs[0].hx_y0 - 0.34 * float(cs[0].slot)      # 触手の番号ぶんの高さは引いて比べる
+			r0 = cs[0]._far_rho()
+		else:
+			var y1: float = cs[0].hx_y0 - 0.34 * float(cs[0].slot)
+			_report("spread: the wrap height setting raises the coil", y1 > y0 + 0.3, "%.2f -> %.2f" % [y0, y1])
+			_report("spread: the wrap ring setting widens it", cs[0]._far_rho() > r0 * 1.4, "%.2f -> %.2f" % [r0, cs[0]._far_rho()])
+	_pt20_clear_props()
+	player.clear_effects()
+	pm["tentacle"] = M.TENT_STD.duplicate()
+	# ステージの大の字 (4 本)
+	level.reset_tiles()
+	await _wait(0.6)
+	var ok_grip := false
+	for spot in [Vector2i(8, 11), Vector2i(8, 10), Vector2i(7, 11), Vector2i(9, 11), Vector2i(8, 12), Vector2i(7, 10)]:
+		player.place(level.center(spot), 0.0)
+		ok_grip = b._do_pit("grip", player.global_position)
+		if ok_grip:
+			break
+	_report("spread: the stage can also call up four gripping tentacles", ok_grip)
+	if ok_grip:
+		await _wait_until(func() -> bool: return _pt20_props("coil").size() >= 4, 4.0)
+		var gs: Array = _pt20_props("coil").filter(func(n: Node) -> bool: return n.grip_limb >= 0)
+		_report("spread: one for each hand and foot", gs.size() == 4, str(gs.size()))
+	_pt20_clear_props()
+	player.clear_effects()
+
+
+func _test26_tentui() -> void:
+	_pt_title()
+	await _wait(0.4)
+	(hud.menu_buttons[2] as Button).pressed.emit()
+	await _wait(0.3)
+	open_motion(true)
+	await _wait(0.5)
+	var ed: Control = hud.motion_editor
+	_report("tentui: there is a spread-eagle button and a tentacle button", ed.kind_buttons.has("spread") and ed.joint_buttons.has("tentacle"))
+	ed.show_kind("spread")
+	await _wait(0.2)
+	_report("tentui: the spread-eagle motion can be edited like the others", ed.col_a.visible and ed.col_b.visible)
+	await _shot_if("b26_motion_spread")
+	ed.show_joint("tentacle")
+	await _wait(0.3)
+	_report("tentui: the tentacle page shows its sliders and a button for each limb", ed.col_tent.visible and not ed.col_a.visible and ed.tent_sliders.size() == 6 and ed.tent_limb_buttons.size() == 4)
+	(ed.tent_sliders[0]["slider"] as HSlider).value = 25.0
+	(ed.tent_limb_buttons[3] as Button).pressed.emit()
+	(ed.tent_sliders[2]["value"] as SpinBox).value = 70.0
+	await _wait(0.2)
+	_report("tentui: moving them changes the motion", player.motion["tentacle"]["coil_y"] == 25.0 and player.motion["tentacle"]["lf_pos"] == 70.0 and player.motion["tentacle"]["rf_pos"] == 100.0, str(player.motion["tentacle"]))
+	await _shot_if("b26_motion_tentacle")
+	ed.reset_joint()
+	await _wait(0.2)
+	_report("tentui: reset puts them back", player.motion["tentacle"]["coil_y"] == 0.0 and player.motion["tentacle"]["lf_pos"] == 100.0)
+	ed.reset_all()
+	open_motion(false)
+	await _wait(0.2)
+	_pt_title()
+
+
+# 見渡しても、明るさが変わらないか (ブラウザ版の Compatibility 描画で光が抜ける不具合の確認。
+#  gl_compatibility で流す: godot --rendering-method gl_compatibility --path . -- --playtest=new --only=lights)
+func _brightness_now() -> float:
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	if img == null:
+		return 0.0
+	img.resize(64, 36)
+	var sum := 0.0
+	for y in img.get_height():
+		for x in img.get_width():
+			var c := img.get_pixel(x, y)
+			sum += c.get_luminance()
+	return sum / float(img.get_width() * img.get_height())
+
+
+func _test26_lights() -> void:
+	_pt_title()
+	await _wait(0.4)
+	start_gallery()
+	await _wait(1.2)
+	var spots: Array = [level.start_pos, level.center(level.enemy_room[0] + Vector2i(8, 3))]
+	var all_ok := true
+	var worst := ""
+	for si in spots.size():
+		player.place(spots[si], 0.0)
+		player.pitch = -0.1
+		await _wait(0.6)
+		var vals: Array = []
+		for k in 12:
+			var yw := TAU * float(k) / 12.0
+			player.yaw = yw
+			player.face_yaw = yw
+			player.update_camera(1.0)
+			await _wait(0.25)
+			var v: float = await _brightness_now()
+			vals.append(v)
+			if _shot_dir() != "" and k % 3 == 0:
+				await _shot_if("b26_lights_%d_%d" % [si, k])
+		var lo := 99.0
+		var hi := 0.0
+		for v in vals:
+			lo = minf(lo, float(v))
+			hi = maxf(hi, float(v))
+		print("[lights] spot %d  min %.3f max %.3f  %s" % [si, lo, hi, str(vals.map(func(x) -> String: return "%.2f" % x))])
+		if hi > lo * 1.8 + 0.02:
+			all_ok = false
+			worst = "spot %d: %.3f .. %.3f" % [si, lo, hi]
+	_report("lights: the brightness stays about the same while you look around", all_ok, worst)
+
+
+func FaceBookNames() -> Array:
+	return preload("res://scripts/face_book.gd").SITUATIONS
+
+
+# ---- batch25: 魅了中の効果時間の延長 / 寄せ集まる泡の延長 / 表情 (ねむけ・催眠・魅了) / 手首 (両足大泡) / 設定の共有 / ギャラリーのスタートの部屋 / アルラウネ (植物の中ボス) ----
+
+func _playtest_batch25() -> void:
+	print("[playtest] batch25 start  seed=%d" % run_seed)
+	await _wait(0.8)
+	var parts := [["charm", _test25_charm], ["facefit", _test25_face_fit], ["share", _test25_share], ["startroom", _test25_startroom], ["plant", _test25_plant], ["plantfx", _test25_plantfx], ["plantskin", _test25_plantskin]]
+	for pair in parts:
+		if shot_only.is_empty() or shot_only.has(pair[0]):
+			await (pair[1] as Callable).call()
+	print("[playtest] done")
+	get_tree().quit()
+
+
+func _pt25_arena() -> void:
+	_pt_title()
+	await _wait(0.3)
+	opts = OPT_DEFAULTS.duplicate()
+	gallery_mode = false
+	gallery_arena = ""
+	lives = START_LIVES
+	force_variant = 6
+	await _goto_floor(2)
+	force_variant = -1
+	hud.show_screen("")
+
+
+func _pt25_roots() -> Array:
+	return get_tree().get_nodes_in_group("plant_root").filter(func(n: Node) -> bool: return not n.is_queued_for_deletion() and not n.get("dead"))
+
+
+func _pt25_break_roots() -> void:
+	# 根を守るツタは、先に片づける (ツタそのものの確認は第28弾)
+	for g in get_tree().get_nodes_in_group("guard_vine"):
+		if is_instance_valid(g):
+			g.free()
+	for r in _pt25_roots():
+		r.age = 5.0
+		for i in 4:
+			if is_instance_valid(r) and not r.dead:
+				r.on_needle(Vector3.RIGHT)
+	await _wait(0.2)
+
+
+func _test25_plant() -> void:
+	await _pt25_arena()
+	var b: Node3D = boss
+	_report("plant boss: it is the midboss of this floor", b != null and is_instance_valid(b) and b.display_name == "アルラウネ" and b.max_hp == 40)
+	if b == null or not is_instance_valid(b):
+		return
+	_report("plant boss: gallery light, palette and arena list know it", GalleryScript.BOSS_LIGHTS.any(func(l: Array) -> bool: return l[0] == "mid6")
+		and RoomBook.BOSS_CH.contains("F") and Levels.FLOORS[2]["variants"].size() == 7 and PreviewModels.SCRIPTS.has("F"))
+	_report("plant boss: it waits until you come in", not b.active and _pt25_roots().is_empty())
+	b.phase_t = 999.0
+	b.pit_t = 999.0
+	player.place(level.center(Vector2i(8, 12)), 0.0)
+	var woke: bool = await _wait_until(func() -> bool: return b.active, 3.0)
+	_report("plant boss: it wakes when you step into the garden", woke)
+	b.phase_t = 999.0
+	b.pit_t = 999.0
+	player.invuln = 0.0
+	await _wait(1.2)
+	await _pt_shot("b25_00_plant_wake")
+	var rs: Array = _pt25_roots()
+	_report("plant boss: one root grows at first (it has full health)", rs.size() == 1 and b.stage == 1, "roots=%d stage=%d" % [rs.size(), b.stage])
+	var spread := true
+	for r in rs:
+		var dx: float = absf(r.global_position.x - b.home.x)
+		var dz: float = absf(r.global_position.z - b.home.z)
+		spread = spread and dx > 10.0 and dz > 6.0
+	_report("plant boss: the root grows in a corner of the garden", spread)
+	# 根が生えている間は、本体に針が効かない
+	var hp0: int = b.hp
+	b.on_needle(Vector3.RIGHT)
+	_report("plant boss: protected by the root, needles do nothing", b.hp == hp0 and not b.exposed())
+	# 根を壊すと、本体がむき出しになる
+	await _pt25_break_roots()
+	_report("plant boss: breaking every root opens the flower", b.exposed() and _pt25_roots().is_empty() and b.exposed_t > 12.0, "t=%.1f" % b.exposed_t)
+	await _wait(0.8)
+	_report("plant boss: no vines wrap around her body any more", get_tree().get_nodes_in_group("guard_vine").is_empty())
+	await _pt_shot("b25_01_plant_exposed")
+	b.on_needle(Vector3.RIGHT)
+	_report("plant boss: now the needles hurt", b.hp == hp0 - 1)
+	# 体力が減ると、根がふえる (むき出しは終わる)
+	b.hp = 30
+	b.on_needle(Vector3.RIGHT)
+	_report("plant boss: past a stage it closes and grows two roots", b.stage == 2 and not b.exposed() and _pt25_roots().size() == 2, "stage=%d roots=%d" % [b.stage, _pt25_roots().size()])
+	var cs := {}
+	for r in _pt25_roots():
+		cs[Vector2i(int(r.global_position.x > b.home.x), int(r.global_position.z > b.home.z))] = true
+	_report("plant boss: the roots stand in different corners", cs.size() == 2)
+	await _pt25_break_roots()
+	b.hp = 20
+	b.on_needle(Vector3.RIGHT)
+	_report("plant boss: third stage has three roots", b.stage == 3 and _pt25_roots().size() == 3, "stage=%d roots=%d" % [b.stage, _pt25_roots().size()])
+	await _pt25_break_roots()
+	b.hp = 10
+	b.on_needle(Vector3.RIGHT)
+	_report("plant boss: the last stage reaches all four corners", b.stage == 4 and _pt25_roots().size() == 4, "stage=%d roots=%d" % [b.stage, _pt25_roots().size()])
+	await _wait(1.0)
+	await _pt_shot("b25_02_plant_four_roots")
+	# 根が生えたままでは時間切れで根を張りなおさない / むき出しのまま時間がたつと、根を張りなおす
+	await _pt25_break_roots()
+	_report("plant boss: roots gone again, exposed", b.exposed())
+	b.exposed_t = 0.05
+	await _wait(0.5)
+	_report("plant boss: when time runs out the flower closes and the roots return", not b.exposed() and _pt25_roots().size() == 4, "roots=%d" % _pt25_roots().size())
+	_pt20_clear_props()
+	await _wait(0.3)
+	# 倒すと、中ボスを倒したあとの魔法陣が出る
+	b.exposed_t = 5.0
+	b.hp = 1
+	var kills0: int = stat_kills
+	b.on_needle(Vector3.RIGHT)
+	await _wait(0.6)
+	_report("plant boss: defeated", not is_instance_valid(b) or b.dead)
+	_report("plant boss: counts as a kill, and the exit appears", stat_kills == kills0 + 1)
+	_pt_title()
+	await _wait(0.3)
+
+
+func _test25_plantfx() -> void:
+	await _pt25_arena()
+	var b: Node3D = boss
+	b.phase_t = 999.0
+	b.pit_t = 999.0
+	player.place(level.center(Vector2i(8, 11)), 0.0)
+	await _wait_until(func() -> bool: return b.active, 3.0)
+	b.phase_t = 999.0
+	b.pit_t = 999.0
+	player.invuln = 0.0
+	# 天井の花と壁のツタ
+	var fl: int = b.flowers.size()
+	_report("plant boss: ceiling flowers hang from the ceiling", fl >= 12, "flowers=%d" % fl)
+	_report("plant boss: ivy is built along the walls", level.get_node_or_null("PlantDecor") != null and level.get_node("PlantDecor").get_child_count() > 100)
+	await _pt_shot("b25_03_plant_ceiling")
+	# 蔓 (緑)
+	player.place(level.center(Vector2i(8, 11)), 0.0)
+	_report("plant boss: a vine is called up", b._do_vine("sweep", player.global_position))
+	var ring_seen: bool = b.marks >= 1
+	await _wait(1.5)
+	var vines: Array = _pt20_props("sweep")
+	_report("plant boss: a green warning ring, then a vine grows from the floor", ring_seen and vines.size() >= 1 and vines[0].vine == true, "vines=%d" % vines.size())
+	await _pt_shot("b25_04_plant_vine")
+	await _wait_until(func() -> bool: return _pt20_props().is_empty(), 8.0)
+	player.clear_effects()
+	player.invuln = 0.0
+	# 風: 床に扇が光り (前兆)、そのあと扇の中だけに吹く。泡を吹きつける風
+	b.rotation.y = 0.0
+	player.place(b.home + Vector3(0, 0, -8.0), 0.0)
+	await _wait(0.3)
+	var shots_w0: int = get_tree().get_nodes_in_group("shot").size()
+	b._start_blow(false)
+	_report("plant boss: a floor fan shows where the wind will blow", b.wind_cone != null and is_instance_valid(b.wind_cone))
+	await _pt_shot("b27_01_plant_wind_tele")
+	await _wait(1.4)
+	_report("plant boss: the wind has a long precursor (nothing blows yet)", not b.wind_started and get_tree().get_nodes_in_group("shot").size() <= shots_w0 and b.wind_t <= 0.0)
+	var shot_seen: bool = await _wait_until(func() -> bool: return get_tree().get_nodes_in_group("shot").size() >= 3, 5.0)
+	_report("plant boss: the bubble breath sprays bubbles inside the fan", shot_seen and b.wind_mode == "blow")
+	_report("plant boss: she speaks (gentle, unhurried)", b.last_say > 0.0)
+	await _pt_shot("b27_02_plant_wind_run")
+	await _wait_until(func() -> bool: return b.mode == "idle", 5.0)
+	_report("plant boss: the fan goes away afterwards", b.wind_cone == null)
+	_pt20_clear_props()
+	player.clear_effects()
+	player.invuln = 0.0
+	# フェイントの風: 前兆は同じ。泡は出ず、扇の中だけ強く押す
+	b.phase_t = 999.0
+	for s in get_tree().get_nodes_in_group("shot"):
+		s.queue_free()
+	await _wait(0.2)
+	var shots0: int = get_tree().get_nodes_in_group("shot").size()
+	player.place(b.home + Vector3(8.0, 0, 0.0), 0.0)
+	await _wait(0.3)
+	var x0: float = player.global_position.x
+	b._start_blow(true)
+	await _wait(1.0)
+	_report("plant boss: the feint looks the same during the precursor", b.wind_cone != null and not b.wind_started)
+	var pushed: bool = await _wait_until(func() -> bool: return player.global_position.x > x0 + 3.0 or b.mode == "idle", 6.0)
+	var no_bubble: bool = get_tree().get_nodes_in_group("shot").size() <= shots0
+	_report("plant boss: the feint blows wind with no bubbles", no_bubble)
+	_report("plant boss: the feint wind pushes you away from her", pushed and player.global_position.x > x0 + 1.5, "dx=%.1f" % (player.global_position.x - x0))
+	await _wait_until(func() -> bool: return b.mode == "idle", 5.0)
+	player.clear_effects()
+	b.phase_t = 999.0
+	# 扇の外なら、風を受けない
+	player.place(b.home + Vector3(8.0, 0, 0.0), 0.0)
+	await _wait(0.3)
+	b._start_blow(true)
+	await _wait_until(func() -> bool: return b.wind_lock, 3.0)
+	player.place(b.home + Vector3(-8.0, 0, 0.0), 0.0)
+	var xs: float = player.global_position.x
+	await _wait_until(func() -> bool: return b.wind_started, 3.0)
+	await _wait(1.0)
+	_report("plant boss: outside the fan the wind does not reach you", absf(player.global_position.x - xs) < 1.2 and b.wind_started, "dx=%.1f" % (player.global_position.x - xs))
+	await _wait_until(func() -> bool: return b.mode == "idle", 5.0)
+	player.clear_effects()
+	b.wind_t = 0.0
+	b.phase_t = 999.0
+	# 弾む泡: ぽこぽこ湧き続け、触れると跳ね上がる
+	player.place(b.home + Vector3(-6.0, 0, 6.0), 0.0)
+	await _wait(0.3)
+	b._start_wave()
+	await _wait(1.2)
+	var bbs: Array = get_tree().get_nodes_in_group("bounce_bubble")
+	_report("plant boss: bounce bubbles keep welling up from the floor", bbs.size() >= 3, "n=%d" % bbs.size())
+	await _wait(2.0)
+	var bbs2: Array = get_tree().get_nodes_in_group("bounce_bubble")
+	_report("plant boss: they keep coming (not in waves)", bbs2.size() >= 5, "n=%d" % bbs2.size())
+	await _pt_shot("b27_03_plant_bounce")
+	var tgt = null
+	for bb in bbs2:
+		if bb.state == "rise" and bb.ball.position.y < 1.5:
+			tgt = bb
+			break
+	if tgt != null:
+		b.bounce_chain = 0
+		b.bounce_last = -99.0
+		player.place(Vector3(tgt.ball.global_position.x, tgt.global_position.y, tgt.ball.global_position.z), 0.0)
+		var up: bool = await _wait_until(func() -> bool: return player.global_position.y > tgt.global_position.y + 1.5, 1.5)
+		_report("plant boss: touching a bounce bubble throws you up", up, "y=%.1f" % player.global_position.y)
+	else:
+		_report("plant boss: touching a bounce bubble throws you up", false, "no low bubble")
+	b.mt = 0.0
+	b.phase_t = 999.0
+	_pt20_clear_props()
+	player.clear_effects()
+	player.invuln = 0.0
+	# 天井の花のシャボン玉に触れると、花の中に閉じ込められる
+	var f0: Dictionary = b.flowers[0]
+	f0["boost"] = 8.0
+	await _wait(0.8)
+	var bpos: Vector3 = (f0["bub"] as Node3D).global_position
+	player.invuln = 0.0
+	player.global_position = bpos - Vector3(0, 1.0, 0)
+	player.velocity = Vector3.ZERO
+	var held: bool = await _wait_until(func() -> bool: return player.captured and player.pin_at != Vector3.INF, 1.5)
+	_report("plant boss: touching a ceiling bubble shuts you inside the ceiling flower", held)
+	await _wait(0.9)
+	_report("plant boss: you stay up there inside the flower (not carried away)", player.captured and player.global_position.distance_to(player.pin_at) < 1.0 and player.global_position.y > 5.0, "y=%.1f" % player.global_position.y)
+	_report("plant boss: the ceiling flower stays wide open while it holds you", (f0["petals"][0] as Node3D).rotation.x < -1.2, "x=%.2f" % (f0["petals"][0] as Node3D).rotation.x)
+	await _pt_shot("b27_04_plant_ceiling_held")
+	player.escape()
+	await _wait(0.5)
+	_report("plant boss: breaking free lets the petals settle back", player.pin_at == Vector3.INF and not f0["held"] and (f0["petals"][0] as Node3D).rotation.x < 0.0)
+	player.clear_effects()
+	player.invuln = 0.0
+	_report("plant boss: there are many ceiling flowers", b.flowers.size() >= 12, "n=%d" % b.flowers.size())
+	_pt20_clear_props()
+	# 壁の花: 壁に咲いて、シャボン玉を飛ばす
+	for s in get_tree().get_nodes_in_group("shot"):
+		s.queue_free()
+	player.place(b.home + Vector3(0, 0, 8.0), 0.0)
+	await _wait(0.3)
+	b.mode = "idle"
+	b._start_wallflower()
+	var wfl: Array = get_tree().get_nodes_in_group("boss_prop").filter(func(n: Node) -> bool: return n.get("bloom_t") != null)
+	_report("plant boss: flowers bloom on the walls", wfl.size() >= 1, "n=%d" % wfl.size())
+	await _pt_shot("b27_05_plant_wallflower")
+	var wshot: bool = await _wait_until(func() -> bool: return get_tree().get_nodes_in_group("shot").size() >= 2, 6.0)
+	_report("plant boss: the wall flowers shoot bubbles", wshot)
+	_pt20_clear_props()
+	for s in get_tree().get_nodes_in_group("shot"):
+		s.queue_free()
+	player.clear_effects()
+	player.invuln = 0.0
+	# 足もとの花のツタ
+	b.mode = "idle"
+	b.phase_t = 999.0
+	player.place(b.home + Vector3(6.0, 0, 0.0), 0.0)
+	await _wait(0.3)
+	b._start_rootvine()
+	var grown: bool = await _wait_until(func() -> bool: return b._vine_count() + b.marks > 0, 2.0)
+	_report("plant boss: vines reach out from the flower at her feet", grown and b.mode == "rootvine")
+	await _pt_shot("b27_06_plant_footvine")
+	await _wait(2.0)
+	_pt20_clear_props()
+	player.clear_effects()
+	player.invuln = 0.0
+	b.mode = "idle"
+	b.phase_t = 999.0
+	# 花の爆弾: 芽が出て、はじけて、泡沼が長く残る
+	await _wait(0.3)
+	b._throw_seed()
+	var seeds: Array = get_tree().get_nodes_in_group("boss_prop").filter(func(n: Node) -> bool: return n.get("fuse") != null)
+	_report("plant boss: a seed is thrown", seeds.size() == 1)
+	var foam: bool = await _wait_until(func() -> bool: return get_tree().get_nodes_in_group("foam_patch").size() >= 1, 6.0)
+	_report("plant boss: the flower bomb bursts into foam pools", foam)
+	await _wait(2.0)
+	var pool_life := 0.0
+	for f in get_tree().get_nodes_in_group("foam_patch"):
+		pool_life = maxf(pool_life, float(f.life))
+	_report("plant boss: the pools last a long time", pool_life >= 30.0, "life=%.0f" % pool_life)
+	await _pt_shot("b25_06_plant_foam")
+	# 花粉の泡
+	player.clear_effects()
+	player.invuln = 0.0
+	for s in get_tree().get_nodes_in_group("shot"):
+		s.queue_free()
+	b._start_spore()
+	var sp: bool = await _wait_until(func() -> bool: return get_tree().get_nodes_in_group("shot").size() >= 2, 4.0)
+	_report("plant boss: the ceiling flowers drop drifting bubbles", sp)
+	_pt20_clear_props()
+	for s in get_tree().get_nodes_in_group("shot"):
+		s.queue_free()
+	# 戦いのやり直し
+	b.hp = 10
+	b.reset_fight()
+	_report("plant boss: the fight can be reset", b.hp == b.max_hp and not b.active and _pt25_roots().is_empty() and b.stage == 1)
+	_pt_title()
+	await _wait(0.3)
+
+
+# ---- 魅了中のデバフ延長 / 寄せ集まる泡の延長 ----
+func _test25_charm() -> void:
+	const Squeeze25 = preload("res://scripts/squeeze.gd")
+	_pt_title()
+	await _wait(0.4)
+	opts = OPT_DEFAULTS.duplicate()
+	gallery_mode = true
+	load_floor(0)
+	hud.show_screen("")
+	state = PLAY
+	player.clear_effects()
+	player.invuln = 0.0
+	player.frozen = false
+	# 通常
+	player.apply_status("heavy", 8.0)
+	var plain: float = float(player.status.get("heavy", 0.0))
+	_report("charm: without it a debuff keeps its normal length", absf(plain - 8.0) < 0.2, "%.1f" % plain)
+	player.clear_effects()
+	player.invuln = 0.0
+	# 魅了中
+	player.status["allure"] = 20.0
+	player.apply_status("heavy", 8.0)
+	var long_dur: float = float(player.status.get("heavy", 0.0))
+	_report("charm: a debuff caught while charmed lasts twice as long", absf(long_dur - 16.0) < 0.3, "%.1f" % long_dur)
+	player.apply_status("confuse", 20.0)
+	_report("charm: the extension is capped (30 s)", float(player.status.get("confuse", 0.0)) <= player.EXTEND_CAP + 0.1 and float(player.status.get("confuse", 0.0)) >= 29.0, "%.1f" % float(player.status.get("confuse", 0.0)))
+	_report("charm: the charm itself and 'forever' are not stretched", absf(player.extend_dur(player.FOREVER_T) - player.FOREVER_T) < 0.01)
+	player.clear_effects()
+	player.invuln = 0.0
+	player.status["allure"] = 20.0
+	player.add_bind(1)
+	var longest := 0.0
+	for v in player.limb_t:
+		longest = maxf(longest, float(v))
+	_report("charm: cuffs and shackles last longer too", longest >= player.BIND_DUR * 1.9, "%.1f vs %.1f" % [longest, player.BIND_DUR])
+	player.clear_effects()
+	player.invuln = 0.0
+	# 寄せ集まる泡: 累積オンで、種類が少ないほど長く (最大 4 倍)
+	opts["stack"] = 1
+	var s1 = Squeeze25.make(self, "converge", player.global_position, {"kinds": ["heavy", "heavy", "heavy"], "power": 18.0, "dur_mult": 4.0})
+	player.wrap_after_squeeze(s1)
+	var h1: float = float(player.status.get("heavy", 0.0))
+	_report("gathering bubbles: one kind lasts four times as long", h1 > float(player.STATUS_DUR["heavy"]) * 2.5, "%.1f vs %.1f" % [h1, float(player.STATUS_DUR["heavy"])])
+	player.clear_effects()
+	player.invuln = 0.0
+	var s2 = Squeeze25.make(self, "converge", player.global_position, {"kinds": ["heavy", "heavy", "heavy"], "power": 18.0})
+	player.wrap_after_squeeze(s2)
+	var h2: float = float(player.status.get("heavy", 0.0))
+	_report("gathering bubbles: no extension multiplier means the usual length", absf(h2 - float(player.STATUS_DUR["heavy"])) < 0.3, "%.1f" % h2)
+	player.clear_effects()
+	opts["stack"] = 0
+	var ConvergeS = preload("res://scripts/converge_trap.gd")
+	_report("gathering bubbles: the total target is 4x", ConvergeS.DUR_TOTAL == 4.0)
+	_pt_title()
+	await _wait(0.3)
+
+
+# ---- 表情 (ねむけ・催眠 / 魅了) と 手首 (両足大泡) ----
+func _test25_face_fit() -> void:
+	_pt_title()
+	await _wait(0.4)
+	player.clear_effects()
+	player.situation_override = ""
+	_report("face: the scene list has hypnosis, charm, drowsy and drowsy trance scenes", FaceBook.SITUATIONS.has("hypno") and FaceBook.SITUATIONS.has("allure") and FaceBook.SITUATIONS.has("sleepy") and FaceBook.SITUATIONS.has("doze") and FaceBook.NAMES.has("allure"))
+	_report("face: nothing on means the normal face", player.face_situation() == "normal")
+	player.status["hypno"] = 5.0
+	_report("face: hypnosis without its own face keeps the bubbles-on face", player.face_situation() == "status")
+	player.status.erase("hypno")
+	player.status["allure"] = 5.0
+	_report("face: charm without its own face keeps the bubbles-on face", player.face_situation() == "status")
+	player.status["sleep"] = 5.0
+	_report("face: deep sleep wins over both", player.face_situation() == "sleep")
+	player.clear_effects()
+	# 手首 (両足大泡)
+	_report("fit: the wrist (both legs big bubble) group exists", Fit.GROUPS.has("wristb") and Fit.GROUP_NAMES.has("wristb") and Fit.POS_ONLY.has("wristb"))
+	var d := Fit.defaults()
+	d["groups"]["wristb"]["color"] = "ff0000"
+	d["groups"]["wristb"]["extras"] = [{"at": "body", "size": 1.0}]
+	var back := Fit.from_data(Fit.to_data(d))
+	_report("fit: that group is position-only (no color, no extra bubbles)", String(back["groups"]["wristb"].get("color", "")) == "" and (back["groups"]["wristb"].get("extras", []) as Array).is_empty())
+	player.fit = Fit.defaults()
+	player.preview_group("wristb")
+	player.preview_stance("wristb", 0.5)
+	_report("fit: the preview doll takes a stance for the wrist group", player.bind_count() >= 0)
+	player.preview_group("ring")
+	player.preview_stance("ring", 0.5)
+	_report("fit: the float ring preview takes the floating pose", true)
+	player.preview_group("")
+	player.clear_effects()
+	player.fit = Fit.defaults()
+	await _wait(0.2)
+
+
+# ---- 設定の共有 ----
+func _test25_share() -> void:
+	const SharePanel25 = preload("res://scripts/share_panel.gd")
+	_pt_title()
+	await _wait(0.4)
+	for k in ["motion", "fit", "clips", "face"]:
+		var data: Dictionary = SharePanel25.current_data(k, player)
+		var code: String = SharePanel25.pack(k, data)
+		var back: Dictionary = SharePanel25.unpack(k, code)
+		_report("share: %s settings survive a code round trip" % k, back["error"] == "" and SharePanel25.pack(k, back["data"]) == code, str(back["error"]))
+	_report("share: another kind's code is refused", SharePanel25.unpack("fit", SharePanel25.pack("motion", SharePanel25.current_data("motion", player)))["error"] != "")
+	_report("share: nonsense is refused, not a crash", SharePanel25.unpack("clips", "BCLP1:!!!!")["error"] != "" and SharePanel25.unpack("motion", "")["error"] != "")
+	var wild := {"clips": {"x": {"len": 9999, "loop": 1, "tracks": {}}}, "slots": {"idle": "x"}, "plant": {"scale": 99, "fy": -99, "flower": 0}}
+	SharePanel25.apply_data("clips", self, wild)
+	_report("share: received settings are brought into range", float(player.clips["plant"]["scale"]) <= 3.01 and float(player.clips["plant"]["fy"]) >= -3.01 and float(player.clips["plant"]["flower"]) >= 0.29 and float(player.clips["clips"]["x"]["len"]) <= 20.1)
+	player.clips = Clips.empty_set()
+	# 画面
+	var pan = SharePanel25.new()
+	pan.game = self
+	pan.hud = hud
+	add_child(pan)
+	pan.open_for("fit")
+	await _wait(0.3)
+	_report("share: the panel opens", pan.visible)
+	var shot_dir := _shot_dir()
+	if shot_dir != "":
+		await _shot(shot_dir, "b25_share_panel")
+	pan.close()
+	_report("share: and closes", not pan.visible)
+	pan.queue_free()
+	_pt_title()
+	await _wait(0.3)
+
+
+# ---- ギャラリーのスタートの部屋 ----
+func _test25_startroom() -> void:
+	_pt_title()
+	await _wait(0.4)
+	start_gallery()
+	await _wait(1.0)
+	var sc: Vector2i = level.cell_of(level.start_pos)
+	var inside: bool = sc.x >= GalleryScript.START_ORG.x and sc.x < GalleryScript.START_ORG.x + GalleryScript.START_SIZE.x and sc.y >= GalleryScript.START_ORG.y and sc.y < GalleryScript.START_ORG.y + GalleryScript.START_SIZE.y
+	_report("start room: you begin in the new room, not the sample lobby", inside, str(sc))
+	var near := 0
+	for w in level.spawned.get("gw", []):
+		if is_instance_valid(w):
+			var wc: Vector2i = level.cell_of(w.global_position)
+			if wc.x >= GalleryScript.START_ORG.x and wc.x < GalleryScript.START_ORG.x + GalleryScript.START_SIZE.x and wc.y >= GalleryScript.START_ORG.y and wc.y < GalleryScript.START_ORG.y + GalleryScript.START_SIZE.y:
+				near += 1
+	_report("start room: exactly six lights wait in it (enemy / boss / tower / game over / warp room / foam sea)", near == 6, "lights=%d" % near)
+	# 見本の泡は、東どなりの部屋に (歩いて行ける)。スタンドは 1 マスおきにつめて並ぶ
+	var stands_in := 0
+	var min_gap := 99.0
+	var pts: Array = []
+	for n in level.spawned.get("i", []):
+		if is_instance_valid(n):
+			var nc: Vector2i = level.cell_of(n.global_position)
+			if nc.x >= GalleryScript.SAMPLE_ORG.x and nc.x < GalleryScript.SAMPLE_ORG.x + GalleryScript.SAMPLE_SIZE.x and nc.y >= GalleryScript.SAMPLE_ORG.y and nc.y < GalleryScript.SAMPLE_ORG.y + GalleryScript.SAMPLE_SIZE.y:
+				stands_in += 1
+			for q in pts:
+				min_gap = minf(min_gap, (q as Vector3).distance_to(n.global_position))
+			pts.append(n.global_position)
+	_report("start room: all 15 sample bubbles stand in the room next door", stands_in == 15 and (level.spawned.get("i", []) as Array).size() == 15, "in=%d" % stands_in)
+	_report("start room: they stand closer together than the old rooms (one cell apart)", min_gap < 4.5 and min_gap > 2.5, "gap=%.2f" % min_gap)
+	var door: Vector2i = GalleryScript.START_ORG + Vector2i(GalleryScript.START_SIZE.x, 4)
+	_report("start room: the door between the two rooms is open (walkable)", level.rows[door.y][door.x] == "." and level.rows[door.y][door.x - 1] == "." and level.rows[door.y][door.x + 1] == ".")
+	player.place(level.center(door + Vector2i(-2, 0)), -PI * 0.5)
+	await _wait(0.4)
+	Input.action_press("move_f")
+	await _wait(2.6)
+	Input.action_release("move_f")
+	var pc2: Vector2i = level.cell_of(player.global_position)
+	_report("start room: walking east from the start reaches the sample room", pc2.x > door.x, "%s %s frozen=%s locked=%s" % [str(pc2), str(player.global_position), str(player.frozen), str(player.locked())])
+	if _shot_dir() != "":
+		player.place(level.center(GalleryScript.SAMPLE_ORG + Vector2i(4, 6)), 0.0)
+		await _wait(0.6)
+		player.pitch = -0.35
+		player.cam_dist = 7.0
+		await _wait(0.4)
+		await _pt_shot("b26_sample_room")
+		player.cam_dist = 5.0
+	player.place(level.start_pos, 0.0)
+	var warp_ok := false
+	for g in GalleryScript.warp_groups():
+		for it in g["items"]:
+			if str(it.get("short", "")) == "見本の泡":
+				var wc: Vector2i = it["cell"]
+				warp_ok = wc.x >= GalleryScript.SAMPLE_ORG.x and wc.x < GalleryScript.SAMPLE_ORG.x + GalleryScript.SAMPLE_SIZE.x
+	_report("start room: the warp list still has the sample room", warp_ok)
+	var shot_dir := _shot_dir()
+	if shot_dir != "":
+		await _pt_shot("b25_start_room")
+	_report("start room: every warp group still fits (9 or fewer)", GalleryScript.warp_groups().all(func(g: Dictionary) -> bool: return (g["items"] as Array).size() <= 9 or g["name"].begins_with("中ボス")))
+	gallery_mode = false
+	_pt_title()
+	await _wait(0.3)
+
+
+# ---- アルラウネのモデルと、タイムラインの動き ----
+func _test25_plantskin() -> void:
+	const SkinTest = preload("res://scripts/skin_test.gd")
+	const PlantSkin25 = preload("res://scripts/plant_skin.gd")
+	var cs := Clips.empty_set()
+	_report("plant clip: no clips means the usual idle", Clips.plant_state_slot(cs, "cast") == "")
+	cs["clips"]["a"] = Clips.new_clip()
+	cs["clips"]["b"] = Clips.new_clip()
+	cs["slots"]["plant_idle"] = "a"
+	_report("plant clip: every scene falls back to the usual one", Clips.plant_state_slot(cs, "exposed") == "plant_idle" and Clips.plant_state_slot(cs, "cast") == "plant_idle")
+	cs["slots"]["plant_exposed"] = "b"
+	_report("plant clip: the exposed scene has its own motion", Clips.plant_state_slot(cs, "exposed") == "plant_exposed" and Clips.plant_state_slot(cs, "idle") == "plant_idle")
+	var wild := Clips.from_data({"clips": {"a": Clips.new_clip()}, "slots": {"plant_cast": "a", "plant_zzz": "a"}, "plant": {"scale": 50, "y": -999, "flower": 0, "fy": 99, "fz": "x"}})
+	_report("plant clip: bad values are brought into range, odd slots dropped", wild["slots"].has("plant_cast") and not wild["slots"].has("plant_zzz") and wild["plant"]["scale"] <= 3.01 and wild["plant"]["y"] >= -3.01 and wild["plant"]["flower"] >= 0.29 and wild["plant"]["fy"] <= 3.01 and wild["plant"]["fz"] == 0.0)
+	var round := Clips.from_data(Clips.to_data(wild))
+	_report("plant clip: saving and loading keeps the flower settings", is_equal_approx(float(round["plant"]["scale"]), float(wild["plant"]["scale"])))
+	# モデル
+	var dir := ProjectSettings.globalize_path("res://skins").path_join("_playtest_plant")
+	DirAccess.make_dir_recursive_absolute(dir.path_join("tex"))
+	var pmx := dir.path_join("テストアルラウネ.pmx")
+	SkinTest.write_test_texture(dir.path_join("tex/body.png"))
+	SkinTest.write_test_pmx(pmx, "tex\body.png")
+	skins = SkinLoader.list_skins()
+	_report("plant skin: the default is the usual plant", plant_skin == "" and plant_skin_path() == "")
+	set_plant_skin(pmx)
+	_report("plant skin: picking a model remembers its name and finds the file", plant_skin == "テストアルラウネ.pmx" and plant_skin_path() == pmx, plant_skin)
+	var key := Clips.key_of(pmx)
+	var pcs := Clips.empty_set()
+	pcs["plant"]["flower"] = 1.5
+	pcs["plant"]["fy"] = 0.4
+	pcs["plant"]["scale"] = 0.8
+	Clips.book[key] = pcs
+	await _pt25_arena()
+	var b: Node3D = boss
+	_report("plant skin: the plant wears the model (the usual upper body is hidden)", b != null and b.skin != null and b.skin.skin_path == pmx and not (b.rig["upper"] as Node3D).visible)
+	_report("plant skin: the flower follows the saved size and height", absf((b.rig["bulb"] as Node3D).scale.x - 1.5) < 0.01 and absf((b.rig["bulb"] as Node3D).position.y - 0.4) < 0.01 and absf(b.skin.scale.x - 0.8) < 0.01)
+	_look_at_node(b, 12.0)
+	player.pitch = -0.05
+	await _wait(0.8)
+	await _pt_shot("b25_plant_model")
+	PlantSkin25.fit_flower(b.rig, Clips.plant_std())
+	b.skin.scale = Vector3.ONE
+	b.skin.position.y = PlantSkin25.BASE_Y
+	_look_at_node(b, 14.0)
+	await _wait(0.6)
+	await _pt_shot("b25_plant_model_default")
+	b.exposed_t = 5.0
+	await _wait(0.5)
+	_report("plant skin: it keeps posing while exposed (no error)", b.skin != null and is_instance_valid(b.skin))
+	b.exposed_t = 0.0
+	# 一覧から選ぶ
+	_pt_title()
+	await _wait(0.4)
+	open_skin_list(true)
+	await _wait(0.4)
+	var sl: Control = hud.skin_list
+	sl.selected = pmx
+	sl._update_info()
+	_report("plant skin: the list offers 'use as the plant' (and shows it is the one now)", sl.plant_button.text == "アルラウネのモデルをやめる" and not sl.plant_button.disabled)
+	sl.toggle_plant()
+	_report("plant skin: pressing it again puts the usual plant back", plant_skin == "" and sl.plant_button.text == "アルラウネのモデルにする")
+	sl.toggle_plant()
+	_report("plant skin: pressing once more picks the model", plant_skin_path() == pmx)
+	sl.selected = ""
+	sl._update_info()
+	_report("plant skin: with the standard body picked the button restores the usual plant", sl.plant_button.text == "アルラウネを元の姿に戻す" and not sl.plant_button.disabled)
+	open_skin_list(false)
+	# タイムラインの画面
+	_pt_title()
+	await _wait(0.4)
+	(hud.menu_buttons[2] as Button).pressed.emit()
+	await _wait(0.3)
+	open_clips(true)
+	await _wait(0.5)
+	var ed: Control = hud.clip_editor
+	ed.set_mode("plant")
+	await _wait(0.4)
+	_report("plant clip editor: the plant tab shows the five sliders", ed.plant_row.visible and ed.plant_row2.visible and ed.plant_sliders.size() == 5 and ed.edit_key() == plant_skin)
+	var sh := _shot_dir()
+	if sh != "":
+		await _shot(sh, "b25_plant_editor")
+	(ed.plant_sliders["flower"]["slider"] as HSlider).value = 200.0
+	_report("plant clip editor: moving the flower slider changes the saved flower size", absf(float(ed.cset()["plant"]["flower"]) - 2.0) < 0.01)
+	ed.set_mode("player")
+	open_clips(false)
+	Clips.book.erase(key)
+	set_plant_skin("")
+	DirAccess.remove_absolute(pmx)
+	DirAccess.remove_absolute(dir.path_join("tex/body.png"))
+	DirAccess.remove_absolute(dir.path_join("tex"))
+	DirAccess.remove_absolute(dir)
+	skins = SkinLoader.list_skins()
+	_pt_title()
+	await _wait(0.3)

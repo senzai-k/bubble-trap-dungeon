@@ -34,15 +34,15 @@ const EXTRA_AT_NAMES := {"body": "体", "arm_r": "右腕", "arm_l": "左腕", "l
 const PART_COUNT := {"wrist": 2, "ankle": 2, "legball": 1, "sticky": 11, "heavy": 46, "hypno": 3, "confuse": 3, "sleep": 3}
 
 # 泡の種類 (画面に並べる順)
-const GROUPS := ["cap", "wrist", "ankle", "legball", "sticky", "heavy", "ring", "head", "confuse", "hypno", "allure", "sleep", "gum", "nose"]
+const GROUPS := ["cap", "wrist", "wristb", "ankle", "legball", "sticky", "heavy", "ring", "head", "confuse", "hypno", "allure", "sleep", "gum", "nose"]
 const GROUP_NAMES := {
-	"cap": "閉じ込めの泡 (全身を包む泡)", "wrist": "手首の泡 (手錠・グローブ)", "ankle": "足首の泡 (足かせ)", "legball": "足の泡玉 (両足の足かせ)",
+	"cap": "閉じ込めの泡 (全身を包む泡)", "wrist": "手首の泡 (手錠・グローブ)", "wristb": "手首の泡 (両足が大泡のとき)", "ankle": "足首の泡 (足かせ)", "legball": "足の泡玉 (両足の足かせ)",
 	"sticky": "粘着の泡", "heavy": "鈍足の泡", "ring": "浮き輪の泡 (浮遊)", "head": "頭の泡 (盲目)", "confuse": "混乱の泡と「?」",
 	"hypno": "催眠の輪", "allure": "魅了の輪", "sleep": "昏睡の泡 (ぷくぷく)", "gum": "フーセンガム", "nose": "鼻ちょうちん (うとうと催眠)",
 }
 # 画面に出す短い名前
 const GROUP_SHORT := {
-	"cap": "閉じ込め", "wrist": "手首", "ankle": "足首", "legball": "足の泡玉", "sticky": "粘着", "heavy": "鈍足", "ring": "浮き輪",
+	"cap": "閉じ込め", "wrist": "手首", "wristb": "手首 (両足大泡)", "ankle": "足首", "legball": "足の泡玉", "sticky": "粘着", "heavy": "鈍足", "ring": "浮き輪",
 	"head": "頭 (盲目)", "confuse": "混乱", "hypno": "催眠", "allure": "魅了", "sleep": "昏睡", "gum": "ガム", "nose": "鼻ちょうちん",
 }
 # 動きの係数を持つ泡
@@ -54,10 +54,12 @@ const MOVE_NOTES := {
 	"gum": "ぷるぷる揺れる幅と、ふくらむ音の間隔", "nose": "寝息でふくらむ・しぼむ幅",
 }
 # 左右にある泡 (x を左右対称にずらす)
-const SIDE_GROUPS := ["wrist", "ankle", "sticky", "heavy"]
+const SIDE_GROUPS := ["wrist", "wristb", "ankle", "sticky", "heavy"]
+# 大きさと位置だけの泡 (色・1 つずつの調整・足した泡は、同じ泡の「手首」のものを使う)。両足が大泡のときだけ、「手首」の大きさ・位置のかわりに使う。標準のままなら「手首」と同じ
+const POS_ONLY := ["wristb"]
 # 泡の種類ごとの、プレビューで見せるデバフ (player.preview_group が受け取る名前)
 const PREVIEW_STATUS := {
-	"cap": "", "wrist": "", "ankle": "", "legball": "", "sticky": "sticky", "heavy": "heavy", "ring": "float", "head": "blind",
+	"cap": "", "wrist": "", "wristb": "", "ankle": "", "legball": "", "sticky": "sticky", "heavy": "heavy", "ring": "float", "head": "blind",
 	"confuse": "confuse", "hypno": "hypno", "allure": "allure", "sleep": "sleep", "gum": "gum", "nose": "doze",
 }
 
@@ -226,7 +228,7 @@ static func from_data(data) -> Dictionary:
 		for f in ["x", "y", "z"]:
 			g[f] = _num(d.get(f), -POS_LIM, POS_LIM, 0.0)
 		g["move"] = _num(d.get("move"), 0.0, MOVE_MAX, 1.0)
-		g["color"] = _color_text(d.get("color"))
+		g["color"] = "" if POS_ONLY.has(k) else _color_text(d.get("color"))
 		var pd = d.get("parts", {})
 		var n: int = int(PART_COUNT.get(k, 0))
 		if pd is Dictionary:
@@ -243,7 +245,7 @@ static func from_data(data) -> Dictionary:
 				p["color"] = _color_text(src.get("color"))
 				g["parts"][str(int(idx))] = p
 		var ed = d.get("extras", [])
-		if ed is Array:
+		if ed is Array and not POS_ONLY.has(k):
 			for src in ed:
 				if not (src is Dictionary) or (g["extras"] as Array).size() >= EXTRA_MAX:
 					continue

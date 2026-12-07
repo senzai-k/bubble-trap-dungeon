@@ -141,7 +141,7 @@ func _process(delta: float) -> void:
 	claw_l.rotation.x = lerpf(claw_l.rotation.x, cl, minf(1.0, delta * 8.0))
 	claw_r.rotation.x = lerpf(claw_r.rotation.x, cl, minf(1.0, delta * 8.0))
 
-	if not awake or p.captured:
+	if not awake or p.spared():
 		charging = 0.0
 		foam.visible = false
 		return

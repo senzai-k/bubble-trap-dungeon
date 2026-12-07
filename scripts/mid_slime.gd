@@ -116,7 +116,7 @@ func holding() -> bool:
 
 func _process(delta: float) -> void:
 	t += delta
-	swallow_cd = maxf(0.0, swallow_cd - delta) if not game.player.captured else swallow_cd
+	swallow_cd = maxf(0.0, swallow_cd - delta) if not game.player.spared() else swallow_cd
 	var p = game.player
 	var pp: Vector3 = p.global_position
 	var to := pp - global_position
@@ -175,7 +175,7 @@ func _start_hop(to: Vector3, d: float) -> void:
 	var dir := Vector3.ZERO
 	var dist := 0.0
 	hop_high = HOP_H
-	if awake and not p.captured and not p.frozen and swallow_cd <= 1.0:
+	if awake and not p.spared() and not p.frozen and swallow_cd <= 1.0:
 		dir = to / maxf(d, 0.01)
 		dist = minf(HOP_LEN, d)
 	elif awake and d < body_r() + 2.8:

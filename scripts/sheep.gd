@@ -128,7 +128,7 @@ func _process(delta: float) -> void:
 		move *= 0.3      # ためている間は、ほとんど動かない
 	position = game.level.slide(position, move * delta, 0.6)
 
-	if p.captured or p.has_status("doze"):
+	if p.spared() or (p.has_status("doze") and p.onslaught() < 2):
 		# 眠った (閉じ込めた) 獲物を、のんびり眺めている
 		charging = 0.0
 		puff.visible = false

@@ -320,6 +320,7 @@ func _build_walls() -> void:
 		var p := Vector3(cos(a) * 7.6, 3.0 + i * 3.2, sin(a) * 7.6)
 		FX.mesh(self, FX.sphere(0.28, 12), orb_mat, p)
 		var l := OmniLight3D.new()
+		l.add_to_group("scene_light")
 		l.light_color = lcol
 		l.light_energy = 2.0
 		l.omni_range = 14.0

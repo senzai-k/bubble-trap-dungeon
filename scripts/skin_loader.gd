@@ -208,6 +208,65 @@ static func _normalize(res: Dictionary) -> void:
 			root.rotation.y = PI
 
 
+# 実際に画面に出る姿の範囲 (base = root に使う変換)。
+#  骨で変形するメッシュは、頂点のもとの位置と画面の位置がちがうことがある (そのモデルは大きさや中心がずれて読み込まれる)。
+#  ここでは骨の変形をかけた頂点で測る。モーション設定の「モデルの中心」の、おすすめの値と大きさの基準に使う。
+static func drawn_box(root: Node3D, base: Transform3D) -> AABB:
+	var lo := Vector3(INF, INF, INF)
+	var hi := -lo
+	var meshes: Array = root.find_children("*", "MeshInstance3D", true, false)
+	var total := 0
+	for mi in meshes:
+		var mesh: Mesh = (mi as MeshInstance3D).mesh
+		if mesh is ArrayMesh:
+			for s in mesh.get_surface_count():
+				total += (mesh as ArrayMesh).surface_get_array_len(s)
+	var step := maxi(1, total / 24000)
+	for mi in meshes:
+		var m := mi as MeshInstance3D
+		if m.mesh == null:
+			continue
+		var fit = m.get_meta("fit_aabb") if m.has_meta("fit_aabb") else null
+		var sk := m.get_node_or_null(m.skeleton) as Skeleton3D
+		if fit == null and m.skin != null and sk != null and m.mesh is ArrayMesh:
+			var mats: Array = []
+			for b in m.skin.get_bind_count():
+				var bi := m.skin.get_bind_bone(b)
+				if bi < 0:
+					bi = sk.find_bone(m.skin.get_bind_name(b))
+				mats.append(sk.get_bone_global_rest(bi) * m.skin.get_bind_pose(b) if bi >= 0 else Transform3D.IDENTITY)
+			var xf := base * xf_to(root, sk)
+			for s in m.mesh.get_surface_count():
+				var arr: Array = m.mesh.surface_get_arrays(s)
+				var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+				var bn = arr[Mesh.ARRAY_BONES]
+				var w = arr[Mesh.ARRAY_WEIGHTS]
+				if bn == null or w == null or v.is_empty():
+					continue
+				var per: int = bn.size() / v.size()
+				for i in range(0, v.size(), step):
+					var sum := Vector3.ZERO
+					var weight := 0.0
+					for k in per:
+						var wt: float = w[i * per + k]
+						var bone: int = bn[i * per + k]
+						if wt > 0.0 and bone < mats.size():
+							sum += (mats[bone] as Transform3D) * v[i] * wt
+							weight += wt
+					if weight > 0.0:
+						var q: Vector3 = xf * (sum / weight)
+						lo = lo.min(q)
+						hi = hi.max(q)
+		else:
+			var a: AABB = fit if fit != null and (fit as AABB).size != Vector3.ZERO else m.mesh.get_aabb()
+			a = (base * xf_to(root, m)) * a
+			lo = lo.min(a.position)
+			hi = hi.max(a.end)
+	if lo.x > hi.x:
+		return AABB()
+	return AABB(lo, hi - lo)
+
+
 # root から見た node の変換 (ツリーに入る前でも使える)
 static func xf_to(root: Node, node: Node) -> Transform3D:
 	var t := Transform3D.IDENTITY

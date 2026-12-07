@@ -72,7 +72,7 @@ func _process(delta: float) -> void:
 	if age >= life:
 		queue_free()
 		return
-	if k < 0.4 or p.frozen or p.captured:
+	if k < 0.4 or p.frozen or p.spared():
 		return
 	if kind == "sticky":
 		var pp: Vector3 = p.global_position

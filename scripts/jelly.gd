@@ -111,7 +111,7 @@ func _process(delta: float) -> void:
 	if busy:
 		return
 	bell.position.y = move_toward(bell.position.y, HOVER + sin(t * 1.4) * 0.25, delta * 1.6)
-	if not awake or p.captured:
+	if not awake or p.spared():
 		return
 	if d > 0.6:
 		var step := to / d * minf(1.7, d) * delta

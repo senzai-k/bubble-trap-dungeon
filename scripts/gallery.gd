@@ -3,16 +3,19 @@ extends RefCounted
 #  ゲームオーバーはない (気力が尽きても満タンに戻る)。ESC → T でタイトルへ。
 #
 #  並び (7列 × 4段。1部屋は 7x7、部屋どうしは1マスの壁で区切られる):
-#    上の段 (ロビー) : 見本の泡その1 | 見本の泡その2・宝箱 | 床の罠 | 頭上と宙の罠 | 地形と風 | 撮影コーナー | 挟まれの見本
+#    上の段 (ロビー) : 灯火と薬 | 宝箱・泉 | 床の罠 | 頭上と宙の罠 | 地形と風 | 撮影コーナー | 挟まれの見本
 #    2・3段目        : 坂 (2部屋ぶん) | アスレチック/跳ねる泡 | 追跡の間/分岐路 | 細い橋/風の渡り廊下 | 狭い通路/泡の林
 #                      | 巡回の回廊/泡風呂の間 | 泡壁の細道/迫るシャボン玉の部屋
 #    いちばん下の段  : 敵の部屋 (3部屋ぶん) | ボスの間 (2部屋ぶん)
 #  2・3段目の部屋は、ふだんの迷宮の仕掛け部屋のテンプレート (dungeon_gen.gd) をそのまま使う。
 #  敵の部屋: はじめは誰もいない。敵の名前が書かれたボタンを踏む (乗ったまま E でもう1体) とその敵が出てくる。
 #  ボスの間: 光に触れると、中ボス / ラスボスの本来の戦いの場へ移動する (main.gallery_travel)。
-#  最初のロビーには、敵の部屋とボスの間へひとっ飛びできる光がある。
+#  はじまりは「スタートの部屋」(START_ORG。いちばん下の段の右がわ)。光だけの部屋で、敵の部屋・ボスの間・泡の大塔・ゲームオーバーの部屋・
+#  ワープ部屋・泡だまりの海へひとっ飛びできる (光は 6 つだけ)。見本の泡の部屋 (見本は壁ぞいに並ぶ) はスタートの部屋の東どなりで、歩いて行ける (ロビーの上の段からは見本をなくした)。
+#  スタートの部屋は、ワープ部屋 (西)・ボスの間 (北)・見本の泡の部屋 (東) と歩いてつながり、ワープ部屋は敵の部屋 (北) ともつながる。
+#  泡だまりの海 (POOL_ORG) は見本の泡の部屋のさらに東。足場のほかはぜんぶ泡だまり。F3 の空中飛行・オプション「泡だまりに落ちたとき」で試す。
 #  いちばん下に「ワープ部屋」(HUB_ORG) がある。ギャラリーのすべての行き先 (warp_groups と同じ) の光が、分類ごとの列になって並ぶ。
-#  最初のロビー・敵の部屋・ボスの間の光から行ける。
+#  スタートの部屋・敵の部屋・ボスの間の光から行ける。
 #  ゲームオーバーの部屋 (部屋づくりで決めたもの) へも光で行ける。そこでは分身を置いて、全滅のような場面を作れる (main.gallery_over_pose)。
 
 const Gen = preload("res://scripts/dungeon_gen.gd")
@@ -26,14 +29,23 @@ const ROWS := 4
 const ARENA_ORG := Vector2i(1, 25)
 const ARENA_SIZE := Vector2i(23, 7)
 const HALL_ORG := Vector2i(25, 25)
-const HALL_SIZE := Vector2i(15, 7)
-const LOBBY_BACK := Vector2i(4, 5)   # ロビーへ戻る光の行き先 (スタートのすぐ南)
+const HALL_SIZE := Vector2i(17, 7)
+# スタートの部屋 (光だけの部屋)。ワープ部屋の右どなり
+const START_ORG := Vector2i(28, 33)
+const START_SIZE := Vector2i(11, 9)
+const LOBBY_BACK := Vector2i(33, 37)   # スタートへ戻る光の行き先 (スタートの部屋のまん中。start_pos と同じ場所)
+# 見本の泡の部屋 (スタートの部屋の東どなり。歩いて行ける。見本のスタンドは 1 マスおきにつめて並べる)
+const SAMPLE_ORG := Vector2i(40, 33)
+const SAMPLE_SIZE := Vector2i(9, 9)
+# 泡だまりの海 (見本の泡の部屋の東どなり。西のはしの足場のほかは、ぜんぶ泡だまり。F3 の空中飛行・「戻さない」の設定で遊ぶ)
+const POOL_ORG := Vector2i(51, 33)
+const POOL_SIZE := Vector2i(15, 9)
 # ワープ部屋 (いちばん下の、敵の部屋の下)。光は 5 列 (分類ごと) に並び、いちばん北のまん中に着く
 const HUB_ORG := Vector2i(1, 33)
-const HUB_SIZE := Vector2i(25, 15)
+const HUB_SIZE := Vector2i(25, 12)
 const HUB_ARRIVE := Vector2i(12, 0)  # 部屋の中の、着く場所 (部屋の左上から数える)
-const HUB_ROW_Z := [2, 5, 8, 11, 14]
-const HUB_X0 := 4
+const HUB_ROW_Z := [2, 4, 6, 8, 10]
+const HUB_X0 := 3
 const HUB_DX := 3
 # ワープ部屋の分類の名前 (warp_groups の分類と並びは同じ。ただし「広間」にはワープ部屋そのものは入らない)
 const HUB_ROW_NAMES := ["見本と撮影", "仕掛け部屋
@@ -49,21 +61,20 @@ const ENEMY_BUTTONS := [
 # ボスの間の光: [行き先, 名前]
 const BOSS_LIGHTS := [
 	["mid0", "中ボス\nシャボンガニ (特大)"], ["mid1", "中ボス\n泡クラゲの女王"], ["mid2", "中ボス\n泡ゴーレム"],
-	["mid3", "中ボス\n泡ドラゴン"], ["mid4", "中ボス\n巨大泡スライム"], ["mid5", "中ボス\nシャボンオクトパス"], ["boss", "ラスボス\n泡の魔女"],
+	["mid3", "中ボス\n泡ドラゴン"], ["mid4", "中ボス\n巨大泡スライム"], ["mid5", "中ボス\nシャボンオクトパス"], ["mid6", "中ボス\nアルラウネ"], ["boss", "ラスボス\n泡の魔女"],
 ]
 # 光を置く列 (ボスの間の左端から)。案内の文字が重ならないように、高さも交互に変える
-const BOSS_LIGHT_X := [1, 3, 5, 7, 9, 11, 13]
+const BOSS_LIGHT_X := [1, 3, 5, 7, 9, 11, 13, 15]
 
 # ワープ部屋の光に書く短い名前 (ロビーの部屋と、仕掛け部屋)
-const LOBBY_SHORT := ["見本の泡 その1", "見本の泡 その2
-宝箱・泉", "床の罠", "頭上と宙の罠", "地形と風", "撮影コーナー", "挟まれの見本"]
+const LOBBY_SHORT := ["見本の泡", "宝箱・泉", "床の罠", "頭上と宙の罠", "地形と風", "撮影コーナー", "挟まれの見本"]
 const EXHIBIT_SHORT := {
 	"slope": "転がる坂", "athletic": "アスレチック", "athletic_bounce": "跳ねる泡のアスレチック", "trail": "追跡の間", "fork": "分岐路",
 	"bridge": "細い橋", "wind": "風の渡り廊下", "chase": "狭い通路", "bubblemaze": "泡の林", "loop": "巡回の回廊",
 	"bath": "泡風呂の間", "squeezeway": "泡壁の細道", "crusher": "迫るシャボン玉の部屋",
 }
 
-# 見本の泡の並び (ロビーの "i" に順番に置く)
+# 見本の泡の並び (見本の泡の部屋 SAMPLE_* に順番に置く)
 const STAND_KINDS := ["capture", "bind", "heavy", "confuse", "float", "blind", "shrink", "hiccup",
 	"dark", "allure", "sticky", "hypno", "return", "bounce", "rainbow"]
 const KIND_TEXT := {
@@ -84,23 +95,24 @@ const KIND_TEXT := {
 	"rainbow": "虹色の泡\n何かが起こる",
 }
 
-# ロビーの部屋 (7x7)。記号は levels.gd と同じ。i = 見本の泡
+# ロビーの部屋 (7x7)。記号は levels.gd と同じ。(見本の泡のスタンド i は見本の泡の部屋だけ)
 const LOBBY := [
-	{"title": "見本の泡 その1\n触れるとその泡の効果を受ける (針で割っても少しすると元に戻る)", "rows": [
-		"i.i.i.i",
+	{"title": "灯火と薬
+泡除けの灯火 (復活地点) と回復の薬 (見本の泡はスタートの東どなりの部屋)", "rows": [
 		".......",
-		"i.....i",
-		"...S...",
+		".......",
+		".......",
+		".......",
 		"c.....h",
 		".......",
-		"i.....i",
+		".......",
 	]},
-	{"title": "見本の泡 その2\n宝箱とミミック・清めの泉", "rows": [
-		"i.i.i.i",
+	{"title": "宝箱とミミック・清めの泉", "rows": [
 		".......",
-		"i.....i",
 		".......",
-		"i.lh.R.",
+		".......",
+		".......",
+		"..lh.R.",
 		".......",
 		"T.....M",
 	]},
@@ -202,7 +214,12 @@ R で使う。体の泡がランダムに 1 つ〜全部ほどける",
 static func warp_groups() -> Array:
 	var lobby: Array = []
 	for cx in COLS:
-		lobby.append({"title": LOBBY[cx]["title"], "short": LOBBY_SHORT[cx], "cell": Vector2i(cx * STEP + 4, 2), "yaw": PI})
+		if cx == 0:
+			# 見本の泡の部屋 (スタートの東どなり)。いちばん上の段の左はしは灯火と薬だけなので、この行き先に置きかえた
+			lobby.append({"title": "見本の泡\n触れるとその泡の効果を受ける (針で割っても少しすると元に戻る)", "short": LOBBY_SHORT[0],
+				"cell": SAMPLE_ORG + Vector2i(4, 6), "yaw": 0.0})
+		else:
+			lobby.append({"title": LOBBY[cx]["title"], "short": LOBBY_SHORT[cx], "cell": Vector2i(cx * STEP + 4, 2), "yaw": PI})
 	var rows_a: Array = []
 	var rows_b: Array = []
 	for ex in EXHIBITS:
@@ -225,6 +242,8 @@ static func warp_groups() -> Array:
 		{"title": "泡の大塔", "arena": "tower"},
 		{"title": "ゲームオーバーの部屋", "arena": "over"},
 		{"title": "ワープ部屋", "cell": HUB_ORG + HUB_ARRIVE, "yaw": PI, "hub": true},
+		{"title": "泡だまりの海
+F3 で空中飛行。ぜんぶ泡だまりの上に、ゲームオーバーの姿で浮かべる", "short": "泡だまりの海", "cell": POOL_ORG + Vector2i(1, 4), "yaw": -PI * 0.5},
 	]
 	var bosses: Array = []
 	for bl in BOSS_LIGHTS:
@@ -238,12 +257,37 @@ static func warp_groups() -> Array:
 	]
 
 
+# 見本の泡の部屋の、壁ぞいに並べる場所 (部屋の左上から数える。ドアのまわりの 3 マスはあける)。15 個ぶん
+static func sample_ring() -> Array:
+	var per: Array = []
+	var w := SAMPLE_SIZE.x
+	var h := SAMPLE_SIZE.y
+	for x in w:
+		per.append(Vector2i(x, 0))
+	for z in range(1, h):
+		per.append(Vector2i(w - 1, z))
+	for x in range(w - 2, -1, -1):
+		per.append(Vector2i(x, h - 1))
+	for z in range(h - 2, 0, -1):
+		per.append(Vector2i(0, z))
+	var cand: Array = []
+	for c in per:
+		if (c.x == 0 or c.x == w - 1) and absi(c.y - 4) <= 1:
+			continue     # 西と東のドアのまわり
+		cand.append(c)
+	var out: Array = []
+	var n := STAND_KINDS.size()
+	for i in n:
+		out.append(cand[int(floor(float(i) * float(cand.size()) / float(n)))])
+	return out
+
+
 static func _w(c: Vector2i, y: float) -> Vector3:
 	return Vector3((c.x + 0.5) * CELL, y, (c.y + 0.5) * CELL)
 
 
 static func build() -> Dictionary:
-	var W := COLS * STEP + 1
+	var W := maxi(COLS * STEP + 1, POOL_ORG.x + POOL_SIZE.x + 1)
 	var H := HUB_ORG.y + HUB_SIZE.y + 1
 	var grid: Array = []
 	for z in H:
@@ -394,7 +438,7 @@ static func build() -> Dictionary:
 		var b: Array = ENEMY_BUTTONS[i]
 		pieces.append({"type": "gbutton", "cell": ARENA_ORG + Vector2i(1 + i * 2, 6), "code": b[0], "label": b[1]})
 	pieces.append({"type": "gbutton", "cell": ARENA_ORG + Vector2i(21, 6), "code": "clear", "label": "おかたづけ\n(呼んだ敵をみんな消す)"})
-	pieces.append({"type": "gwarp", "cell": ARENA_ORG + Vector2i(21, 3), "to": LOBBY_BACK, "label": "ロビーへ戻る"})
+	pieces.append({"type": "gwarp", "cell": ARENA_ORG + Vector2i(21, 3), "to": LOBBY_BACK, "label": "スタートの部屋へ戻る"})
 	for x in [4, 16]:
 		signs.append({"type": "sign", "pos": _w(ARENA_ORG + Vector2i(x, 0), 3.9) + Vector3(0, 0, -1.4),
 			"text": "敵の部屋\nはじめは誰もいない。南の壁ぎわのボタンを踏むと、上に書かれた敵が出てくる。\n乗ったまま E でもう1体… 押せば押すほど出てくる", "size": 0.72})
@@ -403,15 +447,60 @@ static func build() -> Dictionary:
 		var bl: Array = BOSS_LIGHTS[i]
 		pieces.append({"type": "gwarp", "cell": HALL_ORG + Vector2i(BOSS_LIGHT_X[i], 5), "arena": bl[0], "label": bl[1],
 			"label_y": 3.4 if i % 2 == 0 else 4.35})
-	pieces.append({"type": "gwarp", "cell": HALL_ORG + Vector2i(14, 1), "to": LOBBY_BACK, "label": "ロビーへ戻る"})
+	pieces.append({"type": "gwarp", "cell": HALL_ORG + Vector2i(16, 1), "to": LOBBY_BACK, "label": "スタートの部屋へ戻る"})
 	signs.append({"type": "sign", "pos": _w(HALL_ORG + Vector2i(7, 0), 3.9) + Vector3(0, 0, -1.4),
 		"text": "ボスの間\n光に触れると、その中ボス / ラスボスの本来の戦いの場へ移動する\n(向こうでも力尽きない。スタート横の光か、倒すと出る魔法陣で戻ってこられる)", "size": 0.72})
-	# 最初のロビー: 敵の部屋とボスの間へひとっ飛びできる光
-	pieces.append({"type": "gwarp", "cell": Vector2i(2, 6), "to": ARENA_ORG + Vector2i(11, 4), "yaw": PI, "label": "敵の部屋へ"})
-	pieces.append({"type": "gwarp", "cell": Vector2i(6, 6), "to": HALL_ORG + Vector2i(7, 2), "yaw": PI, "label": "ボスの間へ"})
-	pieces.append({"type": "gwarp", "cell": Vector2i(4, 6), "arena": "tower", "label": "泡の大塔へ", "label_y": 4.3})
-	pieces.append({"type": "gwarp", "cell": Vector2i(5, 4), "arena": "over", "label": "ゲームオーバーの部屋へ
+	# スタートの部屋: 光だけ。ふたつの列に、行き先の光が並ぶ
+	rooms.append([START_ORG, START_SIZE])
+	for z in START_SIZE.y:
+		for x in START_SIZE.x:
+			grid[START_ORG.y + z][START_ORG.x + x] = "."
+	grid[START_ORG.y + 4][START_ORG.x + 5] = "S"
+	signs.append({"type": "sign", "pos": _w(START_ORG + Vector2i(5, 0), 3.9) + Vector3(0, 0, -1.4),
+		"text": "スタートの部屋\n光に触れると、その場所へ移動する\n(どこからでも T → 1〜9 でも行ける)", "size": 0.72})
+	var sw := func(x: int, z: int) -> Vector2i: return START_ORG + Vector2i(x, z)
+	pieces.append({"type": "gwarp", "cell": sw.call(2, 2), "to": ARENA_ORG + Vector2i(11, 4), "yaw": PI, "label": "敵の部屋へ", "label_y": 3.4})
+	pieces.append({"type": "gwarp", "cell": sw.call(5, 2), "to": HALL_ORG + Vector2i(7, 2), "yaw": PI, "label": "ボスの間へ", "label_y": 3.4})
+	pieces.append({"type": "gwarp", "cell": sw.call(8, 2), "arena": "tower", "label": "泡の大塔へ", "label_y": 3.4})
+	pieces.append({"type": "gwarp", "cell": sw.call(2, 6), "arena": "over", "label": "ゲームオーバーの部屋へ
 (分身を並べて全滅の場面も作れる)", "label_y": 3.4})
+	pieces.append({"type": "gwarp", "cell": sw.call(8, 6), "to": POOL_ORG + Vector2i(1, 4), "yaw": -PI * 0.5, "label": "泡だまりの海へ
+(空中飛行・落ちても戻さない)", "label_y": 3.4})
+	# 見本の泡の部屋: スタートの部屋の東どなり。ドアから歩いて行ける。見本のスタンドを 1 マスおきにつめて並べる
+	rooms.append([SAMPLE_ORG, SAMPLE_SIZE])
+	for z in SAMPLE_SIZE.y:
+		for x in SAMPLE_SIZE.x:
+			grid[SAMPLE_ORG.y + z][SAMPLE_ORG.x + x] = "."
+	grid[START_ORG.y + 4][START_ORG.x + START_SIZE.x] = "."     # スタートの部屋 ⇔ 見本の泡の部屋のドア
+	# 見本のスタンドは、部屋のぐるりの壁ぞいに並べる (ドアの前はあける)
+	var ring := sample_ring()
+	for si in ring.size():
+		var sk: String = STAND_KINDS[mini(si, STAND_KINDS.size() - 1)]
+		var sc: Vector2i = SAMPLE_ORG + (ring[si] as Vector2i)
+		pieces.append({"type": "stand", "cell": sc, "kind": sk})
+		# 案内の文字が重ならないように、高さを交互にずらす
+		signs.append({"type": "sign", "pos": _w(sc, 2.55 + (0.0 if si % 2 == 0 else 0.7)), "text": KIND_TEXT[sk], "size": 0.42})
+	# 泡だまりの海: 西の足場 (3x3) のほかはぜんぶ泡だまり。見本の泡の部屋の東のドアから歩いて行ける
+	rooms.append([POOL_ORG, POOL_SIZE])
+	for z in POOL_SIZE.y:
+		for x in POOL_SIZE.x:
+			grid[POOL_ORG.y + z][POOL_ORG.x + x] = "p"
+	for z in range(3, 6):
+		for x in range(0, 3):
+			grid[POOL_ORG.y + z][POOL_ORG.x + x] = "."
+	grid[SAMPLE_ORG.y + 4][SAMPLE_ORG.x + SAMPLE_SIZE.x] = "."       # 見本の泡の部屋 ⇔ 泡だまりの海 (壁 2 マス)
+	grid[SAMPLE_ORG.y + 4][SAMPLE_ORG.x + SAMPLE_SIZE.x + 1] = "."
+	signs.append({"type": "sign", "pos": _w(POOL_ORG + Vector2i(1, 1), 2.6), "size": 0.5,
+		"text": "泡だまりの海
+ここから先はぜんぶ泡だまり。F3 で空中飛行 (SPACE 上昇 / SHIFT 下降)
+Enter でその場でゲームオーバーの姿になれる。オプションで「落ちても戻さない」も選べる"})
+	# 部屋の行き来 (スタートの部屋は、ワープ部屋・敵の部屋・ボスの間とも歩いてつながる)
+	grid[START_ORG.y + 4][START_ORG.x - 1] = "."                      # スタートの部屋 ⇔ ワープ部屋 (壁 2 マス)
+	grid[START_ORG.y + 4][START_ORG.x - 2] = "."
+	grid[HALL_ORG.y + HALL_SIZE.y][START_ORG.x + 5] = "."             # ボスの間 ⇔ スタートの部屋
+	grid[HUB_ORG.y - 1][HUB_ORG.x + HUB_ARRIVE.x] = "."               # 敵の部屋 ⇔ ワープ部屋
+	signs.append({"type": "sign", "pos": _w(SAMPLE_ORG + Vector2i(4, 0), 3.9) + Vector3(0, 0, -1.4),
+		"text": "見本の泡\n触れるとその泡の効果を受ける (針で割っても少しすると元に戻る)\n西のドアが、スタートの部屋", "size": 0.72})
 
 	# ---- ワープ部屋: すべての行き先の光が、分類ごとの列になって並ぶ ----
 	rooms.append([HUB_ORG, HUB_SIZE])
@@ -449,12 +538,12 @@ static func build() -> Dictionary:
 		"text": "ワープ部屋
 行きたい場所の光に触れると、そこへ移動する (T キーの一覧と同じ行き先)
 どこからでも T → 1〜9 でも行ける", "size": 0.72})
-	# ワープ部屋への光 (最初のロビー・敵の部屋・ボスの間)
+	# ワープ部屋への光 (スタートの部屋・敵の部屋・ボスの間)
 	var hub_to := HUB_ORG + HUB_ARRIVE
-	pieces.append({"type": "gwarp", "cell": Vector2i(3, 4), "to": hub_to, "yaw": PI, "label": "ワープ部屋へ
+	pieces.append({"type": "gwarp", "cell": sw.call(5, 6), "to": hub_to, "yaw": PI, "label": "ワープ部屋へ
 (行き先の光が並ぶ)", "label_y": 3.4})
 	pieces.append({"type": "gwarp", "cell": ARENA_ORG + Vector2i(21, 1), "to": hub_to, "yaw": PI, "label": "ワープ部屋へ", "label_y": 3.4})
-	pieces.append({"type": "gwarp", "cell": HALL_ORG + Vector2i(14, 3), "to": hub_to, "yaw": PI, "label": "ワープ部屋へ", "label_y": 3.4})
+	pieces.append({"type": "gwarp", "cell": HALL_ORG + Vector2i(16, 3), "to": hub_to, "yaw": PI, "label": "ワープ部屋へ", "label_y": 3.4})
 
 	var map: Array = []
 	for z in H:

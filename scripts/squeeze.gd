@@ -5,6 +5,7 @@ extends Node3D
 #    style  "sides" 両側から / "converge" いろいろな向きから集まる / "above" 上から押し倒される /
 #           "walls" 迫る泡の群れに挟まれる (泡は部屋の側が描く。抜け出せず、決まった時間で終わる)
 #           "coil" 触手が体にまきついて、いろいろな向きから押してくる (膜は作らない。触手 pit_tentacle.gd が press / jig / sway を見て、まきつく輪を縮める)
+#                  spread が true のときは、4 本が両手首・両足首をつかんで大の字にする (grip_limb)
 #           "tangle" 上から・横から・斜めから、触手の先についた泡の膜に挟まれる (スライムに囲まれたときのように)。膜の向きは dirs (単位ベクトルの並び)。
 #                  触手 pit_tentacle.gd の "press" が、膜のうしろから押しつける (触手は膜の位置 membranes[番号] を追う)
 #    mode   "mash" 連打 / "qte" 出たキーを順に押す / "pinned" 抵抗できない (wait 秒)
@@ -46,7 +47,12 @@ var wait := 8.0                # "pinned" の秒数
 var ease := 1.0                # 大きいほど、ゆっくり閉じる (続けて失敗したとき用)
 var forever := false           # ゲームオーバーの部屋: ずっと挟まれたまま (連打すると、むにゅむにゅ動くだけ)
 var dirs: Array = []           # "tangle": 膜の向き (体の中心から外へ向かう単位ベクトル。上や斜めもよい)
+var dur_mult := 1.0            # 包まれたときにうつる泡の効果の、時間の倍率 (寄せ集まる泡)
+var spread := false            # "coil": 触手に両腕と両足をつかまれて、大の字になる (姿勢はモーション設定の「大の字」)
 var on_end := Callable()
+var wrap_shot := Callable()    # 包まれる直前に呼ぶ (呼ぶと shot_t 秒のあいだ待ってから包む。オクトパスが泡を吹きつける演出)
+var shooting := false
+var shot_t := 0.0
 
 var press := START
 var left_t := 0.0              # "pinned" の残り秒数
@@ -241,6 +247,12 @@ func player_tick(delta: float) -> void:
 	p.global_position = p.global_position.lerp(anchor, 1.0 - exp(-delta * 10.0))
 	p.velocity = Vector3.ZERO
 	p.cap_pulse = move_toward(p.cap_pulse, 0.0, delta * 4.0)
+	if shooting:
+		# 吹きつけられた大きな泡が届くのを待つ (もがいても、もう間に合わない)
+		shot_t -= delta
+		if shot_t <= 0.0:
+			finish("wrapped")
+		return
 	if mode == "pinned":
 		# 抜け出せないけれど、もがけば泡はむにゅむにゅ動く
 		var tried := 0
@@ -252,7 +264,7 @@ func player_tick(delta: float) -> void:
 		press = move_toward(press, 1.0, delta * 3.0)
 		left_t -= delta
 		if left_t <= 0.0:
-			finish("wrapped")
+			_end_wrapped()
 		return
 	if p._just("charm"):
 		if p.charms > 0:
@@ -281,7 +293,17 @@ func _tick_mash(delta: float) -> void:
 	var rise: float = (1.0 - START) / (FILL_T[length_opt()] * ease)
 	press = minf(HOLD_CAP if endless() else 1.0, press + rise * delta)
 	if press >= 1.0:
-		finish("wrapped")
+		_end_wrapped()
+
+
+# 包まれる。wrap_shot があれば、その演出 (泡が飛んでくる) のあとで包む
+func _end_wrapped() -> void:
+	if wrap_shot.is_valid() and not shooting and wrap:
+		shooting = true
+		shot_t = 0.9
+		wrap_shot.call(self)
+		return
+	finish("wrapped")
 
 
 # もがく (抜け出せない挟まれ方でも、むにゅむにゅ揺れる)
@@ -310,6 +332,8 @@ func push_back(amount: float) -> void:
 	var step: float = PRESS_STEP / p.film_mult()
 	if p.has_status("hypno"):
 		step *= 0.6
+	if not forever:
+		step *= p.mash_k(t)      # 時間がかかるほど、連打が効きにくくなる
 	press -= step * amount
 	if forever:
 		press = maxf(press, 0.15)
@@ -382,7 +406,7 @@ func _qte_fail() -> void:
 	game.sfx.play("blub", -4.0, 0.7)
 	if qte_miss >= QTE_MISS and not endless():
 		press = 1.0
-		finish("wrapped")
+		_end_wrapped()
 		return
 	qte_miss = mini(qte_miss, QTE_MISS - 1) if endless() else qte_miss
 	_next_key()

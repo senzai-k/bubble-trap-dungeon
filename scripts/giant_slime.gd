@@ -163,14 +163,14 @@ func _process(delta: float) -> void:
 			queue.remove_at(i)
 			f.call()
 
-	if not p.captured:
+	if not p.spared():
 		swallow_cd = maxf(0.0, swallow_cd - delta)
 
 	match mode:
 		"idle":
 			_crawl(delta, to, d)
 			# 取り込めなかったとき (泡除け中など) は、ほかの行動を続ける
-			if not _swallow_if_near(pp, d) and not p.captured and not p.frozen:
+			if not _swallow_if_near(pp, d) and not p.spared() and not p.frozen:
 				phase_t -= delta
 				if phase_t <= 0.0:
 					_next_attack()

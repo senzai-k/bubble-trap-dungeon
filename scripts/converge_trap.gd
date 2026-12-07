@@ -14,6 +14,7 @@ const CLOSE_EASE := 0.55  # 挟まれてから膜が閉じるまでの長さの�
 const CATCH_R := 1.7      # この中にいると挟まれる
 const NEED := 4           # これだけ残っていないと、挟めない
 const REARM := 9.0
+const DUR_TOTAL := 4.0    # 泡が 2 種類ずつ 2 つ当たったことにして、効果時間をのばす (種類が少ないほど長い。2 種類なら 2 倍、1 種類なら 4 倍)
 
 
 # 集まってくる泡 1 つ (針で割れる)
@@ -132,9 +133,14 @@ func _catch() -> void:
 		colors.append(FX.kind_color(o.kind))
 		if not kinds.has(o.kind):
 			kinds.append(o.kind)
+	# 泡効果の累積がオンのときだけ、効果時間をのばす
+	var mult := maxf(1.0, DUR_TOTAL / float(maxi(kinds.size(), 1))) if p.stacks() else 1.0
+	var wrap_text := tr("むぎゅぎゅっ… 寄り集まった泡がひとつに合体して、まるごと包み込まれた!")
+	if mult > 1.0:
+		wrap_text += "  " + tr("(重なった泡の効果が長引く!)")
 	var s := Squeeze.make(game, "converge", Vector3(pp.x, maxf(game.level.floor_h(pp), 0.0), pp.z), {
-		"colors": colors, "kinds": kinds, "yaw": p.face_yaw, "power": 18.0, "ease": CLOSE_EASE,
-		"wrap_msg": "むぎゅぎゅっ… 寄り集まった泡がひとつに合体して、まるごと包み込まれた!",
+		"colors": colors, "kinds": kinds, "yaw": p.face_yaw, "power": 18.0, "ease": CLOSE_EASE, "dur_mult": mult,
+		"wrap_msg": wrap_text,
 		"on_end": func(_result: String) -> void: _rest()})
 	_clear()
 	if p.start_squeeze(s):
