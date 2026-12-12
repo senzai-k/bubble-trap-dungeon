@@ -10,6 +10,7 @@ const FX = preload("res://scripts/fx.gd")
 const SharePanel = preload("res://scripts/share_panel.gd")
 const Fit = preload("res://scripts/fit.gd")
 const PlayerScript = preload("res://scripts/player.gd")
+const ClingPanel = preload("res://scripts/cling_panel.gd")
 
 const SAVE_DELAY := 0.6
 # プレビューを見る向き [ボタンの名前, 向き]
@@ -76,6 +77,7 @@ var progress_slider: HSlider
 var progress_value: Label
 var back_button: Button
 var share: Control
+var cling_panel: Control
 var part_scroll: ScrollContainer
 var part_grid: GridContainer
 var part_buttons: Array = []
@@ -242,6 +244,15 @@ func _build_controls() -> void:
 	share.hud = hud
 	share.on_applied = refresh
 	add_child(share)
+	# 泡から抜け出したあとに体に残る泡 (個数・形・場所・色・残る時間)
+	var cling_btn: Button = hud._button(self, "脱出後の泡…", 20, func() -> void: cling_panel.open())
+	_place(cling_btn, 1316, 732, 260, 42)
+	cling_panel = ClingPanel.new()
+	cling_panel.game = game
+	cling_panel.hud = hud
+	cling_panel.editor = self
+	add_child(cling_panel)
+	_place(cling_panel, 548, 112, 1028, 620)
 
 
 # 1 つ 1 つの泡を選ぶ・足す・消す・色を変える
@@ -331,14 +342,19 @@ func open() -> void:
 	t = 0.0
 	dirty = 0.0
 	shown_group = ""
+	if cling_panel != null:
+		cling_panel.visible = false
 	_sync_doll()
 	refresh()
 
 
 func close() -> void:
 	flush()
+	if cling_panel != null:
+		cling_panel.visible = false
 	if doll != null:
 		doll.preview_group("")
+		doll._clear_cling()
 
 
 func flush() -> void:
@@ -766,13 +782,20 @@ func _process(delta: float) -> void:
 	if skin_changed:
 		refresh()
 	t += delta
-	if shown_group != group:
+	var cling_on: bool = cling_panel != null and cling_panel.visible
+	var shown: String = "" if cling_on else group
+	if cling_on:
+		if shown_group != "__cling__":
+			shown_group = "__cling__"
+			doll.preview_group("")
+		cling_panel.tick(delta)
+	elif shown_group != group:
 		shown_group = group
 		doll.preview_group(group, progress)
 	elif group == "gum" or group == "nose":
 		doll.preview_group(group, progress)
-	doll.preview_pose("struggle" if group == "cap" else "idle", t, 0.6 if group == "cap" else 1.0, group == "cap")
-	doll.preview_stance(group, t)
+	doll.preview_pose("struggle" if shown == "cap" else "idle", t, 0.6 if shown == "cap" else 1.0, shown == "cap")
+	doll.preview_stance(shown, t)
 	doll._animate_bubbles(delta)
 	var center := Vector3(0, 0.92, 0)
 	cam.position = center + Vector3(sin(cam_yaw) * cam_dist, 0.25, -cos(cam_yaw) * cam_dist)

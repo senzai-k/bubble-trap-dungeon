@@ -54,6 +54,9 @@ var t := 0.0
 var hop := 0.0
 var flash := 0.0
 var swallow_cd := 0.0
+var roam_t := 0.0
+var roam_to := Vector3.ZERO
+var ending_still := false      # ゲームオーバーの部屋: 取り込んだまま、その場から動かない (main._apply_ending_pose)
 var leap_from := Vector3.ZERO
 var leap_to := Vector3.ZERO
 var marker: MeshInstance3D = null
@@ -130,8 +133,13 @@ func _process(delta: float) -> void:
 	if flash > 0.0:
 		flash -= delta
 	move_amount = move_toward(move_amount, 0.0, delta * 3.0)
+	if ending_still:
+		var wob := sin(t * 2.4) * 0.015
+		squash = squash.lerp(Vector2(1.0 + wob, 1.0 - wob), minf(1.0, delta * 6.0))
+		_animate(delta)
+		return
 	if not active:
-		if not p.frozen and d < 24.0 and lv.cell_of(pp).y <= 14:
+		if not p.frozen and d < 24.0 and lv.cell_of(pp).y <= 14 and not game.over_quiet():
 			active = true
 			phase_t = 1.8
 			pit_t = 2.4
@@ -523,6 +531,34 @@ func _hold(delta: float) -> void:
 	rotation.y = lerp_angle(rotation.y, want, minf(1.0, delta * 2.0))
 	var w := sin(t * 3.0) * 0.015
 	squash = squash.lerp(Vector2(1.0 + w, 1.0 - w), minf(1.0, delta * 6.0))
+	if game.over_quiet():
+		_roam(delta)
+
+
+# ゲームオーバーの部屋: 取り込んだまま、広間をゆっくり歩きまわる (戦いでは動かさない)
+func _roam(delta: float) -> void:
+	var lv = game.level
+	roam_t -= delta
+	var to := roam_to - position
+	to.y = 0.0
+	if roam_t <= 0.0 or to.length() < 1.0:
+		roam_t = randf_range(3.0, 5.0)
+		roam_to = position
+		for tries in 24:
+			var c := Vector2i(randi_range(1, lv.w - 2), randi_range(1, lv.h - 2))
+			var q: Vector3 = lv.center(c, position.y)
+			if lv.is_ground_cell(c) and Vector2(q.x - position.x, q.z - position.z).length() > 5.0 and not lv.blocked_at(q, MOVE_R):
+				roam_to = q
+				break
+		to = roam_to - position
+		to.y = 0.0
+	var n := to.normalized()
+	var before := position
+	position = lv.slide(position, n * WALK_SPEED * 0.6 * delta, MOVE_R)
+	if position.distance_to(before) > WALK_SPEED * delta * 0.15:
+		move_amount = 1.0
+	else:
+		roam_t = minf(roam_t, 0.2)          # 壁や穴に当たったら、行き先を決め直す
 
 
 func spit(broke: bool = false) -> void:

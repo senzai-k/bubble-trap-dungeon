@@ -10,6 +10,7 @@ extends RefCounted
 #   行き先がない (一覧のいちばん最後・名前の部屋がない) ゲームは、出口と同じ (クリア)。部屋をゲートでつなげれば、自分のダンジョンになる。
 #  共有コードや保存ファイルは、人から受け取ったり手で書き換えたりできるので、必ず clean() で確かめてから使う。
 
+const OverRooms = preload("res://scripts/over_rooms.gd")
 const PATH := "user://rooms.json"
 const PREFIX := "AWA1:"            # 共有コードの先頭
 const DPREFIX := "AWD1:"           # ゲートでつながった部屋をまとめた共有コードの先頭
@@ -26,6 +27,8 @@ const MAX_ENEMIES := 30
 const MAX_THINGS := 220            # 床・壁・穴などの地形のほかに置ける数
 const MAX_LAMPS := 12
 const MAX_GATES := 4
+const CEIL_MIN := 4.0                # 部屋の天井の高さ (m)。ボス別のゲームオーバーの部屋だけが決める
+const CEIL_MAX := 14.0
 const DUNGEON_ROOMS := 12          # 共有コードにまとめる部屋の数の上限 (ゲートでつながった部屋)
 
 # 置けるもの [記号, 名前, 分類, マス目の文字, 色]
@@ -84,6 +87,7 @@ const PALETTE := [
 	["Y", "泡クラゲの女王 (中ボス)", "敵", "女王", Color(0.76, 0.32, 0.72)],
 	["}", "シャボンオクトパス (中ボス)", "敵", "蛸王", Color(0.78, 0.5, 0.9)],
 	["F", "アルラウネ (中ボス)", "敵", "花王", Color(0.9, 0.5, 0.7)],
+	["X", "シャボンガニ (中ボス)", "敵", "巨蟹", Color(0.86, 0.42, 0.4)],
 
 	["S", "スタート (主人公の場所)", "置き物", "始", Color(0.95, 0.78, 0.3)],
 	["E", "出口の魔法陣", "置き物", "出", Color(0.35, 0.65, 1.0)],
@@ -102,6 +106,9 @@ const PALETTE := [
 	["6", "大きな飾り泡", "飾り", "大泡", Color(0.72, 0.62, 0.95)],
 	["7", "灯りの泡", "飾り", "明", Color(0.98, 0.9, 0.6)],
 	["8", "泡のクッション", "飾り", "寝", Color(0.92, 0.8, 0.92)],
+	["i", "竜の卵", "飾り", "卵", Color(0.95, 0.86, 0.62)],
+	["j", "牢の柵", "飾り", "柵", Color(0.5, 0.52, 0.6)],
+	["g", "ゆれる触手", "飾り", "触", Color(0.8, 0.6, 0.95)],
 
 	["9", "敵が沸くスポナー", "敵", "沸", Color(0.62, 0.3, 0.42)],
 	["0", "キャラクター (飾り)", "置き物", "人", Color(0.95, 0.55, 0.6)],
@@ -177,13 +184,17 @@ const DESC := {
 	"6": "大きな飾りの泡。当たりも効果もない。",
 	"7": "ほんのり光る泡。部屋の明かりになる。",
 	"8": "ふかふかの泡のクッション。当たりも効果もない。",
+	"X": "巨大な蟹の中ボス。足もとは崩れる石けん床になる。置く部屋の中で近づくと動き出す。",
+	"i": "泡の巣に並ぶ、大きな竜の卵。当たりも効果もない。",
+	"j": "牢獄の鉄の柵。見た目だけで、通り抜けられる。",
+	"g": "床からのびて、ゆらゆらゆれる虹色の触手。当たりも効果もない。",
 	"9": "一定の間隔で、敵を出すかご。出す敵・間隔・数は、置く前の設定で決まる。",
 	"0": "モデルのキャラクターを飾る。ポーズと向きを選べる。",
 }
 const NOTE_AIR := "※ 穴の上に置くと、床を作らずに宙に浮かぶ"
 const NOTE_ENEMY := "※ 「敵」の数の上限に数えられる"
-const ENEMY_CH := "sdmKJZLwGHNY}F"
-const BOSS_CH := "GHNY}F"
+const ENEMY_CH := "sdmKJZLwGHNY}FX"
+const BOSS_CH := "GHNY}FX"
 const TERRAIN_FREE := ".#pbfo~:"     # 数の上限に入れない地形
 const AIR_CH := "JZLY56vCS"          # 穴の上に置ける (浮いている敵・天井の仕掛け・浮かぶ飾り・スタート。スタートは、ゲームオーバーの部屋の姿で浮かべる用)
 const GATE := "|"
@@ -234,12 +245,19 @@ const THEMES := [
 ]
 
 # ゲームオーバーの部屋での主人公のようす
-const POSES := ["bubble", "sleep", "bound", "squeeze", "slime", "jelly"]
+const POSES := ["bubble", "sleep", "bound", "squeeze", "slime", "jelly", "giant", "queen", "octo", "flower", "carry", "curl"]
 const POSE_NAMES := {"bubble": "大きなシャボン玉の中でぷかぷか", "sleep": "泡の中でうとうと眠る", "bound": "手足に泡をつけたまま (歩ける)",
-	"squeeze": "膜にむにゅむにゅ挟まれたまま", "slime": "中泡スライムの中でぷかぷか", "jelly": "小さくなってクラゲのかさの中"}
+	"squeeze": "膜にむにゅむにゅ挟まれたまま", "slime": "中泡スライムの中でぷかぷか", "jelly": "小さくなってクラゲのかさの中",
+	"giant": "巨大泡スライムの中 (動かない相手の餌)", "queen": "小さくなって泡クラゲの女王のかさの中",
+	"octo": "シャボンオクトパスの頭の中", "flower": "アルラウネの天井の花のシャボン玉の中",
+	"carry": "泡ゴーレムにかかげられて運ばれ、泡の海に沈められる", "curl": "泡ドラゴンが丸まって守るシャボン玉の中"}
+# 中ボスに敗れたときに行く、ボス別のゲームオーバーの部屋 (中身は over_rooms.gd。ここで作りかえた分は over_by に入る)
+const OVER_KEYS := OverRooms.KEYS
 
 static var rooms: Array = []
 static var over: Dictionary = {}       # 自分で作りかえたゲームオーバーの部屋 (空なら、はじめの形)
+static var over_by: Dictionary = {}    # 自分で作りかえたボス別のゲームオーバーの部屋 {OVER_KEYS の 1 つ: 部屋} (なければ、はじめの形)
+static var go_edit_over_key := ""     # 同じとき、どのボス別の部屋を開くか ("" = ふつうの部屋)
 static var go_edit_over := false      # ギャラリーのゲームオーバーの部屋から「部屋づくり」へ移るとき、次の起動で編集画面を開く
 static var persist := false            # 自動テスト中は読み書きしない
 
@@ -279,8 +297,38 @@ static func default_over() -> Dictionary:
 	return {"name": "泡の寝床", "w": 13, "h": 11, "rows": rows, "theme": 3, "pose": "bubble", "air": [], "spawners": {}, "chars": {}, "gates": {}, "rules": RULES_STD.duplicate()}
 
 
-static func over_room() -> Dictionary:
+# key が OVER_KEYS のどれかなら、そのボスに敗れたときの部屋。それ以外は、ふつうのゲームオーバーの部屋
+static func over_room(key: String = "") -> Dictionary:
+	if OVER_KEYS.has(key):
+		return (over_by[key] if over_by.has(key) else default_over_for(key)).duplicate(true)
 	return (default_over() if over.is_empty() else over).duplicate(true)
+
+
+static func default_over_for(key: String) -> Dictionary:
+	return clean(OverRooms.default_for(key))
+
+
+# 作りかえた部屋を覚える (はじめの形と同じなら、覚えない)。key は "" (ふつう) か OVER_KEYS のどれか
+static func over_store(key: String, room: Dictionary) -> void:
+	if OVER_KEYS.has(key):
+		if room == default_over_for(key):
+			over_by.erase(key)
+		else:
+			over_by[key] = room.duplicate(true)
+	else:
+		over = {} if room == default_over() else room.duplicate(true)
+
+
+# その部屋を、はじめの形から作りかえてあるか
+static func over_changed(key: String) -> bool:
+	return over_by.has(key) if OVER_KEYS.has(key) else not over.is_empty()
+
+
+static func over_reset(key: String) -> void:
+	if OVER_KEYS.has(key):
+		over_by.erase(key)
+	else:
+		over = {}
 
 
 static func cell(room: Dictionary, x: int, z: int) -> String:
@@ -628,6 +676,11 @@ static func clean(d) -> Dictionary:
 		out["theme"] = clampi(int(th), 0, THEMES.size() - 1)
 	var pose := str(d.get("pose", "bubble"))
 	out["pose"] = pose if POSES.has(pose) else "bubble"
+	var cl = d.get("ceil")
+	if (cl is float or cl is int) and float(cl) >= CEIL_MIN:
+		out["ceil"] = snappedf(clampf(float(cl), CEIL_MIN, CEIL_MAX), 0.1)       # 天井の高さ (m)。ない部屋はふつうの高さ
+	if d.get("sea", false) is bool and d.get("sea", false):
+		out["sea"] = true                                                         # 穴 (p) を、床の高さまでの深い泡の海にする (ゴーレムの部屋)
 	for z in h:
 		(out["rows"] as Array).append(".".repeat(w))
 	var start := Vector2i(-1, -1)
@@ -679,9 +732,14 @@ static func clean(d) -> Dictionary:
 # ---- 共有コード ----
 
 static func _room_data(room: Dictionary) -> Dictionary:
-	return {"name": room["name"], "rows": room["rows"], "theme": room["theme"], "pose": room["pose"],
+	var d := {"name": room["name"], "rows": room["rows"], "theme": room["theme"], "pose": room["pose"],
 		"air": room.get("air", []), "spawners": room.get("spawners", {}), "chars": room.get("chars", {}), "gates": room.get("gates", {}),
 		"rules": rules_of(room)}
+	if room.has("ceil"):
+		d["ceil"] = room["ceil"]
+	if room.get("sea", false):
+		d["sea"] = true
+	return d
 
 
 static func _pack(prefix: String, data) -> String:
@@ -801,6 +859,7 @@ static func load_book() -> void:
 	persist = true
 	rooms.clear()
 	over = {}
+	over_by = {}
 	if not FileAccess.file_exists(PATH):
 		return
 	var data = JSON.parse_string(FileAccess.get_file_as_string(PATH))
@@ -811,6 +870,12 @@ static func load_book() -> void:
 		if not c.is_empty() and rooms.size() < MAX_ROOMS:
 			rooms.append(c)
 	over = clean(data.get("over", {}))
+	var by = data.get("over_by", {})
+	if by is Dictionary:
+		for k in OVER_KEYS:
+			var c := clean(by.get(k, {}))
+			if not c.is_empty():
+				over_by[k] = c
 
 
 static func save_book() -> void:
@@ -818,7 +883,7 @@ static func save_book() -> void:
 		return
 	var f := FileAccess.open(PATH, FileAccess.WRITE)
 	if f != null:
-		f.store_string(JSON.stringify({"rooms": rooms, "over": over}, "\t"))
+		f.store_string(JSON.stringify({"rooms": rooms, "over": over, "over_by": over_by}, "\t"))
 
 
 # ---- 層の設定にする (level.gd がそのまま組み立てる) ----
@@ -866,4 +931,14 @@ static func make_def(room: Dictionary, is_over: bool = false) -> Dictionary:
 	}
 	for k in ["ambient", "fog", "light", "wall", "wall2", "floor", "floor2"]:
 		d[k] = th[k]
+	if room.has("ceil"):
+		d["ceil"] = float(room["ceil"])
+	if room.get("sea", false):
+		d["sea"] = true
+	# 崩れる石の床 (y) がある部屋は、崩れていない y をふつうの床として歩ける (シャボンオクトパスの浮島と同じ)
+	for row in room["rows"]:
+		if String(row).contains("y"):
+			d["tile_ground"] = true
+			break
+	d["over_room"] = is_over
 	return d

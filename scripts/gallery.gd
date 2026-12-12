@@ -19,6 +19,7 @@ extends RefCounted
 #  ゲームオーバーの部屋 (部屋づくりで決めたもの) へも光で行ける。そこでは分身を置いて、全滅のような場面を作れる (main.gallery_over_pose)。
 
 const Gen = preload("res://scripts/dungeon_gen.gd")
+const OverRooms = preload("res://scripts/over_rooms.gd")
 const CELL := 4.0
 const N := 7
 const STEP := 8
@@ -36,21 +37,26 @@ const START_SIZE := Vector2i(11, 9)
 const LOBBY_BACK := Vector2i(33, 37)   # スタートへ戻る光の行き先 (スタートの部屋のまん中。start_pos と同じ場所)
 # 見本の泡の部屋 (スタートの部屋の東どなり。歩いて行ける。見本のスタンドは 1 マスおきにつめて並べる)
 const SAMPLE_ORG := Vector2i(40, 33)
-const SAMPLE_SIZE := Vector2i(9, 9)
+const SAMPLE_SIZE := Vector2i(15, 9)
+# 見本の泡の部屋のまん中に並べる道具 (部屋の左上から数えたマス, 記号)。宝箱・ミミック・清めの泉・泡除けの灯 / 薬・香水・灯火のかけら
+const SAMPLE_TOOLS := [
+	[Vector2i(6, 2), "T"], [Vector2i(8, 2), "M"], [Vector2i(10, 2), "R"], [Vector2i(12, 2), "c"],
+	[Vector2i(6, 6), "h"], [Vector2i(8, 6), "l"], [Vector2i(10, 6), "e"],
+]
 # 泡だまりの海 (見本の泡の部屋の東どなり。西のはしの足場のほかは、ぜんぶ泡だまり。F3 の空中飛行・「戻さない」の設定で遊ぶ)
-const POOL_ORG := Vector2i(51, 33)
+const POOL_ORG := Vector2i(SAMPLE_ORG.x + SAMPLE_SIZE.x + 2, 33)
 const POOL_SIZE := Vector2i(15, 9)
 # ワープ部屋 (いちばん下の、敵の部屋の下)。光は 5 列 (分類ごと) に並び、いちばん北のまん中に着く
 const HUB_ORG := Vector2i(1, 33)
-const HUB_SIZE := Vector2i(25, 12)
+const HUB_SIZE := Vector2i(25, 14)
 const HUB_ARRIVE := Vector2i(12, 0)  # 部屋の中の、着く場所 (部屋の左上から数える)
-const HUB_ROW_Z := [2, 4, 6, 8, 10]
+const HUB_ROW_Z := [2, 4, 6, 8, 10, 12]
 const HUB_X0 := 3
 const HUB_DX := 3
 # ワープ部屋の分類の名前 (warp_groups の分類と並びは同じ。ただし「広間」にはワープ部屋そのものは入らない)
 const HUB_ROW_NAMES := ["見本と撮影", "仕掛け部屋
 (上の段)", "仕掛け部屋
-(下の段)", "広間とほか", "中ボス・ラスボス"]
+(下の段)", "広間とほか", "中ボス・ラスボス", "ゲームオーバーの部屋"]
 
 # 敵の部屋のボタン: [記号, 名前]。記号は level.spawn_enemy と同じ (k = 子ガニ)
 const ENEMY_BUTTONS := [
@@ -67,7 +73,7 @@ const BOSS_LIGHTS := [
 const BOSS_LIGHT_X := [1, 3, 5, 7, 9, 11, 13, 15]
 
 # ワープ部屋の光に書く短い名前 (ロビーの部屋と、仕掛け部屋)
-const LOBBY_SHORT := ["見本の泡", "宝箱・泉", "床の罠", "頭上と宙の罠", "地形と風", "撮影コーナー", "挟まれの見本"]
+const LOBBY_SHORT := ["見本の泡と道具","宝箱・泉", "床の罠", "頭上と宙の罠", "地形と風", "撮影コーナー", "挟まれの見本"]
 const EXHIBIT_SHORT := {
 	"slope": "転がる坂", "athletic": "アスレチック", "athletic_bounce": "跳ねる泡のアスレチック", "trail": "追跡の間", "fork": "分岐路",
 	"bridge": "細い橋", "wind": "風の渡り廊下", "chase": "狭い通路", "bubblemaze": "泡の林", "loop": "巡回の回廊",
@@ -203,6 +209,7 @@ const CHAR_TEXT := {
 	"l": "泡ほどきの香水
 R で使う。体の泡がランダムに 1 つ〜全部ほどける",
 	"c": "泡除けの灯火 (復活地点)",
+	"e": "灯火のかけら\n3つ集めると灯が1つ増える",
 	"R": "清めの泉\nE で体の泡を洗い流す (ふだんは1回だけ。ここでは湧き直す)",
 	"{": "寄せ集まる泡の罠\n踏むとまわりの泡が押し寄せる。走って出るか、針で割る",
 }
@@ -216,7 +223,7 @@ static func warp_groups() -> Array:
 	for cx in COLS:
 		if cx == 0:
 			# 見本の泡の部屋 (スタートの東どなり)。いちばん上の段の左はしは灯火と薬だけなので、この行き先に置きかえた
-			lobby.append({"title": "見本の泡\n触れるとその泡の効果を受ける (針で割っても少しすると元に戻る)", "short": LOBBY_SHORT[0],
+			lobby.append({"title": "見本の泡と道具\n泡の効果の見本のほか、宝箱・ミミック・清めの泉・薬・灯もある", "short": LOBBY_SHORT[0],
 				"cell": SAMPLE_ORG + Vector2i(4, 6), "yaw": 0.0})
 		else:
 			lobby.append({"title": LOBBY[cx]["title"], "short": LOBBY_SHORT[cx], "cell": Vector2i(cx * STEP + 4, 2), "yaw": PI})
@@ -240,7 +247,6 @@ static func warp_groups() -> Array:
 		{"title": "敵の部屋", "cell": ARENA_ORG + Vector2i(11, 4), "yaw": PI},
 		{"title": "ボスの間", "cell": HALL_ORG + Vector2i(7, 2), "yaw": PI},
 		{"title": "泡の大塔", "arena": "tower"},
-		{"title": "ゲームオーバーの部屋", "arena": "over"},
 		{"title": "ワープ部屋", "cell": HUB_ORG + HUB_ARRIVE, "yaw": PI, "hub": true},
 		{"title": "泡だまりの海
 F3 で空中飛行。ぜんぶ泡だまりの上に、ゲームオーバーの姿で浮かべる", "short": "泡だまりの海", "cell": POOL_ORG + Vector2i(1, 4), "yaw": -PI * 0.5},
@@ -248,12 +254,17 @@ F3 で空中飛行。ぜんぶ泡だまりの上に、ゲームオーバーの�
 	var bosses: Array = []
 	for bl in BOSS_LIGHTS:
 		bosses.append({"title": bl[1], "arena": bl[0], "join": true})
+	# ゲームオーバーの部屋: ふつうの部屋と、中ボスに敗れたときのボス別の部屋 (どれも部屋づくりで作りかえられる)
+	var overs: Array = [{"title": "ゲームオーバーの部屋\nどの中ボスでもないときの部屋 (部屋づくりで作りかえられる)", "short": "ふつうの部屋", "arena": "over"}]
+	for k in OverRooms.KEYS:
+		overs.append({"title": OverRooms.TITLES[k], "short": OverRooms.SHORTS[k], "arena": "over:" + String(k)})
 	return [
 		{"name": "見本と撮影 (いちばん上の段)", "items": lobby},
 		{"name": "仕掛け部屋 (2段目)", "items": rows_a},
 		{"name": "仕掛け部屋 (3段目)", "items": rows_b},
-		{"name": "スタート・敵の部屋・ボスの間・泡の大塔・ゲームオーバーの部屋・ワープ部屋", "items": halls},
+		{"name": "スタート・敵の部屋・ボスの間・泡の大塔・ワープ部屋", "items": halls},
 		{"name": "中ボス・ラスボスの戦いの場", "items": bosses},
+		{"name": "ゲームオーバーの部屋 (中ボスごと)", "items": overs},
 	]
 
 
@@ -466,6 +477,8 @@ static func build() -> Dictionary:
 (分身を並べて全滅の場面も作れる)", "label_y": 3.4})
 	pieces.append({"type": "gwarp", "cell": sw.call(8, 6), "to": POOL_ORG + Vector2i(1, 4), "yaw": -PI * 0.5, "label": "泡だまりの海へ
 (空中飛行・落ちても戻さない)", "label_y": 3.4})
+	pieces.append({"type": "gwarp", "cell": sw.call(5, 8), "to": SAMPLE_ORG + Vector2i(4, 6), "yaw": 0.0, "label": "見本の泡と道具の部屋へ
+(宝箱・泉・薬・灯もある)", "label_y": 4.2})
 	# 見本の泡の部屋: スタートの部屋の東どなり。ドアから歩いて行ける。見本のスタンドを 1 マスおきにつめて並べる
 	rooms.append([SAMPLE_ORG, SAMPLE_SIZE])
 	for z in SAMPLE_SIZE.y:
@@ -480,6 +493,12 @@ static func build() -> Dictionary:
 		pieces.append({"type": "stand", "cell": sc, "kind": sk})
 		# 案内の文字が重ならないように、高さを交互にずらす
 		signs.append({"type": "sign", "pos": _w(sc, 2.55 + (0.0 if si % 2 == 0 else 0.7)), "text": KIND_TEXT[sk], "size": 0.42})
+	# まん中には道具の島: 宝箱・ミミック・泉・泡除けの灯・薬・香水・灯火のかけら (どれも説明つき。宝箱は復活し、薬・香水は減らない)
+	for ti in SAMPLE_TOOLS.size():
+		var tc: Vector2i = SAMPLE_ORG + (SAMPLE_TOOLS[ti][0] as Vector2i)
+		var tch: String = SAMPLE_TOOLS[ti][1]
+		grid[tc.y][tc.x] = tch
+		signs.append({"type": "sign", "pos": _w(tc, 2.45 + (0.0 if ti % 2 == 0 else 0.6)), "text": CHAR_TEXT[tch], "size": 0.5})
 	# 泡だまりの海: 西の足場 (3x3) のほかはぜんぶ泡だまり。見本の泡の部屋の東のドアから歩いて行ける
 	rooms.append([POOL_ORG, POOL_SIZE])
 	for z in POOL_SIZE.y:
@@ -501,6 +520,10 @@ Enter でその場でゲームオーバーの姿になれる。オプション�
 	grid[HUB_ORG.y - 1][HUB_ORG.x + HUB_ARRIVE.x] = "."               # 敵の部屋 ⇔ ワープ部屋
 	signs.append({"type": "sign", "pos": _w(SAMPLE_ORG + Vector2i(4, 0), 3.9) + Vector3(0, 0, -1.4),
 		"text": "見本の泡\n触れるとその泡の効果を受ける (針で割っても少しすると元に戻る)\n西のドアが、スタートの部屋", "size": 0.72})
+	signs.append({"type": "sign", "pos": _w(SAMPLE_ORG + Vector2i(10, 0), 3.9) + Vector3(0, 0, -1.4),
+		"text": "道具の島\n宝箱・ミミック・清めの泉・泡除けの灯・薬・香水・灯火のかけら\n(宝箱は復活し、薬と香水は減らない)\n東のドアが、泡だまりの海", "size": 0.72})
+	pieces.append({"type": "gwarp", "cell": SAMPLE_ORG + Vector2i(2, 2), "to": LOBBY_BACK, "label": "スタートの部屋へ戻る"})
+	pieces.append({"type": "gwarp", "cell": POOL_ORG + Vector2i(2, 3), "to": SAMPLE_ORG + Vector2i(4, 6), "yaw": PI * 0.5, "label": "見本の泡の部屋へ戻る"})
 
 	# ---- ワープ部屋: すべての行き先の光が、分類ごとの列になって並ぶ ----
 	rooms.append([HUB_ORG, HUB_SIZE])

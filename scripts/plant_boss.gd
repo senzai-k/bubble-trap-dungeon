@@ -102,6 +102,12 @@ var marks := 0              # 生える予告の数
 var marked: Array = []      # 予告中の場所 (Vector3)
 var floor_cells: Array = []
 var decor_built := false
+var ending_view := false          # ゲームオーバーの部屋: 天井から伸びたツタの先の花 (中にプレイヤー) を目の前に置いて、じっと眺める (main._hold_in_ceiling_flower)
+var view_info: Dictionary = {}
+var view_t := 0.0
+const VIEW_GROW := 4.0            # ツタが天井から伸びきるまで (秒)
+const VIEW_DIST := 3.0            # 本体から、花の泡までの距離
+const VIEW_H := 6.0               # 花の泡の高さ
 var foot_vines: Node3D = null
 var gas_node: Node3D = null
 var gas_ring := 0
@@ -220,10 +226,14 @@ func _process(delta: float) -> void:
 		_decorate()
 	_tick_flowers(delta)
 	_tick_streaks(delta)
+	if ending_view:
+		_view_tick(delta, false)
+		_animate(delta)
+		return
 	if active:
 		_tick_guards(delta)
 	if not active:
-		if not p.frozen and d < WAKE_R:
+		if not p.frozen and d < WAKE_R and not game.over_quiet():
 			_wake()
 		_animate(delta)
 		return
@@ -1569,6 +1579,8 @@ func _animate(delta: float) -> void:
 	var target_open := 0.35 + 0.05 * breathe
 	if exposed():
 		target_open = 1.0
+	elif ending_view:
+		target_open = 0.85
 	elif mode in ["blow", "feint", "gas", "wave", "seed", "drowse", "wallflower", "rootvine"]:
 		target_open = 0.6
 	open_amt = move_toward(open_amt, target_open, delta * 1.6)
@@ -1589,6 +1601,55 @@ func _animate(delta: float) -> void:
 	if skin != null and is_instance_valid(skin):
 		var st := "exposed" if exposed() else ("cast" if mode in ["blow", "feint", "gas", "wave", "seed", "spore", "drowse", "wallflower", "rootvine"] else "idle")
 		PlantSkin.animate(skin, st, delta, t, arm_pose)
+
+
+# ---- ゲームオーバーの部屋 ----
+
+# 天井からツタが伸びて、先の花のシャボン玉 (中にプレイヤー) を、目の前に差し出す。返すのは、花の node
+func hang_player_in_front(start_at: Vector3) -> Node3D:
+	var lv = game.level
+	var to := start_at - global_position
+	to.y = 0.0
+	var dir := to.normalized() if to.length() > 0.2 else Vector3(0, 0, 1)
+	rotation.y = atan2(-dir.x, -dir.z)
+	var spot := global_position + dir * VIEW_DIST
+	var ceil_y: float = lv.ceil_h(lv.cell_of(spot))
+	view_info = PlantBits.ceiling_flower(lv, Vector3(spot.x, ceil_y - VIEW_H, spot.z), ceil_y, 1.0)
+	var bub: Node3D = view_info["bubble"]
+	bub.scale = Vector3.ONE * 0.25
+	for pv in view_info["petals"]:
+		(pv as Node3D).rotation.x = -1.5      # 花びらは大きくひらいて、中の姿が見えるように
+	ending_view = true
+	active = false
+	view_t = 0.0
+	_view_tick(0.0, true)
+	var pl = game.player
+	pl.yaw = atan2(dir.x, dir.z)               # 本体のほうを向く (カメラは、花のうしろから見る)
+	pl.face_yaw = pl.yaw
+	return view_info["node"]
+
+
+# ツタをのばし、花のシャボン玉をプレイヤーの位置にとどめる。snap = すぐその位置へ
+func _view_tick(delta: float, snap: bool) -> void:
+	if view_info.is_empty() or not is_instance_valid(view_info["node"]):
+		return
+	view_t += delta
+	var u := clampf(view_t / VIEW_GROW, 0.0, 1.0)
+	var s := lerpf(0.1, 1.0, u * u * (3.0 - 2.0 * u))
+	var root: Node3D = view_info["node"]
+	var head: Node3D = view_info["head"]
+	root.scale = Vector3(1.0, s, 1.0)
+	head.scale = Vector3(1.0, 1.0 / s, 1.0)      # 花と泡はゆがめない
+	root.rotation.z = sin(t * 0.8) * 0.02
+	var pl = game.player
+	var at: Vector3 = (view_info["bubble"] as Node3D).global_position - Vector3(0, 1.65 * pl.size_scale, 0)
+	pl.pin_at = at
+	if snap:
+		pl.global_position = at
+	var to: Vector3 = at - global_position
+	to.y = 0.0
+	_face_to(to, delta * 2.0)
+	arm_pose = move_toward(arm_pose, 0.0, delta * 3.0)
 
 
 # ---- ダメージ ----

@@ -186,8 +186,8 @@ The layout of the dungeon changes every time you play.
              You're still wrapped in a bubble once you're out, so you fill the gauge twice.
         Either way, the slime wanders around the hall with you inside.
     Game Over
-        Go to its room (the default) / Off (restart at once). What happens when every Flame is out
-        (see "Game over").
+        Its own room, matching the mid-boss that beat you (the default) / Its own room, my room only / Off (restart at once).
+        What happens when every Flame is out (see "Game over").
     Tower: fragile (sec) / Tower: stone (sec)
         How long you can stand on a platform in the Great Bubble Tower before it vanishes
         (0-60, 0 = never; defaults: fragile 2, stone 7).
@@ -253,6 +253,10 @@ The layout of the dungeon changes every time you play.
         Orange Return bubbles and Allure bubbles keep their own colors so you can tell them apart.
     Edit text
         Opens its own screen (see "Edit text"). ESC returns to Options.
+
+    Haze in a bubble / Clear area in a bubble (first person)
+        How thick the white haze is when you are trapped in first person (0-150%), and how wide the clear area
+        in the middle is (50-300%). 100% is the default for both. A haze of 0% removes it.
 
   ◇ Character
     Character to use ("Character list...") / Next character (K)
@@ -466,6 +470,19 @@ The layout of the dungeon changes every time you play.
     Preview swelling  For gum and the snot bubble: see how it looks while swelling (at its biggest it is about the character's height)
     Reset             This bubble only / everything. Buttons for changed bubbles are shown in yellow
     Change character  Switch models without leaving the screen
+  Bubbles after escaping
+    The "Bubbles after escaping..." button changes the small bubbles that cling to the body for a while after you get out of a
+    bubble (saved per model).
+    There are two styles. At first it is "Random": the bubbles stick in a different place each time. Choose "Custom" to put each bubble
+    exactly where you like, in any shape. While you edit, the doll on the left is frozen in its full, before-vanishing form
+    (the vanishing order is always random in both styles).
+      Random   Count (0-40, 14 at first) / Size (30-300%) / Where (head, chest & back, arms, hips, legs; pick several) / Shape / Color
+      Custom   "Add a bubble", pick one in the list, and set left/right, height, front/back (cm), size (radius), shape and color. The selected one looks yellow.
+               "Mirror copy", "Duplicate", "Delete this bubble" (up to 60). "Take the random layout" turns the current random layout into custom bubbles to refine
+      Shape    Round bubbles / Drops / Flat films / Chains (3 linked)
+      How long Pop one by one, soon (default) / Stay longer (10-20 s) / Stay until the next bubble or until cleared (C and so on). Works with both styles
+    "Watch them vanish" shows them popping away (it freezes in the full form again afterwards). "Re-roll" makes a new random layout, and
+    "Reset to standard" brings back the first 14 (random).
   Single bubbles, adding, deleting and colors
     Besides "All", "Bubble to adjust" lets you pick wrist (left/right), ankle (left/right), sticky (11), slow (46), hypnosis,
     confusion and coma bubbles one by one. Change the size and position of the chosen one, or "Hide this bubble" to thin them out
@@ -563,9 +580,21 @@ The layout of the dungeon changes every time you play.
     Mouse     Look around (wheel to zoom, V for first person)
     Mashing   Struggle (you squish about, but you can't get out. Charms and perfume don't work)
     H         Hide the text (the Photo mode keys work too)
-  You can rebuild this room in the Room Maker, and choose your state there (floating in a big bubble / dozing /
-  bubbles on hands and feet and able to walk / squished between films / inside a medium slime / inside a
-  jellyfish's bell).
+  If a mid-boss beat you when the last Flame went out, you go to that boss's room (or a room that suits it):
+    Giant Bubble Slime ... the swamp hall; the slime holds you and wanders the hall, small and medium slimes around
+    Alraune            ... the garden hall; a vine reaches down from the ceiling and holds the bubble flower in front of Alraune, high above the hall so you can look over it
+    Bubble Jelly Queen ... the islands hall; shrunk inside the queen's bell as she drifts, jellies around
+    Soap Octopus       ... the islet hall; inside the octopus's head while it walks about, swaying tentacles around
+    Bubble Dragon      ... the nest cave; your bubble stays floating in place while the dragon sleeps curled around it, guarding it like an egg
+    Bubble Golem       ... the engine hall; the golem carries your bubble overhead, tosses it into the hall's sea of bubbles, and you slowly sink
+    Soap Crab          ... the floating island; in a big bubble, the big crab and baby crabs scuttle around
+  Each room is a copy of that mid-boss's battle hall (the bosses do not attack you here).
+  On ordinary floors (no mid-boss, or the Bubble Witch's hall) it is still the Bubble Nest.
+  Set Options "Game Over" to "Its own room, my room only" and you always go to the usual room, whoever beat you.
+  All of these rooms can be rebuilt in the Room Maker (see "The Game Over room"). The states you can choose there are
+  floating in a big bubble / dozing / bubbles on hands and feet and able to walk / squished between films / inside a medium
+  slime / inside a jellyfish's bell / inside the Giant Bubble Slime / inside the Jelly Queen / inside the octopus /
+  inside a ceiling flower.
   If you don't want it, set Options -> "Play settings" -> "Game Over" to "Off" to restart at once, as before.
 
 
@@ -645,9 +674,12 @@ The layout of the dungeon changes every time you play.
     Reaching the exit circle (with the condition met, if there is one) says "Clear!" and resets the room.
     ESC -> "Back to Room Maker" returns to the list.
   The Game Over room
-    "Edit this room" on the list screen rebuilds it, and the editor lets you choose "Your state".
+    On the list screen, pick which room to rebuild in the "Game Over room" box (the usual room, or one of the seven rooms
+    for each mid-boss that beat you). "Edit this room" rebuilds it, and the editor lets you choose "Your state".
     "Preview" shows what it really looks like (Enter returns to the Room Maker).
-    "Restore default" brings back the Bubble Nest.
+    "Restore default" brings the chosen room back to its first shape (the Bubble Nest, or that mid-boss's room).
+    Under Decorations there are Dragon egg, Prison bars and Swaying tentacle, and under Enemies the Soap Crab (mid-boss) (usable in any room).
+    The boss rooms copy the battle hall's map and its ceiling height (other rooms keep the usual ceiling).
   Gates (build your own dungeon)
     Put a "Gate (to the next room)" from the Objects category and stepping into it takes you to another room.
     Once picked, a "Destination" appears below: choose a room by name, or "next room in the list" (the default).
@@ -711,7 +743,8 @@ The layout of the dungeon changes every time you play.
     The Warp Room (last in group 4) is a room with a light for every destination (you can also get there from lights such as the
     one in the room next to each exhibit). Just touch a light - no need to walk around looking.
       1 Samples and photos (the 7 rooms in the top row)     2 Trap rooms (2nd row)     3 Trap rooms (3rd row)
-      4 Start point, Enemy Room, Boss Hall, Bubble Tower, Game Over room     5 Midboss and final boss arenas
+      4 Start point, Enemy Room, Boss Hall, Bubble Tower, Warp room     5 Midboss and final boss arenas
+      6 Game Over rooms (the usual room and seven rooms for each mid-boss)
     - For trap rooms you arrive just outside the entrance.
     - The bubbles on your body (limb bubbles and status effects) come with you. If you're inside a bubble or the like,
       you get out first. Going to an arena or the tower resets you, just like using the lights.
@@ -728,11 +761,12 @@ The layout of the dungeon changes every time you play.
     Bottom row       Enemy Room / Boss Hall
 
   The Gallery starts in the "Start Room" (lower right of the bottom row), a room with nothing but lights. Touch one of the
-  six lights to jump straight to the "Enemy Room", "Boss Hall", "Bubble Tower", "Game Over room", "Warp room" or "Foam Sea".
+  lights to jump straight to the "Enemy Room", "Boss Hall", "Bubble Tower", "Game Over room", "Warp room", "Foam Sea" or "Samples & tools room".
   The Start Room is also joined by walkable doors to the lobby, the Warp room and the Sample Bubble Room (no path is blocked).
-  The 15 sample bubbles line the walls of the "Sample Bubble Room" right next door to the east (walk through the
-  door on the west wall; you can also reach it from "Sample bubbles" in the T list). The rooms are kept small so getting
-  around is less tiring.
+  The 15 sample bubbles line the walls of the "Samples & tools room" right next door to the east (walk through the
+  door on the west wall; you can also reach it from "Samples & tools" in the T list). On the "tool island" in the middle there
+  is one each of a chest, a mimic, a Cleansing Spring, a Lamp, an Ember, a potion and a perfume (the chest comes back soon after
+  you open it). The light at the room's west end takes you to the Start Room, and a light in the Foam Sea brings you back here.
 
   Foam Sea and air flight
     The Foam Sea is a room east of the Sample Bubble Room whose floor is almost all foam pool (only the entrance floor is solid).
@@ -773,8 +807,10 @@ The layout of the dungeon changes every time you play.
 
   The Game Over room (make a wipe-out scene)
     Go to the Game Over room you set up in the Room Maker with the "To the Game Over room" light in the Start Room,
-    or from the warp list (T). Here you can walk freely (you can't be defeated). Press Enter to get wrapped the way the room
-    says (big bubble / asleep / limb bubbles / squeezed / inside a slime / inside a jellyfish), and Enter again to get out.
+    or from group 6 of the warp list (T). Besides the usual room there are seven rooms for the mid-bosses (Slime stomach, Flower
+    ceiling, Jelly Queen's cradle, Octopus den, Dragon nest, Golem engine hall, Foam shore; each a copy of that boss's battle hall), also lit in the Warp room. Here you can walk freely (you can't be defeated). Press Enter to get wrapped the way the room
+    says (big bubble / asleep / limb bubbles / squeezed / inside a slime / inside a jellyfish / inside the Giant Bubble Slime / the octopus /
+    a ceiling flower), and Enter again to get out.
     - Doubles work the same way. Switch characters (K), move around and line up several characters wrapped in bubbles
       to make it look like the whole party was wiped out. The number keys 1-9 and C work here too.
     - What a double keeps: bubbles, limb bubbles, sleep bubbles and so on (a double made inside a slime, a jellyfish or a
@@ -818,7 +854,8 @@ The layout of the dungeon changes every time you play.
 
 
 ■ Browser version
-  The game can also be played in a desktop web browser (Chrome / Edge / Firefox, etc.). The content is the same as the Windows version.
+  The game can also be played in a web browser (Chrome / Edge / Firefox, etc.). On a computer the content is the same as the Windows version.
+  For phones, see "Playing on a smartphone".
   Differences
     - It uses a different renderer, so lighting and bubbles look slightly different. If it runs slowly, try closing other browser tabs.
     - Pressing ESC first makes the browser release the mouse, and the game pauses.
@@ -833,6 +870,36 @@ The layout of the dungeon changes every time you play.
     * Old-style zips with Japanese file names may have unreadable names.
       In that case, unzip it and drop the folder instead.
     * Your files are never sent anywhere (they're only read inside your browser).
+
+
+■ Playing on a smartphone (browser version)
+  Open the browser version in Safari on an iPhone (or similar) and it switches to touch controls. Hold it sideways.
+  Available: the main game, the Gallery and a few options
+             (Difficulty: enemy numbers, film strength, attacks while you are caught, slime letting you go and so on /
+              Looks, controls & sound: explanations, dominant hand, look speed, first-person haze and clear area, volume)
+             Options are shown in a single column of large text. Drag up and down (or hold the bar on the right) to see the rest
+  Not available: the Room Maker, loading or adjusting character models, and the detailed photo mode features
+  Controls
+    Drag on the left       Move (the stick centers where you put your finger)
+    Drag on the right      Look around (pinch with two fingers on the right to zoom)
+                           While bubbled, swallowed or squeezed, dragging on the left looks around too
+    [Jump] [Dash] [Needle] Holding Needle keeps throwing
+    [Use]                  Appears near chests, springs and so on
+    [Charm] [Perfume]      Appear when you have them
+    [Pause] [View] [Hide]
+    When caught            Tap anywhere without a button, or [Struggle!], repeatedly (two fingers in turn count too)
+  Pictures
+    [Hide] removes the text and buttons. Then take your device's screenshot.
+    You can still move and look around while hidden. Tap the screen briefly to bring everything back.
+  Gallery
+    [Tools] lets you warp, clear all bubbles, leave or remove doubles, and fly.
+  Notes
+    - If there is no sound, check your phone's silent mode.
+    - "Add to Home Screen" from Safari's share button gives you more screen space.
+    - Signs and explanations in the main dungeon are hidden at first. Turn them on with the "Dungeon explanations" option.
+    - Needle auto-aim is wider than on a computer.
+    - Each tap while struggling does more than a key press on a computer.
+    - Getting out of the squeezing films is always by tapping (no key-sequence QTE).
 
 
 ■ Floor anomalies
@@ -856,6 +923,12 @@ The layout of the dungeon changes every time you play.
                                             about 2 m with both hands wrapped), and you're slow to get going
                       Both hands wrapped -> bubble gloves: you can't throw needles, open treasure chests or pick up
                                             Flame Shards (a shard stays where it is. Potions and Rainbow Drops can still be taken)
+                      One hand only      -> normally just a little slower.
+                                            Choose "Dominant hand" in Options -> Character (Ambidextrous / Right-handed /
+                                            Left-handed; Ambidextrous at first). When only your dominant hand is wrapped,
+                                            your needles come out more slowly (about twice the gap and throwing motion; you
+                                            throw with the free hand). Only the other hand wrapped changes nothing.
+                                            With both hands wrapped you still can't throw
                       All four           -> with all four wrapped, one more bubble wraps your whole body
                       (the bubbles disappear one at a time, about every 9 seconds; Options can make this longer)
   Blue              Slow ......... You move slowly. Lots of fine blue bubbles cling around your feet
@@ -893,7 +966,8 @@ The layout of the dungeon changes every time you play.
 
   After you break out of a bubble, some small bubbles stay on your body for a while (just for looks).
 
-  If you're trapped while in first-person view, you see the world through a hazy white bubble film.
+  If you're trapped while in first-person view, you see the world through a hazy white bubble film
+  (its thickness and clear area can be changed in the options).
 
 
 ■ Traps

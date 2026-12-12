@@ -107,9 +107,14 @@ func tick(delta: float, awake: bool) -> bool:
 				var a := randf() * TAU
 				drift = Vector3(cos(a), 0, sin(a)) * 0.7
 			var lv = game.level
-			var next: Vector3 = lv.slide(owner_node.position, drift * delta, 1.0)
-			if lv.is_ground_cell(lv.cell_of(next)):
-				owner_node.position = next
+			if game.over_quiet():
+				# ゲームオーバーの部屋では、穴の上の浮島のまわりも ただよう (壁にだけぶつかる)
+				var flown: Vector3 = lv.fly(owner_node.position, drift * delta, 1.0)
+				if flown.distance_to(owner_node.position) < drift.length() * delta * 0.5:
+					drift = -drift
+				owner_node.position = flown
+			elif lv.is_ground_cell(lv.cell_of(lv.slide(owner_node.position, drift * delta, 1.0))):
+				owner_node.position = lv.slide(owner_node.position, drift * delta, 1.0)
 			else:
 				drift = -drift
 		"up":

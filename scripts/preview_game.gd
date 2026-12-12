@@ -95,6 +95,10 @@ func sub_kind(kind: String) -> String:
 	return kind
 
 
+func over_quiet() -> bool:
+	return false
+
+
 func is_banned(_kind: String) -> bool:
 	return false
 

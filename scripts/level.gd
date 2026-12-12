@@ -62,7 +62,7 @@ const DecorScript = preload("res://scripts/decor.gd")
 const SpawnerScript = preload("res://scripts/spawner.gd")
 const RoomCharScript = preload("res://scripts/room_char.gd")
 const WEB_CHARS := 3        # ブラウザ版で出すキャラクターの数 (モデルは 1 体ずつ読み込むので少なめ)
-const DECOR_CH := {"5": "cluster", "6": "big", "7": "lamp", "8": "bed"}
+const DECOR_CH := {"5": "cluster", "6": "big", "7": "lamp", "8": "bed", "i": "egg", "j": "bars", "g": "tentacle"}
 
 # 中泡スライム入りの罠泡の数 (オプション 0 なし / 1 ふつう / 2 多い): [少ないとき, 多いとき]
 const MIMIC_COUNT := [[0, 0], [1, 2], [4, 5]]
@@ -776,6 +776,36 @@ func _build_geometry() -> void:
 		var cm := FX.bubble_mat(Color.WHITE, 0.55, 0.06)
 		var mmi := _multi(FX.unit_sphere(), Vector3.ONE, col_xf, cm, col_c)
 		mmi.name = "PoolBubbles"
+	if def.get("sea", false):
+		_build_sea()
+
+
+# 深い泡の海 (ゴーレムのゲームオーバーの部屋): 穴 (p) を、泡だまりの底から床の高さまで、色とりどりの泡でぎっしり満たす (沈んでいく姿が見える)
+func _build_sea() -> void:
+	var srng := RandomNumberGenerator.new()
+	srng.seed = 9091
+	var kinds: Array = FX.KINDS.keys()
+	var xfs: Array[Transform3D] = []
+	var cols: Array[Color] = []
+	var top: Array[Transform3D] = []
+	for z in h:
+		for x in w:
+			if rows[z][x] != "p":
+				continue
+			var cp := center(Vector2i(x, z))
+			for i in 30:
+				var r := srng.randf_range(0.4, 0.78)
+				var off := Vector3(srng.randf_range(-1.95, 1.95), srng.randf_range(PIT_Y + 0.2, -0.1), srng.randf_range(-1.95, 1.95))
+				xfs.append(Transform3D(Basis().scaled(Vector3.ONE * r), cp + off))
+				cols.append(FX.kind_color(kinds[srng.randi() % kinds.size()]))
+			for i in 12:
+				var r2 := srng.randf_range(0.4, 0.7)
+				top.append(Transform3D(Basis().scaled(Vector3.ONE * r2), cp + Vector3(srng.randf_range(-1.9, 1.9), srng.randf_range(-0.35, 0.05), srng.randf_range(-1.9, 1.9))))
+	if xfs.is_empty():
+		return
+	var sea := _multi(FX.unit_sphere(), Vector3.ONE, xfs, FX.bubble_mat(Color.WHITE, 0.3, 0.06), cols)
+	sea.name = "BubbleSea"
+	_multi(FX.sphere(1.0, 12), Vector3.ONE, top, FX.mat(Color(0.92, 0.96, 1.0, 0.35), 0.25, 0.0, 0.25))
 
 
 # 泡風呂 (マップ記号 ":"): 腰まで色とりどりの泡がたまった床
@@ -1099,7 +1129,7 @@ func _spawn(s: String, c: Vector2i, over: bool = false) -> void:
 			_track("d", _add(MidSlimeScript, pos))
 		"R":
 			_track("spring", _add(FountainScript, pos))   # "R" は転がる坂が使っている
-		"5", "6", "7", "8":
+		"5", "6", "7", "8", "i", "j", "g":
 			_track("decor", _add(DecorScript, pos, {"kind": DECOR_CH[s]}))
 		"B":
 			boss = _add(BossScript, pos)
@@ -1508,6 +1538,7 @@ func _make_door(c: Vector2i) -> void:
 #  この描画は、1 度に使える光の数に上限があり、見る向きによって、近くの灯りが抜けて真っ暗になる (向きを変えると明暗が入れかわる)。
 #  灯りの届く距離はどれも 14m 以内なので、カメラに近い順に LIGHT_BUDGET 個だけ点ければ、見た目はほとんど変わらない。
 const LIGHT_BUDGET := 32
+const LIGHT_BUDGET_TOUCH := 20       # スマホは軽くするため、少なめ
 var _light_t := 0.0
 var _budget_on: bool = OS.has_feature("web") or RenderingServer.get_current_rendering_method() == "gl_compatibility"
 
@@ -1529,9 +1560,10 @@ func _update_light_budget(delta: float) -> void:
 			continue
 		scored.append([l.global_position.distance_squared_to(at), l])
 	scored.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var budget := LIGHT_BUDGET_TOUCH if game.get("touch") != null else LIGHT_BUDGET
 	for i in scored.size():
 		var l: Light3D = scored[i][1]
-		var want := i < LIGHT_BUDGET
+		var want := i < budget
 		if want != l.visible:
 			l.visible = want
 			if want:

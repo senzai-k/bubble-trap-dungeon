@@ -6,13 +6,15 @@ extends SceneTree
 #  ・UNUSED   : どこにも使われていない英訳 (文を変えたときの消し忘れ)
 #  ・FORMAT   : %d などの数や並びが日本語と英語で合っていない
 #  ・OXYGEN   : 酸素の言い方 (wording.gd) の抜け・消し忘れ・数の並びの違い
+#  ・TOUCH    : スマホの言い方 (touch_wording.gd) の消し忘れ・数の並びの違い
 #  ・CATALOG  : 「セリフの変更」の分類 (line_catalog.gd) に、もう無い文が残っている / 同じ文が2回ある
 # main.gd の「開発用テスト」より後ろ (自動テスト) と、モデルのボーン名は調べない。
 
 const Lang = preload("res://scripts/lang.gd")
 const Wording = preload("res://scripts/wording.gd")
+const TouchWording = preload("res://scripts/touch_wording.gd")
 const Catalog = preload("res://scripts/line_catalog.gd")
-const SKIP_FILES := ["lang.gd", "lang_check.gd", "skin_test.gd", "wording.gd", "line_catalog.gd",
+const SKIP_FILES := ["lang.gd", "lang_check.gd", "skin_test.gd", "wording.gd", "line_catalog.gd", "touch_wording.gd",
 	"face_rig.gd"]     # face_rig.gd の日本語は、モデルの中の表情の名前 (画面の文ではない)
 
 var jp := RegEx.new()
@@ -74,6 +76,14 @@ func _init() -> void:
 			oxy += 1
 			print("OXYGEN   format mismatch: %s" % String(k).replace("
 ", "\n"))
+	var tw := 0
+	for k in TouchWording.TEXT:
+		if not Lang.EN.has(k):
+			tw += 1
+			print("TOUCH    not used any more: %s" % String(k).replace("\n", "\\n"))
+		elif _fmts(k) != _fmts(TouchWording.TEXT[k][0]) or _fmts(k) != _fmts(TouchWording.TEXT[k][1]):
+			tw += 1
+			print("TOUCH    format mismatch: %s" % String(k).replace("\n", "\\n"))
 	var cat := 0
 	var listed := {}
 	for c in Catalog.CATEGORIES:
@@ -82,8 +92,8 @@ func _init() -> void:
 				cat += 1
 				print("CATALOG  %s" % String(k).replace("\n", "\\n"))
 			listed[k] = true
-	print("lang_check: %d entries, missing %d, unused %d, format mismatch %d, oxygen wording %d, catalog %d" % [Lang.EN.size(), missing, unused, bad, oxy, cat])
-	quit(1 if missing + bad + oxy + cat > 0 else 0)
+	print("lang_check: %d entries, missing %d, unused %d, format mismatch %d, oxygen wording %d, catalog %d, touch wording %d" % [Lang.EN.size(), missing, unused, bad, oxy, cat, tw])
+	quit(1 if missing + bad + oxy + cat + tw > 0 else 0)
 
 
 func _fmts(s: String) -> Array:

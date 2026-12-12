@@ -65,6 +65,7 @@ var shell: MeshInstance3D
 var face: Node3D
 var eyes: Array = []
 var spread := 0.0               # 取り込んでいる間は、中の泡が外側に寄る (中の人が見えるように)
+var ending_still := false       # ゲームオーバーの部屋: 取り込んだまま、その場から動かない (main._apply_ending_pose)
 var inner: Array = []
 
 
@@ -148,8 +149,12 @@ func _process(delta: float) -> void:
 	to.y = 0.0
 	var d := to.length()
 	_animate_body(delta)
+	if ending_still:
+		var wob := sin(t * 2.2) * 0.04
+		squash = squash.lerp(Vector2(1.0 + wob, 1.0 - wob), minf(1.0, delta * 8.0))
+		return
 	if not active:
-		if not p.frozen and d < 20.0 and lv.cell_of(pp).y <= 10:
+		if not p.frozen and d < 20.0 and lv.cell_of(pp).y <= 10 and not game.over_quiet():
 			active = true
 			phase_t = 2.2
 			game.message("巨大泡スライム「ぽよ… ぷるるるん!」  大きなかたまりが、ゆっくりと身を起こした…", 4.5)

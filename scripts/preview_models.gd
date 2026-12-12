@@ -21,7 +21,7 @@ const SCRIPTS := {
 	"P": ["plate", {"mode": 0}], "x": ["plate", {"mode": 2}],
 	"t": ["trapdoor", {"mode": 0}], "z": ["trapdoor", {"mode": 1}], "y": ["trapdoor", {"mode": 2}],
 	"9": ["spawner", {"cfg": {"enemy": "s", "every": 6, "max": 2, "break": true}}],
-	"G": ["golem", {}], "H": ["giant_slime", {}], "}": ["octo_boss", {}], "F": ["plant_boss", {}], "Y": ["jelly_queen", {}],
+	"G": ["golem", {}], "X": ["midboss", {}], "H": ["giant_slime", {}], "}": ["octo_boss", {}], "F": ["plant_boss", {}], "Y": ["jelly_queen", {}],
 	"I": ["big_bubble", {}], "Z": ["bat", {}],
 	"o": ["platform", {"mode": 0}], "q": ["platform", {"mode": 1}], "u": ["platform", {"mode": 2, "axis": Vector3.RIGHT}],
 	"a": ["bounce_pad", {}], "&": ["flower", {}], "@": ["cocoon", {}], "{": ["converge_trap", {}],
@@ -30,7 +30,7 @@ const SCRIPTS := {
 	"w": ["sheep", {}], "d": ["mid_slime", {}], "R": ["fountain", {}], ",": ["hollow", {"cell": Vector2i(0, 0), "along_x": true}],
 }
 const TALL := ["v", "C", "I"]       # 背が高い (天井から下がる) もの: 床まで見えるように写す
-const DECOR := {"5": "cluster", "6": "big", "7": "lamp", "8": "bed"}
+const DECOR := {"5": "cluster", "6": "big", "7": "lamp", "8": "bed", "i": "egg", "j": "bars", "g": "tentacle"}
 const DIRS := {">": Vector3.RIGHT, "<": Vector3.LEFT, "A": Vector3.FORWARD, "V": Vector3.BACK,
 	"1": Vector3.FORWARD, "2": Vector3.RIGHT, "3": Vector3.BACK, "4": Vector3.LEFT}
 
@@ -145,7 +145,7 @@ static func build(parent: Node3D, ch: String, game: Node, skin: String = "") -> 
 		"1", "2", "3", "4":
 			var d: Vector3 = DIRS[ch]
 			_after(root, ch, _add(root, "fan", game, d * (CELL * 0.5) + Vector3(0, 1.2, 0), {"dir": d}))
-		"5", "6", "7", "8":
+		"5", "6", "7", "8", "i", "j", "g":
 			_add(root, "decor", game, Vector3.ZERO, {"kind": DECOR[ch]})
 		_:
 			if SCRIPTS.has(ch):

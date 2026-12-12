@@ -67,7 +67,9 @@ const STATUS_MSG := {
 # 連打のゲージ (閉じ込め以外: 丸呑み・挟まれ・足とり) は、時間がかかるほど 1 回の連打が効きにくくなる (1 秒あたり MASH_FADE ずつ。下限 MASH_MIN)
 const MASH_FADE := 0.07
 const MASH_MIN := 0.3
-const FLY_V := 7.0               # ギャラリーの空中飛行の上り下りの速さ
+const TOUCH_MASH := 1.6          # スマホは指で叩くので、パソコンほど速く連打できない。1 回の効きめをこの倍にする
+const HAND_SLOW := 2.0           # 利き手だけが泡に包まれているとき、針の連射の間隔と投げる動きの長さにかける倍率 (オプション "handed")
+const FLY_V := 7.0              # ギャラリーの空中飛行の上り下りの速さ
 const POOL_SPRING := 14.5         # 泡だまりの上でジャンプすると、床まで届くバネ (ギャラリーの「戻さない」)
 const FLOAT_G := 4.0           # 浮遊中の重力 (跳んでも落ちても、ゆっくり)
 const FLOAT_ACCEL := 5.0       # 浮遊中の加速 (床でもつるつる滑る)
@@ -169,6 +171,7 @@ var pitch := -0.3
 var face_yaw := 0.0
 var walk_phase := 0.0
 var throw_t := 0.0
+var throw_len := 0.2            # いまの投げる動きの全体の長さ (throw_t はこれから 0 へ減る)
 var size_scale := 1.0
 var swallowed := false          # 巨大泡スライムの中にいる (captured も true になる)
 var swallower: Node3D = null
@@ -800,6 +803,25 @@ func legs_bound() -> bool:
 
 func arms_bound() -> bool:
 	return limb_t[0] > 0.0 and limb_t[1] > 0.0
+
+
+# 利き手の番号 (limb_t の並び。0 右手 / 1 左手)。両利きは -1
+func dominant_limb() -> int:
+	return _opt("handed") - 1
+
+
+# 利き手だけが泡に包まれている (もう片方の手は空いている)。両利きなら、いつも false
+func dominant_bound() -> bool:
+	var d := dominant_limb()
+	return d >= 0 and limb_t[d] > 0.0 and not arms_bound()
+
+
+# 針を投げる手の番号 (0 右手 / 1 左手)。利き手が包まれているときは、空いているほうの手で投げる
+func throw_limb() -> int:
+	var d := dominant_limb()
+	if d < 0:
+		return 0
+	return 1 - d if dominant_bound() else d
 
 
 func gimmick() -> String:
@@ -2166,12 +2188,18 @@ static func mash_k(age: float) -> float:
 	return clampf(1.0 - maxf(age, 0.0) * MASH_FADE, MASH_MIN, 1.0)
 
 
+# 連打 1 回の効きめの倍率 (スマホだけ大きい)
+func mash_boost() -> float:
+	return TOUCH_MASH if game != null and game.get("touch") != null else 1.0
+
+
 func struggle(amount: float) -> void:
 	if squeeze != null:
 		squeeze.push_back(amount)
 		return
 	if not captured or not carry_path.is_empty():
 		return
+	amount *= mash_boost()
 	if swallowed:
 		amount *= mash_k(cap_time)
 	if swallowed and auto_release():
@@ -2191,10 +2219,12 @@ func struggle(amount: float) -> void:
 
 
 func _throw_needle() -> void:
-	needle_cd = 0.3
+	var slow := HAND_SLOW if dominant_bound() else 1.0     # 利き手が泡に包まれているときは、連射がおそい
+	needle_cd = 0.3 * slow
 	needles = maxi(0, needles - 1)
 	needle_regen = 0.0
-	throw_t = 0.2
+	throw_len = 0.2 * slow
+	throw_t = throw_len
 	if needles == 0:
 		game.sfx.play("click", -6.0)
 	var muzzle := global_position + Vector3(0, 1.15 * size_scale, 0)
@@ -2209,7 +2239,8 @@ func _throw_needle() -> void:
 		if d < 0.3 or d > 17.0:
 			continue
 		var ang := fwd.angle_to(flat / d)
-		if ang > 0.26 + 0.6 / d:
+		# 指では細かく狙えないので、スマホでは自動の狙いを広くする
+		if ang > (0.26 + 0.6 / d) * (1.7 if game.get("touch") != null else 1.0):
 			continue
 		if not game.level.los(muzzle, ap):
 			continue
@@ -2497,7 +2528,7 @@ func _tick_snare(delta: float) -> void:
 			pressed += 1
 	snare_age += delta
 	if pressed > 0:
-		snare_t -= 0.45 * float(mini(pressed, 2)) * mash_k(snare_age)
+		snare_t -= 0.45 * float(mini(pressed, 2)) * mash_k(snare_age) * mash_boost()
 		cap_pulse = 1.0
 		game.sfx.play("squeak", -10.0, randf_range(0.8, 1.1))
 	snare_t -= delta
@@ -2539,6 +2570,7 @@ func add_bind(n: int = 1, msg: String = "") -> void:
 			old_limbs.append(li)
 	var legs_before := legs_bound()
 	var arms_before := arms_bound()
+	var dominant_before := dominant_bound()
 	for i in n:
 		var free: Array = []
 		for li in 4:
@@ -2567,6 +2599,8 @@ func add_bind(n: int = 1, msg: String = "") -> void:
 		text = "両足が大きな泡玉に包まれた! 引きずって歩くことしかできない (ジャンプ・ダッシュ不可)"
 	elif arms_bound() and not arms_before:
 		text = "両手が泡のグローブに包まれた! 針が投げられない!"
+	elif dominant_bound() and not dominant_before:
+		text = "利き手が泡に包まれた! 針の連射がおそくなる"
 	elif extended:
 		text += "  " + tr("(前からの泡の時間も延びた)")
 	if has_status("allure") and not got.is_empty():
@@ -3086,7 +3120,7 @@ func _animate(delta: float) -> void:
 	# 針を投げる動き: 自分で作ったクリップがあれば、投げている間に 1 回通す
 	var throw_clip := Clips.slot_clip(clips, "throw")
 	if throw_t > 0.0 and not throw_clip.is_empty():
-		var smp := Clips.sample(throw_clip, (1.0 - throw_t / 0.2) * float(throw_clip["len"]))
+		var smp := Clips.sample(throw_clip, (1.0 - throw_t / throw_len) * float(throw_clip["len"]))
 		pose = smp["joints"]
 		clip_body = smp["body"]
 		clip_lift = smp["lift"]
@@ -3104,7 +3138,12 @@ func _animate(delta: float) -> void:
 		var jv: Node3D = joints[jn]
 		jv.rotation = jv.rotation.lerp(pose.get(jn, Vector3.ZERO), minf(1.0, delta * (10.0 if pose.is_empty() else 18.0)))
 	if throw_t > 0.0 and throw_clip.is_empty():
-		ar = Vector3(2.4 * (throw_t / 0.2) + 0.4, 0, 0.1)
+		# 投げる手は、右利きなら右、左利きなら左 (利き手が泡に包まれていれば、空いているほうの手)
+		var swing := 2.4 * (throw_t / throw_len) + 0.4
+		if throw_limb() == 1:
+			al = Vector3(swing, 0, -0.1)
+		else:
+			ar = Vector3(swing, 0, 0.1)
 	var k := minf(1.0, delta * 18.0)
 	arm_r.rotation = arm_r.rotation.lerp(ar, k)
 	arm_l.rotation = arm_l.rotation.lerp(al, k)
@@ -3255,29 +3294,93 @@ func _update_ring(delta: float) -> void:
 
 
 # 脱出したあと、はじけきれなかった小さな泡がしばらく体に残って、ひとつずつ消える (見た目だけ)
+#  個数・大きさ・付く場所・形・色・残る時間は、モデルごとの「泡のあわせ方」の「脱出後の泡」(fit["cling"]) で変えられる
+const CLING_ZONE_BOX := {   # 付く場所: [高さの下, 高さの上, 体からの距離, 左右だけに付くか]
+	"head": [1.45, 1.75, 0.2, false], "torso": [1.05, 1.45, 0.29, false], "arms": [0.95, 1.45, 0.42, true],
+	"hips": [0.75, 1.05, 0.25, false], "legs": [0.1, 0.75, 0.2, false],
+}
+
+
+func cling_cfg() -> Dictionary:
+	return fit.get("cling", Fit.cling_std())
+
+
+var cling_frozen := false     # 「泡のあわせ方」の人形: 消える前の完全な形で止めておく (編集中)
+var cling_sel := -1           # 同じく、いま選んでいる自作の泡の番号 (色を変えて目立たせる)
+
+
 func _start_cling() -> void:
 	_clear_cling()
-	for i in 14:
+	var cfg := cling_cfg()
+	var tint := CAP_TINT
+	var col = Fit.color_of(String(cfg["color"]))
+	if col != null:
+		tint = col
+	var life_mode: int = int(cfg["life"])
+	if int(cfg.get("mode", 0)) == 1:
+		# 自作: 決めた位置に、決めた泡を付ける (消える順番はランダム)
+		var items: Array = cfg.get("items", [])
+		for i in items.size():
+			var it: Dictionary = items[i]
+			var tc: Color = Fit.color_of(String(it["color"])) if Fit.color_of(String(it["color"])) != null else CAP_TINT
+			if i == cling_sel:
+				tc = Color(1.0, 0.92, 0.35)
+			var at := Vector3(float(it["x"]), float(it["y"]), float(it["z"]))
+			_cling_add(at, float(it["r"]), String(it["shape"]), tc, atan2(at.z, at.x), life_mode)
+		return
+	var zones: Array = cfg["zones"]
+	if zones.is_empty():
+		return
+	var shape: String = cfg["shape"]
+	for i in int(cfg["count"]):
+		var zb: Array = CLING_ZONE_BOX[zones[randi() % zones.size()]]
 		var a := randf() * TAU
-		var y := randf_range(0.25, 1.7)
-		var r := 0.23 if y < 0.75 else (0.3 if y < 1.4 else 0.28)
-		var size := randf_range(0.065, 0.14)
-		var cb := FX.bubble(size, CAP_TINT, 0.35, 0.05)
-		(cb.material_override as ShaderMaterial).set_shader_parameter("alpha_base", 0.18)
-		cb.position = Vector3(cos(a) * r, y, sin(a) * r)
-		model.add_child(cb)
-		cling.append({"node": cb, "life": randf_range(1.2, 6.0), "size": size})
+		if zb[3]:
+			a = (0.0 if randf() < 0.5 else PI) + randf_range(-0.5, 0.5)
+		var y := randf_range(float(zb[0]), float(zb[1]))
+		var r := float(zb[2])
+		var size := randf_range(0.065, 0.14) * float(cfg["size"])
+		_cling_add(Vector3(cos(a) * r, y, sin(a) * r), size, shape, tint, a, life_mode)
+
+
+# 泡を 1 つ、体 (model) に付ける。at はモデルの足もとの中心からの位置、a は体から外へ向く角度
+func _cling_add(at: Vector3, size: float, shape: String, tint: Color, a: float, life_mode: int) -> void:
+	var cb := FX.bubble(size, tint, 0.35, 0.05)
+	(cb.material_override as ShaderMaterial).set_shader_parameter("alpha_base", 0.18)
+	cb.position = at
+	var stretch := Vector3.ONE
+	match shape:
+		"drop":
+			stretch = Vector3(0.78, 1.4, 0.78)
+		"flat":
+			cb.rotation.y = -a              # 平たい面を、体から外へ向ける
+			stretch = Vector3(0.35, 1.35, 1.35)
+		"chain":
+			for k in [-1, 1]:
+				var link := FX.bubble(0.72, tint, 0.35, 0.05)
+				(link.material_override as ShaderMaterial).set_shader_parameter("alpha_base", 0.18)
+				link.position = Vector3(0, 1.85 * k, 0)
+				cb.add_child(link)
+	var life := randf_range(1.2, 6.0)
+	if life_mode == 1:
+		life = randf_range(10.0, 20.0)
+	cling.append({"node": cb, "life": life, "size": size, "stretch": stretch, "tint": tint, "forever": life_mode == 2 or cling_frozen, "age": randf() * 6.0})
+	model.add_child(cb)
 
 
 func _update_cling(delta: float) -> void:
 	for i in range(cling.size() - 1, -1, -1):
 		var e: Dictionary = cling[i]
 		var n: MeshInstance3D = e["node"]
-		e["life"] = float(e["life"]) - delta
-		n.scale = Vector3.ONE * float(e["size"]) * (1.0 + sin(float(e["life"]) * 7.0) * 0.08)
-		if float(e["life"]) <= 0.0:
+		e["age"] = float(e.get("age", 0.0)) + delta
+		var forever: bool = bool(e.get("forever", false)) or cling_frozen
+		if not forever:
+			e["life"] = float(e["life"]) - delta
+		var pulse := sin((float(e["age"]) if forever else float(e["life"])) * 7.0) * 0.08 * (0.0 if cling_frozen else 1.0)
+		n.scale = (e.get("stretch", Vector3.ONE) as Vector3) * float(e["size"]) * (1.0 + pulse)
+		if not forever and float(e["life"]) <= 0.0:
 			if game != null and game.level != null and not photo_hidden:
-				FX.pop(game.level, n.global_position, CAP_TINT, float(e["size"]))
+				FX.pop(game.level, n.global_position, e.get("tint", CAP_TINT), float(e["size"]))
 				game.sfx.play("pop", -22.0, randf_range(1.4, 2.0))
 			n.queue_free()
 			cling.remove_at(i)
@@ -3307,7 +3410,8 @@ func update_camera(delta: float) -> void:
 	target.y -= 0.6 * pin_cam
 	cam_pivot.global_position = cam_pivot.global_position.lerp(target, 1.0 - exp(-delta * 16.0))
 	cam_pivot.rotation = Vector3(0, yaw, 0)
-	cam_arm.rotation = Vector3(lerpf(pitch, maxf(pitch, 0.12), pin_cam), 0, 0)
+	# ゲームオーバーの姿のときは、決めた見下ろす角度のまま (天井の花の中から見渡せる)
+	cam_arm.rotation = Vector3(lerpf(pitch, maxf(pitch, 0.12), 0.0 if ending_hold else pin_cam), 0, 0)
 	var want := cam_dist + (1.3 if captured and cam_dist < 7.0 else 0.0)
 	cam_arm.spring_length = lerpf(cam_arm.spring_length, want, minf(1.0, delta * 6.0))
 	# 壁際でカメラが体にめり込むときは体を隠す

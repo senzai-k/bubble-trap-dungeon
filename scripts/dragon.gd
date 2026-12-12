@@ -48,6 +48,8 @@ var jaw: Node3D
 var wing_l: Node3D
 var wing_r: Node3D
 var tail: Array = []
+var ending_curl := false        # ゲームオーバーの部屋: プレイヤーの入ったシャボン玉のまわりに丸まって、眠って守る (main._apply_ending_pose)
+const CURL_R := 1.55            # 丸まった体 (横向き) の中心から、シャボン玉の中心までの距離 (体の大きさを 1 としたとき)
 var scale_mat: StandardMaterial3D
 var mouth_mat: StandardMaterial3D
 
@@ -175,9 +177,12 @@ func _process(delta: float) -> void:
 	to.y = 0.0
 	var d := to.length()
 	var lv = game.level
+	if ending_curl:
+		_curl_anim(delta)
+		return
 	if not active:
 		_idle_anim(delta, false)
-		if d < 18.0 and not p.frozen:
+		if d < 18.0 and not p.frozen and not game.over_quiet():
 			active = true
 			cd = 1.5
 			game.sfx.play_at("roar", global_position, 4.0)
@@ -346,6 +351,47 @@ func _process(delta: float) -> void:
 		contact_cd = 1.5
 		p.knock(to.normalized() * 9.0 + Vector3(0, 3.5, 0), 0.4)
 		p.add_bind(1, "泡ドラゴンの体当たり! 泡がまとわりついた!")
+
+
+# シャボン玉 (bubble_at) を、体・首・しっぽでぐるりと囲むように、ここに丸まる。体の左がわ (-x) にシャボン玉が来る
+func curl_around(bubble_at: Vector3) -> void:
+	ending_curl = true
+	active = false
+	mode = "idle"
+	_set_target(true)
+	rotation.y = PI
+	var off := global_transform.basis * Vector3(CURL_R * SCALE, 0.0, -0.2 * SCALE)
+	global_position = Vector3(bubble_at.x, global_position.y, bubble_at.z) + off
+
+
+func uncurl() -> void:
+	if not ending_curl:
+		return
+	ending_curl = false
+	neck.rotation = Vector3.ZERO
+	head.rotation = Vector3.ZERO
+	fig.position.y = 0.0
+
+
+func _curl_anim(delta: float) -> void:
+	var breathe := sin(t * 1.3)
+	fig.position.y = move_toward(fig.position.y, -0.2 + breathe * 0.025, delta * 2.0)
+	wing_l.rotation.z = lerpf(wing_l.rotation.z, 1.15, minf(1.0, delta * 2.0))
+	wing_r.rotation.z = lerpf(wing_r.rotation.z, -1.15, minf(1.0, delta * 2.0))
+	# 首をまげて、頭をシャボン玉のそばにおく (ときどき、かるく身じろぎ)
+	neck.rotation = Vector3(-1.05 + breathe * 0.02, 1.35 + sin(t * 0.4) * 0.03, 0.0)
+	head.rotation = Vector3(0.45, 0.0, 0.0)
+	jaw.rotation.x = 0.0
+	mouth_mat.emission_energy_multiplier = 0.2
+	# しっぽは、シャボン玉のうしろをまわりこむ
+	var c := Vector3(-CURL_R, 0.0, 0.2)
+	var a0 := atan2(1.37, CURL_R)
+	for i in tail.size():
+		var tn: Node3D = tail[i]
+		var u := float(i) / float(maxi(1, tail.size() - 1))
+		var a := a0 + (float(i) + 1.0) * 0.26
+		var r := lerpf(2.1, 1.45, u)
+		tn.position = c + Vector3(cos(a) * r, 0.34 - u * 0.1 + sin(t * 1.3 - i * 0.5) * 0.015, sin(a) * r)
 
 
 func _idle_anim(delta: float, _flying: bool) -> void:

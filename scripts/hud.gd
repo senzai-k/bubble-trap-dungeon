@@ -117,6 +117,8 @@ var fade: ColorRect
 var boss_box: Control
 var boss_fill: ColorRect
 var screens: Dictionary = {}
+var pc_only: Array = []              # キーボードとマウス向けの表示 (スマホでは隠す。touch_menu.gd)
+var pause_row: HBoxContainer
 var clear_stats: Label
 var over_label: Label
 var start_button: Button
@@ -151,6 +153,14 @@ var speech_panel: PanelContainer      # 主人公のひとりごと (ふきだ�
 var speech_label: Label
 var speech_t := 0.0
 const VOLUME_MAX := 200          # 音量のつまみの上限 (%)
+# 一人称で泡の中にいるときの視界 (オプションの "fp_thick" 濃さ / "fp_hole" 見える範囲 が 100% のときの値。v1.8 の濃さは約 120%)
+const FP_HOLE := 0.04
+const FP_EDGE := 0.34
+const FP_ALPHA_EDGE := 0.64
+const FP_ALPHA_CENTER := 0.164
+const FP_THICK_MAX := 150
+const FP_HOLE_MIN := 50
+const FP_HOLE_MAX := 300
 var opt_controls: Dictionary = {}   # オプションの名前 -> SpinBox / OptionButton / HSlider
 var drain_hint: Label               # 気力の減りの説明 (「満タンから約○秒」を数字に合わせて作り直す)
 var gallery_hint: Label
@@ -485,6 +495,7 @@ func _build_screens() -> void:
 	gb.custom_minimum_size = Vector2(400, 50)
 	var rb := _button(menu, "部屋づくり", 30, func() -> void: game.open_rooms(true))
 	rb.custom_minimum_size = Vector2(400, 50)
+	pc_only.append(rb)
 	var ob := _button(menu, "オプション", 30, func() -> void: game.open_options(true))
 	ob.custom_minimum_size = Vector2(400, 50)
 	title_focus = start_button
@@ -501,27 +512,31 @@ func _build_screens() -> void:
 		course_buttons.append(cb)
 	course_hint = _lbl(cp, "", 19, Color(0.85, 0.95, 1.0))
 	_refresh_course()
-	_center_label(t, "ギャラリー : 泡と罠を自由に見学・体験できる部屋 (ゲームオーバーなし)", 20, Color(0.75, 1.0, 0.9), 0.52, 240.0)
+	pc_only.append(_center_label(t, "ギャラリー : 泡と罠を自由に見学・体験できる部屋 (ゲームオーバーなし)", 20, Color(0.75, 1.0, 0.9), 0.52, 240.0))
 	skin_labels.append(_center_label(t, "", 22, Color(1.0, 0.85, 0.95), 0.52, 272.0))
-	_center_label(t, CONTROLS_TEXT, 20, Color(0.85, 0.9, 1.0), 0.86, 0.0)
+	pc_only.append(skin_labels[skin_labels.size() - 1])
+	pc_only.append(_center_label(t, CONTROLS_TEXT, 20, Color(0.85, 0.9, 1.0), 0.86, 0.0))
 	var sl := _button(t, "キャラクターの一覧", 22, func() -> void: game.open_skin_list(true))
 	_anchor(sl, 0, 0, 24, 20, 280, 46)
+	pc_only.append(sl)
 	# 言語の切り替え (英語モードでは「L : 日本語」と出る)
 	var lt := _lbl(t, "L : English", 26, Color(0.85, 0.95, 1.0))
 	_anchor(lt, 1, 0, -424, 20, 400, 36)
 	lt.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	lt.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	pc_only.append(lt)
 
 	var p := _screen("pause", Color(0.03, 0.02, 0.1, 0.65))
 	_center_label(p, "ポーズ", 80, Color(1.0, 0.9, 1.0), 0.16, 0.0)
-	_center_label(p, CONTROLS_TEXT, 24, Color(0.85, 0.9, 1.0), 0.36, 0.0)
-	_center_label(p, "撮影 : H 画面の表示    P 時間を止める    F フリーカメラ    G カメラ固定    F2 画面を保存    F1 くわしい操作", 22, Color(0.75, 1.0, 0.9), 0.47, 0.0)
+	pc_only.append(_center_label(p, CONTROLS_TEXT, 24, Color(0.85, 0.9, 1.0), 0.36, 0.0))
+	pc_only.append(_center_label(p, "撮影 : H 画面の表示    P 時間を止める    F フリーカメラ    G カメラ固定    F2 画面を保存    F1 くわしい操作", 22, Color(0.75, 1.0, 0.9), 0.47, 0.0))
 	_center_label(p, COLORS_TEXT, 21, Color(1.0, 0.95, 0.8), 0.52, 0.0)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 18)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_anchor(row, 0.5, 0.71, -780, 0, 1560, 56)
 	p.add_child(row)
+	pause_row = row
 	pause_focus = _button(row, "ゲームに戻る (ESC)", 26, func() -> void: game.set_pause(false))
 	_button(row, "オプション", 26, func() -> void: game.open_options(true))
 	pause_restart = _button(row, "この層をやり直す (R)", 26, func() -> void: game.restart_floor())
@@ -530,9 +545,11 @@ func _build_screens() -> void:
 	_button(row, "タイトルへ戻る (T)", 26, func() -> void: game.to_title())
 	seed_label = _center_label(p, "", 18, Color(0.8, 0.85, 1.0, 0.7), 0.92, 0.0)
 	skin_labels.append(_center_label(p, "", 20, Color(1.0, 0.85, 0.95), 0.81, 0.0))
-	_center_label(p, "L : English", 20, Color(0.85, 0.95, 1.0), 0.87, 0.0)
+	pc_only.append(skin_labels[skin_labels.size() - 1])
+	pc_only.append(_center_label(p, "L : English", 20, Color(0.85, 0.95, 1.0), 0.87, 0.0))
 	var psl := _button(p, "キャラクターの一覧", 22, func() -> void: game.open_skin_list(true))
 	_anchor(psl, 0, 0, 24, 20, 280, 46)
+	pc_only.append(psl)
 
 	_build_options()
 	_build_rates()
@@ -635,7 +652,8 @@ func _build_options() -> void:
 	opt_controls["drain_pct"] = dspin
 	update_drain_hint()
 	_opt_choice(g0, "slime_hold", "スライムの自動解放", ["オン", "オフ"], "巨大泡スライム・中泡スライムに丸呑みされたとき。オフ: もがかないと\n出られず、抜けてもシャボン玉の中 (ゲージを2回ためる)")
-	_opt_choice(g0, "gameover", "ゲームオーバー", ["専用の部屋へ", "出さない (すぐ入口へ)"], "灯がすべて消えたときの流れ。「専用の部屋」は部屋づくりで作りかえられる")
+	_opt_choice(g0, "gameover", "ゲームオーバー", ["専用の部屋へ (敗れた中ボスに合わせる)", "専用の部屋へ (自分の部屋だけ)", "出さない (すぐ入口へ)"],
+		"灯がすべて消えたときの流れ。「合わせる」は、中ボスに敗れたら\nそのボスの部屋へ。どの部屋も部屋づくりで作りかえられる", [0, 2, 1])
 	for row in [["塔のもろい足場 (秒)", "fragile_sec", "泡の大塔: 乗っていて消えるまで (0 = 消えない。はじめは 2)"],
 			["塔のふつうの足場 (秒)", "stone_sec", "泡の大塔: 乗っていて消えるまで (0 = 消えない。はじめは 7)"]]:
 		var fade_spin := _spin(row[1], 60)
@@ -671,6 +689,8 @@ func _build_options() -> void:
 	_opt_choice(g2, "meter", "ゲージの呼び方", ["気力 (標準)", "酸素"], "「酸素」を選ぶと、ゲージやメッセージが酸素の言い方になる\n(ゲームの難しさは変わらない)")
 	_opt_choice(g2, "hints", "ダンジョンの説明の文", ["出さない", "出す"], "本編の迷宮の案内板・階の見出し・仕掛けの説明・操作の案内。持ち物や灯の知らせは出ます")
 	_opt_choice(g2, "water_look", "水の泡の見た目 (酸素のとき)", ["頭まで", "腰まで", "満タン", "オフ"], "閉じ込められた泡に水が入り、口もとから泡がのぼる\n(見た目だけ。水の高さを選べる。満タンは泡の中が水でいっぱい)", [0, 1, 3, 2])
+	_opt_volume(g2, "fp_thick", "泡の中の濃さ (一人称)", "一人称で閉じ込められたときの、白いかすみの濃さ。100% がはじめ。0% でかすみをなくす", 0, FP_THICK_MAX)
+	_opt_volume(g2, "fp_hole", "泡の中の見える範囲 (一人称)", "大きくするほど、まん中のはっきり見える所が広がる。100% がはじめ", FP_HOLE_MIN, FP_HOLE_MAX)
 	_opt_button(g2, "ゲームの文", "セリフの変更…", func() -> void: game.open_lines(true), "ゲームの文を書き換える / 主人公のひとりごとを足す")
 
 	# ---- 挟まれ (膜に挟まれる遊び) ----
@@ -702,6 +722,7 @@ func _build_options() -> void:
 	_opt_button(g5, "時間で動かす動き", "タイムラインの動き…", func() -> void: game.open_clips(true), "キーを打って、時間に沿った動きを作る。待機・攻撃・睡眠などの場面に当てはめる (魔女のモデルの大きさと動きもここ)")
 	_opt_button(g5, "表情", "表情の設定…", func() -> void: game.open_face(true), "場面ごとの表情を変える (表情の入った MMD / VRM / glb のモデル)")
 	_opt_button(g5, "大きさと泡", "泡のあわせ方…", func() -> void: game.open_fit(true), "モデルの大きさと、体につく泡 (手首・足首・粘着・ガムなど) の大きさ・位置・動きを、モデルごとに合わせる")
+	_opt_choice(g5, "handed", "利き手", ["両利き", "右利き", "左利き"], "針を投げる手。利き手だけが泡に包まれると、針の連射がおそくなる\n(空いている手で投げる。両利きは変わらない。両手が包まれたら投げられない)")
 	_opt_choice(g5, "pool_return", "見学中に泡だまりに落ちたら", ["近くの床へ運び戻す", "戻さない"], "ギャラリーと部屋づくりの「試しに遊ぶ」だけ。「戻さない」は泡だまりの表面にとどまり、ジャンプで床まで跳ね上がれる")
 	skin_labels.append(_center_label(o, "", 20, Color(1.0, 0.85, 0.95), 0.79, 0.0))
 	opt_char_note = skin_labels[skin_labels.size() - 1]
@@ -1112,14 +1133,14 @@ func _opt_choice(grid: GridContainer, key: String, title: String, items: Array, 
 	_opt_row(grid, title, ob, hint)
 
 
-# 音量のつまみ (0〜200%)。つまみの右に、いまの値を出す
-func _opt_volume(grid: GridContainer, key: String, title: String, hint: String) -> void:
+# つまみ (音量などの %)。つまみの右に、いまの値を出す
+func _opt_volume(grid: GridContainer, key: String, title: String, hint: String, lo: int = 0, hi: int = VOLUME_MAX) -> void:
 	var box := HBoxContainer.new()
 	box.add_theme_constant_override("separation", 12)
 	box.custom_minimum_size = Vector2(320, 44)
 	var sl := HSlider.new()
-	sl.min_value = 0
-	sl.max_value = VOLUME_MAX
+	sl.min_value = lo
+	sl.max_value = hi
 	sl.step = 5
 	sl.custom_minimum_size = Vector2(230, 30)
 	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -1433,7 +1454,7 @@ func _build_warp_panel() -> void:
 
 
 func _update_warp_panel() -> void:
-	warp_panel.visible = game.warp_menu and game.state == game.PLAY
+	warp_panel.visible = game.warp_menu and game.state == game.PLAY and game.touch == null   # スマホは touch.gd の一覧
 	if not warp_panel.visible:
 		warp_shown = ""
 		return
@@ -1511,7 +1532,7 @@ func _process(delta: float) -> void:
 			speech_panel.visible = false
 		else:
 			_move_speech()
-	gallery_hint.visible = game.sandbox() and game.state == game.PLAY
+	gallery_hint.visible = game.sandbox() and game.state == game.PLAY and game.touch == null
 	var hint_text := "T : ワープ    C : 体についた泡をぜんぶ解除    X : いまの姿の分身を置く    Z : 近くの分身を片づける" if game.gallery_mode \
 			else "C : 体についた泡をぜんぶ解除    X : いまの姿の分身を置く    Z : 近くの分身を片づける"
 	if gallery_hint.text != hint_text:
@@ -1519,7 +1540,7 @@ func _process(delta: float) -> void:
 	_update_warp_panel()
 	# 本編で説明の文を出さない設定のときは、操作の案内も出さない (ゲージは出す)
 	var hush: bool = game.quiet()
-	help_label.visible = not hush
+	help_label.visible = not hush and game.touch == null
 	struggle_label.visible = not hush
 	var ratio: float = clampf(p.hp / p.max_hp, 0.0, 1.0)
 	hp_fill.offset_right = hp_fill.offset_left + 320.0 * ratio
@@ -1563,6 +1584,8 @@ func _process(delta: float) -> void:
 			extra += tr("  (足の泡玉: 歩くだけ)")
 		if p.arms_bound():
 			extra += tr("  (泡のグローブ: 針不可)")
+		elif p.dominant_bound():
+			extra += tr("  (利き手: 針の連射がおそい)")
 		lines.append([tr("● 泡の手錠・足かせ: %s%s") % [Lang.join(parts), extra], FX.kind_color("bind")])
 	for k in p.status:
 		var c: Color = FX.kind_color("hypno" if k == "sleep" else ("sleepy" if k == "doze" else k)).lerp(Color.WHITE, 0.35)
@@ -1636,10 +1659,13 @@ func _process(delta: float) -> void:
 	# 一人称で閉じ込められると、「泡視界」(白い泡) を少し強くしたような、白くかすんだ泡の膜ごしの視界になる
 	#  (泡視界: 穴 0.07 / 縁 0.42 / 最大 0.7 / 最小 0.1 → 穴をせまく、全体をもう一段白く)
 	cap_fp = move_toward(cap_fp, 1.0 if p.view_fp() else 0.0, delta * 4.0)
-	cap_mat.set_shader_parameter("hole", lerpf(0.3, 0.04, cap_fp))
-	cap_mat.set_shader_parameter("edge", lerpf(0.8, 0.34, cap_fp))
-	cap_mat.set_shader_parameter("max_alpha", lerpf(0.55, 0.78, cap_fp))
-	cap_mat.set_shader_parameter("min_alpha", lerpf(0.0, 0.2, cap_fp))
+	#  濃さと、まん中の見える範囲はオプションで変えられる
+	var thick: float = clampi(game.opt("fp_thick"), 0, FP_THICK_MAX) / 100.0
+	var wide: float = clampi(game.opt("fp_hole"), FP_HOLE_MIN, FP_HOLE_MAX) / 100.0
+	cap_mat.set_shader_parameter("hole", lerpf(0.3, FP_HOLE * wide, cap_fp))
+	cap_mat.set_shader_parameter("edge", lerpf(0.8, FP_EDGE * wide, cap_fp))
+	cap_mat.set_shader_parameter("max_alpha", lerpf(0.55, FP_ALPHA_EDGE * thick, cap_fp))
+	cap_mat.set_shader_parameter("min_alpha", lerpf(0.0, FP_ALPHA_CENTER * thick, cap_fp))
 	cap_mat.set_shader_parameter("irid_mix", lerpf(0.3, 0.26, cap_fp))
 	cap_mat.set_shader_parameter("film", 0.0)
 

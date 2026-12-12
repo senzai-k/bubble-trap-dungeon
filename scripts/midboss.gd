@@ -133,7 +133,9 @@ func _process(delta: float) -> void:
 	var d := to.length()
 	var lv = game.level
 	if not active:
-		if lv.ch(lv.cell_of(pp)) == "t" and not p.frozen:
+		# 部屋づくりの部屋には、決まった島 (t) がないので、近づくと動き出す。ゲームオーバーの部屋では眠ったまま
+		var near_in_room: bool = lv.def.get("custom_room", false) and Vector2(pp.x - position.x, pp.z - position.z).length() < 12.0
+		if (lv.ch(lv.cell_of(pp)) == "t" or near_in_room) and not p.frozen and not game.over_quiet():
 			active = true
 			phase_t = 2.0
 			game.message("シャボンガニ (特大)「ブクブクブク…!!」  巨大な蟹がハサミを振り上げた!", 4.5)
@@ -174,14 +176,15 @@ func _process(delta: float) -> void:
 					position = np
 				else:
 					strafe = -strafe
-			if d < 2.6 and pinch_cd <= 0.0 and not p.captured:
+			if d < 2.6 and pinch_cd <= 0.0 and not p.captured and not game.over_quiet():
 				pinch_cd = 1.6
 				claw_l.rotation.x = -1.0
 				claw_r.rotation.x = -1.0
 				game.sfx.play_at("snip", global_position, 2.0)
 				if p.invuln <= 0.0:
 					p.knock(to.normalized() * 9.0 + Vector3(0, 3.0, 0), 0.4)
-			if not p.spared() and not p.frozen:
+			# ゲームオーバーの部屋のボスは、「おかまいなし」でも手出しをしない (ほかの敵はする)
+			if not p.spared() and not p.frozen and not game.over_quiet():
 				phase_t -= delta
 				if phase_t <= 0.0:
 					_next_attack()

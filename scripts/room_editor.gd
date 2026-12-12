@@ -6,6 +6,7 @@ extends Control
 
 const FX = preload("res://scripts/fx.gd")
 const RoomBook = preload("res://scripts/room_book.gd")
+const OverRooms = preload("res://scripts/over_rooms.gd")
 const SkinLoader = preload("res://scripts/skin_loader.gd")
 const Motion = preload("res://scripts/motion.gd")
 const RoomPreview = preload("res://scripts/room_preview.gd")
@@ -157,6 +158,8 @@ var action_buttons: Dictionary = {}
 var code_in: LineEdit
 var code_out: LineEdit
 var over_reset: Button
+var over_pick: OptionButton      # どのゲームオーバーの部屋か (0 = ふつう / 1〜 = 敗れた中ボスごと)
+var over_edit_key := ""          # 編集中のゲームオーバーの部屋の種類 ("" = ふつう / RoomBook.OVER_KEYS)
 var back_button: Button
 
 var canvas: Canvas
@@ -266,9 +269,16 @@ func _build_list() -> void:
 	var play_note := _text(v, "※「遊ぶ」は本編と同じ (灯が尽きるとゲームオーバー)。編集画面の「試しに遊ぶ」は力尽きません。", 16, Color(0.75, 1.0, 0.9))
 	_place(v, play_note, 740, 286, 784, 40)
 	play_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_place(v, _text(v, "ゲームオーバーの部屋", 24, Color(1.0, 0.95, 0.75)), 740, 336, 600, 32)
-	var note := _text(v, "灯がすべて消えたときに行く部屋です。ここも自由に作りかえられます。", 18, Color(0.8, 0.88, 1.0))
-	_place(v, note, 740, 372, 780, 28)
+	_place(v, _text(v, "ゲームオーバーの部屋", 24, Color(1.0, 0.95, 0.75)), 740, 336, 300, 32)
+	over_pick = OptionButton.new()
+	over_pick.add_theme_font_size_override("font_size", 19)
+	over_pick.add_item("ふつうの部屋 (どの中ボスでもないとき)")
+	for k in RoomBook.OVER_KEYS:
+		over_pick.add_item(tr("%s に敗れたとき") % tr(OverRooms.NAMES[k]))
+	over_pick.item_selected.connect(func(_i: int) -> void: refresh_list())
+	_place(v, over_pick, 1050, 332, 474, 38)
+	var note := _text(v, "灯がすべて消えたときに行く部屋です。中ボスに敗れたときは、その中ボスの部屋へ行きます。どの部屋も自由に作りかえられます。", 17, Color(0.8, 0.88, 1.0))
+	_place(v, note, 740, 372, 784, 28)
 	_btn(v, "この部屋を編集する", 22, edit_over, 740, 404, 252, 48)
 	_btn(v, "ようすを見る", 22, try_over, 1006, 404, 252, 48)
 	over_reset = _btn(v, "はじめの形にもどす", 22, reset_over, 1272, 404, 252, 48)
@@ -934,7 +944,7 @@ func refresh_list() -> void:
 		(action_buttons[k] as Button).disabled = selected < 0
 	action_buttons["delete"].text = "削除する"
 	delete_armed = false
-	over_reset.disabled = RoomBook.over.is_empty()
+	over_reset.disabled = not RoomBook.over_changed(over_key_selected())
 	if selected < 0:
 		info_label.text = "まだ部屋がありません。「＋ 新しい部屋を作る」か、もらった共有コードを読み込んでください。"
 	else:
@@ -969,7 +979,7 @@ func _edit(r: Dictionary, index: int) -> void:
 
 func _sync_fields() -> void:
 	syncing = true
-	edit_title.text = "ゲームオーバーの部屋を編集中" if edit_index == OVER else "部屋を編集中"
+	edit_title.text = (tr("ゲームオーバーの部屋を編集中") + ("" if over_edit_key == "" else " (%s)" % tr(OverRooms.NAMES[over_edit_key]))) if edit_index == OVER else tr("部屋を編集中")
 	if name_edit.text != String(room["name"]):
 		name_edit.text = room["name"]
 	w_spin.set_value_no_signal(room["w"])
@@ -988,8 +998,7 @@ func commit() -> void:
 	if room.is_empty() or not edit_view.visible:
 		return
 	if edit_index == OVER:
-		var def := RoomBook.default_over()
-		RoomBook.over = {} if room == def else room.duplicate(true)
+		RoomBook.over_store(over_edit_key, room)
 	elif edit_index >= 0 and edit_index < RoomBook.rooms.size():
 		RoomBook.rooms[edit_index] = room.duplicate(true)
 	RoomBook.save_book()
@@ -1020,19 +1029,32 @@ func edit_selected() -> void:
 		_edit(RoomBook.rooms[selected], selected)
 
 
+# 一覧で選んでいるゲームオーバーの部屋の種類 ("" = ふつう)
+func over_key_selected() -> String:
+	var i := over_pick.selected - 1
+	return RoomBook.OVER_KEYS[i] if i >= 0 and i < RoomBook.OVER_KEYS.size() else ""
+
+
+# key の部屋を選んでおく (ギャラリーから来たとき・テスト用)
+func select_over(key: String) -> void:
+	over_pick.select(maxi(0, RoomBook.OVER_KEYS.find(key) + 1))
+	refresh_list()
+
+
 func edit_over() -> void:
-	_edit(RoomBook.over_room(), OVER)
+	over_edit_key = over_key_selected()
+	_edit(RoomBook.over_room(over_edit_key), OVER)
 
 
 func reset_over() -> void:
-	RoomBook.over = {}
+	RoomBook.over_reset(over_key_selected())
 	RoomBook.save_book()
 	refresh_list()
 	list_note.text = "ゲームオーバーの部屋を、はじめの形にもどしました。"
 
 
 func try_over() -> void:
-	game.play_room(RoomBook.over_room(), "over_test")
+	game.play_room(RoomBook.over_room(over_key_selected()), "over_test")
 
 
 func play_selected() -> void:

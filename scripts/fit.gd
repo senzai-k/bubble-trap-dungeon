@@ -63,7 +63,99 @@ const PREVIEW_STATUS := {
 	"confuse": "confuse", "hypno": "hypno", "allure": "allure", "sleep": "sleep", "gum": "gum", "nose": "doze",
 }
 
+#  組には「脱出後の泡」(cling) もある。泡から出たあと、しばらく体に残る小さな泡の設定 (player._start_cling):
+#    count : 個数 (0〜CLING_COUNT_MAX。標準 14)  size : 大きさの倍率  zones : 付く場所 (CLING_ZONES)  shape : 形 (CLING_SHAPES)
+#    color : 色 ("#rrggbb"。空なら標準)  life : 残る時間 (CLING_LIFES の番号。0 標準 / 1 長め / 2 次の泡を受けるか解除するまで消えない)
+const CLING_COUNT_MAX := 40
+const CLING_SIZE_MIN := 0.3
+const CLING_SIZE_MAX := 3.0
+const CLING_ZONES := ["head", "torso", "arms", "hips", "legs"]
+const CLING_ZONE_NAMES := {"head": "頭", "torso": "胸・背中", "arms": "腕", "hips": "腰", "legs": "脚"}
+const CLING_SHAPES := ["sphere", "drop", "flat", "chain"]
+const CLING_SHAPE_NAMES := {"sphere": "まるい泡", "drop": "しずく", "flat": "平たい膜", "chain": "数珠 (3 つつなぎ)"}
+const CLING_LIFES := [0, 1, 2]
+const CLING_LIFE_NAMES := ["ひとつずつ すぐ消える (標準)", "長めに残る (10〜20 秒)", "次に泡を受けるか、解除するまで消えない"]
+
 static var book: Dictionary = {}     # 保存名 -> 組 (標準から変えたモデルだけ)
+
+
+# mode 0 = ランダム (標準。個数・大きさ・付く場所・形・色から毎回つくる) / 1 = 自作 (items の泡を、決めた位置に付ける)
+#   items : [{x, y, z (モデルの足もとの中心から。m。x = 右 / y = 上 / z = 前)、r (半径 m)、shape、color}] (CLING_ITEM_MAX 個まで)
+#   消える順番はどちらもランダム。残る時間 (life) は両方に効く
+const CLING_ITEM_MAX := 60
+const CLING_X_MAX := 0.9
+const CLING_Y_MIN := -0.1
+const CLING_Y_MAX := 2.2
+const CLING_R_MIN := 0.02
+const CLING_R_MAX := 0.5
+const CLING_ITEM_STD := {"x": 0.3, "y": 1.2, "z": 0.2, "r": 0.1, "shape": "sphere", "color": ""}
+
+
+static func cling_std() -> Dictionary:
+	return {"count": 14, "size": 1.0, "zones": CLING_ZONES.duplicate(), "shape": "sphere", "color": "", "life": 0, "mode": 0, "items": []}
+
+
+static func cling_item_from(src) -> Dictionary:
+	var out := CLING_ITEM_STD.duplicate()
+	if not (src is Dictionary):
+		return out
+	out["x"] = _num(src.get("x"), -CLING_X_MAX, CLING_X_MAX, 0.3)
+	out["y"] = _num(src.get("y"), CLING_Y_MIN, CLING_Y_MAX, 1.2)
+	out["z"] = _num(src.get("z"), -CLING_X_MAX, CLING_X_MAX, 0.2)
+	out["r"] = _num(src.get("r"), CLING_R_MIN, CLING_R_MAX, 0.1)
+	var sh = src.get("shape")
+	out["shape"] = sh if sh is String and CLING_SHAPES.has(sh) else "sphere"
+	out["color"] = _color_text(src.get("color"))
+	return out
+
+
+# 脱出後の泡の設定を読む (読み込んだ値・人から受け取った値は範囲に収める)
+static func cling_from(src) -> Dictionary:
+	var out := cling_std()
+	if not (src is Dictionary):
+		return out
+	out["count"] = int(_num(src.get("count"), 0, CLING_COUNT_MAX, 14))
+	out["size"] = _num(src.get("size"), CLING_SIZE_MIN, CLING_SIZE_MAX, 1.0)
+	var zs = src.get("zones")
+	if zs is Array:
+		var zl: Array = []
+		for z in CLING_ZONES:
+			if zs.has(z):
+				zl.append(z)
+		out["zones"] = zl
+	var sh = src.get("shape")
+	out["shape"] = sh if sh is String and CLING_SHAPES.has(sh) else "sphere"
+	out["color"] = _color_text(src.get("color"))
+	var lf = src.get("life")
+	out["life"] = int(lf) if (lf is float or lf is int) and CLING_LIFES.has(int(lf)) else 0
+	var md = src.get("mode")
+	out["mode"] = 1 if (md is float or md is int) and int(md) == 1 else 0
+	var its = src.get("items")
+	var list: Array = []
+	if its is Array:
+		for it in its:
+			if list.size() >= CLING_ITEM_MAX:
+				break
+			list.append(cling_item_from(it))
+	out["items"] = list
+	return out
+
+
+static func cling_data(c: Dictionary) -> Dictionary:
+	var zl: Array = []
+	for z in CLING_ZONES:
+		if (c.get("zones", []) as Array).has(z):
+			zl.append(z)
+	# 数は float で持つ (JSON を通すと float になるので、共有コードの往復で文字が変わらないように)
+	var items: Array = []
+	for it in (c.get("items", []) as Array):
+		var e: Dictionary = cling_item_from(it)
+		for f in ["x", "y", "z", "r"]:
+			e[f] = snappedf(float(e[f]), 0.0001)
+		items.append(e)
+	return {"count": float(int(c.get("count", 14))), "size": snappedf(float(c.get("size", 1.0)), 0.0001), "zones": zl,
+		"shape": String(c.get("shape", "sphere")), "color": String(c.get("color", "")), "life": float(int(c.get("life", 0))),
+		"mode": float(int(c.get("mode", 0))), "items": items}
 
 
 # 色と足した泡の、いまの状態を表す文字 (変わったら、体の泡の色や足した泡を作り直す)
@@ -133,7 +225,7 @@ static func defaults() -> Dictionary:
 	var g := {}
 	for k in GROUPS:
 		g[k] = group_std()
-	return {"scale": 1.0, "groups": g}
+	return {"scale": 1.0, "groups": g, "cling": cling_std()}
 
 
 # 標準の体の保存名と、モデルごとの保存名は、モーション (motion.gd) と同じ
@@ -207,7 +299,7 @@ static func to_data(fit: Dictionary) -> Dictionary:
 	var gd := {}
 	for k in GROUPS:
 		gd[k] = _group_data(fit["groups"][k])
-	return {"scale": snappedf(float(fit["scale"]), 0.0001), "groups": gd}
+	return {"scale": snappedf(float(fit["scale"]), 0.0001), "groups": gd, "cling": cling_data(fit.get("cling", cling_std()))}
 
 
 # 読み込んだ形を組にする (ない項目・おかしな値は標準のまま。人から受け取った値は範囲に収める)
@@ -216,6 +308,7 @@ static func from_data(data) -> Dictionary:
 	if not (data is Dictionary):
 		return out
 	out["scale"] = _num(data.get("scale"), SCALE_MIN, SCALE_MAX, 1.0)
+	out["cling"] = cling_from(data.get("cling"))
 	var gd = data.get("groups", {})
 	if not (gd is Dictionary):
 		return out

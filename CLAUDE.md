@@ -55,6 +55,8 @@ Godot 4.7 (GDScript, Forward+) の 3D アクションゲーム。シャボン玉
 - 中泡スライム入りの罠泡は `bubble_wall.gd` / `patrol.gd` の `hide_slime()` (目印は `mimic_eyes.gd`)。どれに入れるかは `level.gd` の `_place_mimics`、出てくる所は `release_mimic`。
 - フーセンガムの呪い (偽宝箱 `chest.gd` の `GUM_CHANCE`。`player.apply_gum`): `status["gum"]` が包まれるまでの残り秒。`gum_big()` (`GUM_POP_AT` 以上) のとき `_use_shield()` が先にガムを割って攻撃を受けない (敵の攻撃は必ずここを通る)。時間切れは `_gum_engulf`。
   包まれている間 (captured / swallowed / squeeze) は減らない。**時間で何か起きる状態は `FIXED_STATUS` に入れる** (泡がくっついている時間のオプションで変えず、重ねて延ばさない)。
+- 脱出後の泡 (`fit.gd` の `cling`、画面は `cling_panel.gd`。泡のあわせ方の画面の「脱出後の泡…」): 泡の中から抜けたあと体に残る小さな泡 (`player._start_cling` / `_update_cling`)。`mode` 0 = ランダム (標準。個数・大きさ・付く場所 `CLING_ZONES`・形 `CLING_SHAPES`・色) / 1 = 自作 (`items` の泡を決めた位置に。60 個まで)。残る時間 (`life`) は両方に効き、消える順番はいつもランダム。
+  編集中の人形は `cling_frozen` で消える前の完全な形のまま止める (`cling_sel` = 選んだ泡を黄色に)。「消えるようすを見る」だけ止めを外す。受け取る値は `Fit.cling_from` で範囲に収める (数は JSON を通しても同じになるよう float で持つ)。
 - 泡のあわせ方 (`fit.gd` / `fit_editor.gd`。オプション「泡のあわせ方…」。保存は user://bubble_fit.json、キーは `Motion.key_of`): モデルごとに、モデルの大きさ (`model.scale`) と泡の種類ごとの大きさ・位置・動き (`player.fit`) を持つ。
   体につく泡の見た目は `player._animate_bubbles` に集めてあり、大きさ・位置・動きは `fsz()` / `fpos()` / `fmv()` を通す (閉じ込めの泡は `cap_r()` / `_cap_at()`)。泡の見た目を足したら、ここを通して `fit.gd` の `GROUPS` にも足す。
   `doll.gd` の `copy_from` は `fit` と `model.scale` も写す。画面のプレビューは人形に `preview_group()` で 1 種類ずつ見せる。共有できる値ではないが、読み込むときは `Fit.from_data` で範囲に収める。
@@ -114,6 +116,8 @@ Godot 4.7 (GDScript, Forward+) の 3D アクションゲーム。シャボン玉
 - オプション "onslaught" (0 ひかえる / 1 受けていない効果で / 2 おかまいなし)。敵が「泡の中の相手には手を出さない」判定は `p.captured` ではなく **`p.spared()`** を使う (新しい敵もそうする)。
   1 のときの置きかえは `level.shoot` が通す `game.fresh_kind()`。丸呑み・挟まれ・足とりは重ねない (`swallow` / `start_squeeze` / `snare` が断る)。
 - オプション "grip4" (1 = なし) は、4 本で手足をつかむ大の字 (タコの本体の足・ステージの触手、アルラウネの足もとのツタ) を止める。大の字の攻撃を足したら、ここを見る。
+- オプション "handed" (0 両利き / 1 右利き / 2 左利き。PC は「キャラクター」ページ、スマホは 2 ページ目): 利き手の手 (右 `limb_t[0]` / 左 `[1]`) だけが泡に包まれている (`player.dominant_bound()`。両手なら従来どおり針不可) とき、針の連射の間隔と投げる動き (`throw_len`) が `HAND_SLOW` 倍になる。投げる手は `throw_limb()` (右利き = 右、左利き = 左。利き手が包まれていれば空いているほう)。
+  タイムラインの「投げ」のクリップは右手用のまま使い、左右は反転しない。片足の泡足枷には滑りがない (`legs_bound()` = 両足のときだけ。作者の判断で、そのまま)。
 - ゲームオーバーの姿 (`ending_hold`) は、穴の上でも落ちない (包まれていない姿は `_free_move` が高さを保つ)。
 - 部屋づくりのスタート `S` は穴の上に置ける (`AIR_CH` に含む。`paint` が古い S のマスを元の穴か床に戻す)。
 - モーションの設定の「モデルの中心」(`motion["center"]` = x/y/z cm と size %。`Motion.center()` / `Motion.skin_size()`。`player._place_skin` が `skin_root` だけに反映) は、体の中心や大きさがずれたモデル用。大きさを変えても足もとの中心は動かない。
@@ -123,7 +127,8 @@ Godot 4.7 (GDScript, Forward+) の 3D アクションゲーム。シャボン玉
 - 泡魅了中に別の泡の効果を受けると効果時間が延びる (`player.extend_dur`。`ALLURE_EXTEND` 倍、`EXTEND_CAP` 秒まで。消えない設定 (`FOREVER_T`) は変えない)。`apply_status` / `add_bind` / `wrap_after_squeeze` が通す。寄せ集まる泡 (`converge_trap.gd`) は `Squeeze.dur_mult` を渡し、累積オンのときだけ種類が少ないほど長く (`DUR_TOTAL` 秒ぶん。最大 4 倍)。
   表情の場面は、`drowsy` (催眠・眠気・うとうと) と `allure` (泡魅了) を足した (`player._lean_situations`。2 つ重なると `face_target` が混ぜる)。泡のあわせ方の `wristb` (両足が大泡のときの手首) は位置だけ (`Fit.POS_ONLY`)。標準のままなら `wrist` の設定を使う。
 - 設定の共有 (`share_panel.gd`。モーション・泡のあわせ方・表情・タイムラインの 4 つの画面から開く): ほかのモデルからコピー / コード (`BMOT1:` などの接頭辞 + 圧縮した JSON) / ファイル (デスクトップのみ)。受け取った値は必ず各 `from_data` を通す。入れかえの前に 1 回ぶん覚えて「ひとつ前に戻す」ができる。
-- ギャラリーはスタートの部屋 (`gallery.gd` の `START_ORG`。光だけの部屋) から始まる。光は 5 つだけ (敵の部屋 / ボスの間 / 塔 / ゲームオーバー / ワープ部屋)。見本の泡 15 個は東どなりの「見本の泡の部屋」(`SAMPLE_ORG`。西のドアでつながる。1 マスおきにつめて並べる) にあり、歩いて行ける。T の一覧の「見本の泡」もここ。
+- ギャラリーはスタートの部屋 (`gallery.gd` の `START_ORG`。光だけの部屋) から始まる。光は 6 つ (敵の部屋 / ボスの間 / 塔 / ゲームオーバー / ワープ部屋 / 見本の泡と道具)。見本の泡 15 個は東どなりの「見本の泡と道具の部屋」(`SAMPLE_ORG`、`SAMPLE_SIZE` 15x9。西のドアでつながる) の壁ぎわにあり、歩いて行ける。T の一覧の「見本の泡と道具」もここ。
+  部屋のまん中の「道具の島」(`SAMPLE_TOOLS`。宝箱 T・ミミック M・清めの泉 R・灯火 c・薬 h・香水 l・灯火のかけら e を 1 つずつ) は、置く場所をここに足す。西はしの光でスタートの部屋へ、泡だまりの海の光でここへ戻れる。泡だまりの海の位置 (`POOL_ORG`) は見本の部屋の大きさから決まる。
 - ギャラリーのワープ部屋 (`gallery.gd` の `HUB_*`。いちばん下の段): `warp_groups()` の全部の行き先 (`short` が光の名前) を 1 列 1 分類で並べた部屋。部屋・展示を足すと自動で光が増える (1 つの分類は 9 個まで)。
   ギャラリーの宝箱 (ミミックも) は `chest.gd` の `RENEW_T` 秒で復活し、香水・護符は `player.unlimited_items()` (= `gallery_mode`) で減らない。
 - ギャラリーの分身は `doll.gd` (`main.place_doll` / `remove_doll`)。体につく見た目を足したら `copy_from` にも足す。
@@ -137,6 +142,15 @@ Godot 4.7 (GDScript, Forward+) の 3D アクションゲーム。シャボン玉
   穴の上に浮けるものは `AIR_CH` / `AIR_ENEMIES` ("air" に置いたマス。地図では穴になり、`level._spawn(..., over=true)` で置く。移動は `level.fly`)。スポナー (記号 `9`、`spawner.gd`) の中身は "spawners"。
 - 泡の魔女の間 (`"return_to_boss"` の層) で力尽きると、灯の数に関係なく選択画面 (`_witch_choice`: コンティニュー / 最後の部屋)。
 - ゲームオーバー: 灯が 0 で `main.enter_game_over()` → ゲームオーバーの部屋 (`ending` が true、`room_play` が "over")。主人公のようすは `_apply_ending`。
+  **中ボスに敗れて灯が尽きたときは、その中ボスの部屋** (`over_rooms.gd`。`KEYS` = slime / plant / jelly / octo / dragon / golem / crab。`BY_SCRIPT` が `level.boss` のスクリプト名から種類を決める。`main._defeat_over_key`。オプション "gameover" は 0 = 合わせる / 2 = ふつうの部屋だけ / 1 = 出さない。画面の並びは 0・2・1)。
+  部屋は **その中ボスの戦いの広間の複製** (`levels.gd` の層 3 の variants の地図から広間だけを写した部屋。入口の通路・薬・灯火・大砲・送風機は除く。天井の高さは部屋の `"ceil"`、y の床は `make_def` が `tile_ground` にする)。ボスはその部屋にいて、自分で目を覚ましはしない (`main.over_quiet()` = 床の `over_room`。各ボスの目覚める条件が見る)。ボスは手出しをしない (どのボスも `ending_*` の動きで攻撃の処理を通らない。蟹は `over_quiet` で止める)。ほかの敵は、オプション「おかまいなし」(`spared()` が false) なら ふつうに攻撃してくる。
+  包む相手 (スライム・クラゲ・タコ) はそのボス自身 (`_holder_boss`) で、取りこんだまま歩く / ただよう (タコは `_roam`、クラゲは穴の上も `lv.fly`)。
+  ゴーレムは `pose: "carry"` (`start_carry` / `_carry`。シャボン玉を頭の上に `pin_at` でかかげて `CARRY_TIME` 秒歩いたあと、部屋の穴 `p` = 泡の海のふちへ行って放りこみ (carry → go → windup → toss)、`SINK_TIME` 秒かけて沈める (sink)。部屋の `"sea": true` で `level._build_sea` が穴を床の高さまでの深い泡の海にする。沈むあいだカメラは上から見おろす)、
+  ドラゴンは `pose: "curl"` (`curl_around` / `_curl_anim`。シャボン玉は `pin_at` でその場に固定し、そのまわりに首としっぽを丸めて眠る。`uncurl` で戻す)、
+  蟹は `_wake_ending_crab` で動きだす。アルラウネは `plant.hang_player_in_front` (`ending_view`。天井からツタが `VIEW_GROW` 秒で伸びて、花の泡を目の前 `VIEW_DIST` に置く。本体は泡のほうを向く)。見学をやめるときは `main._release_ending_boss`。
+  部屋の中身は部屋づくりの部屋と同じ (`OverRooms.default_for`。保存は `RoomBook.over_by` の key → 部屋。はじめの形と同じなら覚えない。`over_room(key)` / `over_store` / `over_reset`)。部屋づくりの一覧の「ゲームオーバーの部屋」の欄 (`over_pick`) で選んで編集する。
+  新しい包まれ方は `RoomBook.POSES` + `main._apply_ending_pose` の `match` に足す (巨大スライム・女王クラゲ・タコは、飾りのためにその場で動かない `ending_still` などで置く。持ち上げた相手は `ending_props` に入れる)。新しい中ボスを足したら `OverRooms` にも足す。
+  ギャラリーは `gallery_arena == "over"` のまま `gallery_over_key` で種類を持つ (行き先は "over:<key>")。ギャラリーの Enter (`gallery_over_pose`) は無敵・盾を消してから丸呑みする。飾りの記号 i (竜の卵) / j (牢の柵) / g (ゆれる触手) は `decor.gd` の kind。蟹の中ボス X (`midboss.gd`) も部屋づくりの敵に足した (`BOSS_CH` / `KILL_CH` / `PreviewModels.SCRIPTS`。置いた部屋では近づくと動き出す)。
   `player.ending_hold` の間は抜け出せない (`held_forever()`)。新しい脱出のしかたを足したら、ここで止まるか確かめる。この部屋では `main.message` は出ない。
 - 表情: `face_rig.gd` (PMX の頂点・材質・グループモーフはブレンドシェイプと材質の色で、VRM / glb はシェイプキーで動かす)。場面の一覧は `face_book.gd`、場面の判定は `player.face_situation()`。
   状態異常の場面 (hypno / allure / sleepy / doze。`FaceBook.OVERLAYS`) は、専用の表があるときだけ、ふだん・泡がついた・泡の中より先に使う (泡の中でも効く。挟まれ・丸呑みは変えない)。
@@ -151,6 +165,17 @@ Godot 4.7 (GDScript, Forward+) の 3D アクションゲーム。シャボン玉
 - 天井の高さが違うマスの境目の「段差の壁」は、見た目だけでなく当たり判定も必要 (ないと天井の上に出られる)。
 - 時間で消える泡沼は `foam_patch.gd` (グループ `foam_pool` の `covers()` を `level.floor_type_at` が見て、床の泡沼 `f` と同じ扱いにする)。針の自動の狙いは、的に `aim_bias()` があれば足して決める (小さいほど優先。天井の大泡 `big_bubble.gd`)。
 
+- スマホ (タッチ操作。ブラウザ版を指の端末で開くと自動。PC で確かめるときは起動に `--touch`、ブラウザ版は URL に `?touch=1`): `touch.gd` (プレイ中のボタン・スティック・道具とワープの一覧) / `touch_menu.gd` (タイトル・ポーズ・かんたんなオプションの大きさ直し) / `touch_wording.gd` (キーの案内文の差し替え)。
+  タッチかどうかは `game.touch != null` (static では `TouchScript.on`)。ボタンは操作の名前 (`jump` など) を `InputEventAction` で送るだけ。**画面にふれると左クリックになる**ので、`attack` の左クリックは外し、マウスの固定は `main.grab_mouse()` を通す。
+  **キーやマウスの名前が入った文を足したら `touch_wording.gd` にも足す。** キーでしかできない操作を本編・ギャラリーに足したら、`touch.gd` にボタンも足す。スマホでは部屋づくり・キャラクター・撮影の細かい機能は出さない (撮影は「表示を隠す」+ 端末のスクリーンショット)。
+  新しい画面の記号 (◀▶ など) は、同梱フォントに入っているか確かめる。
+  スマホは連打 1 回の効きめが大きい (`player.mash_boost()` = `TOUCH_MASH`)。連打の状態を足したら、`mash_k` と一緒に掛ける。
+  スマホのオプションは `touch_menu.gd` の `PAGES` (2 ページ)。大きな文字 (`NAME_FONT` など) を 1 列に並べ、ページごとに `ScrollContainer` に入れてあるので項目数の上限はない (行を足してよい。足したら、1 行の大きさ `ROW_H` で指に押せるかを確かめる)。
+  上下になぞるスクロールは自分で作ったもの (`touch_menu.gd` の `DragScroll`。Godot 標準は、ボタンの上から始めた指では動かない)。なぞっている間はボタンを押せなくして、離したあとに戻す。つまみ (HSlider) とバーの上から始めた指は、そちらに任せる。テストで枠の中の物を押すときは `_pt_reveal`。
+  歩けないつかまり方の間は、左の指も見回し (`touch._stuck()`)。もがいている間は、押してすぐ離す指をズームの相手にしない。
+  一人称の泡の中の見え方は `hud.gd` の `FP_*` と、オプション "fp_thick" / "fp_hole"。
+  指の移動量は自分で覚えた位置の差で測る。**`InputEventScreenDrag.relative` は使わない** (ブラウザ版は指が 2 本あると、もう片方の指との差が入る)。
+
 ## 確認のしかた
 - 文法チェック: `godot --headless --path . --check-only --script res://scripts/<file>.gd` (生成テストだけでは文法エラーが出ないことがある)
 - 英訳の抜け: `godot --headless --path . --script res://scripts/lang_check.gd` (MISSING / UNUSED / FORMAT / OXYGEN / CATALOG が 0 になるまで直す)。英語の画面確認は `godot --path . -- --playtest=lang --shotdir=DIR`
@@ -162,7 +187,7 @@ Godot 4.7 (GDScript, Forward+) の 3D アクションゲーム。シャボン玉
   スレッドなし (`sfx.gd` の BGM は本スレッドで作る)・ESC はブラウザがマウス固定の解除に使う (`main.gd` の `_web_pointer_check`)。
   `OS.has_feature("web")` で分岐する。モデルはドラッグ&ドロップで `user://skins` に取り込む (`skin_loader.gd` の `import_dropped`)。
 - テストの書き方は `scripts/main.gd` の `_playtest_*` 関数を参照。`--shotdir=DIR` でスクリーンショットを保存できる。
-  - 追加のたびに `_playtest_batchN` を作り (いまの最新は batch30)、`--playtest=new` をそれに向ける。それまでのものは `prev` / `prev2` / … に 1 つずつずらす (`main.gd` の `_ready` の分岐。`開発メモ.txt` の説明も合わせる)。
+  - 追加のたびに `_playtest_batchN` を作り (いまの最新は batch33)、`--playtest=new` をそれに向ける。それまでのものは `prev` / `prev2` / … に 1 つずつずらす (`main.gd` の `_ready` の分岐。`開発メモ.txt` の説明も合わせる)。
   - タイマーなどから `Input.action_press` しても `is_action_just_pressed` は反応しない。`Input.parse_input_event` で送る (キーは `_tap_key(KEY_x)`、画面のボタンは `button.pressed.emit()`)。
   - 表情 (faces.json) と部屋 (rooms.json) も、自動テスト中は読み書きしない (`persist` が false のまま)。
   - 自動テスト中は settings.cfg を読み書きしない (オプションは既定値、言語は日本語、キャラクターは標準の体)。

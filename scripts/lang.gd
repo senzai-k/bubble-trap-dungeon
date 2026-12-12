@@ -13,10 +13,12 @@ extends RefCounted
 
 const SETTINGS_PATH := "user://settings.cfg"
 const Wording = preload("res://scripts/wording.gd")
+const TouchWording = preload("res://scripts/touch_wording.gd")
 const Book = preload("res://scripts/line_book.gd")
 
 static var lang := "ja"
 static var oxygen := false     # ゲージの呼び方が「酸素」(wording.gd の文に差し替える)
+static var touch := false      # スマホの操作 (キーの案内を touch_wording.gd の文に差し替える)
 static var _current: Translation = null    # いま登録している翻訳 (候補の選び直しに使う)
 
 
@@ -43,6 +45,13 @@ static func set_oxygen(on: bool) -> void:
 	_apply()
 
 
+static func set_touch(on: bool) -> void:
+	if on == touch:
+		return
+	touch = on
+	_apply()
+
+
 # いまの言語と呼び方に合わせて、翻訳を登録し直す
 static func _apply() -> void:
 	# 前に登録した翻訳をすべて外す (タイトルへ戻ってスクリプトが読み直されても重ならないように)
@@ -60,6 +69,10 @@ static func _apply() -> void:
 		var col := 1 if lang == "en" else 0
 		for k in Wording.OXY:
 			table[k] = String(Wording.OXY[k][col]).replace("…", "..." if lang == "en" else "…")
+	if touch:
+		var side := 1 if lang == "en" else 0
+		for k in TouchWording.TEXT:
+			table[k] = String(TouchWording.TEXT[k][side]).replace("…", "..." if lang == "en" else "…")
 	# 自分で書き換えた文 (オプションの「セリフの変更」) は、いちばん上に重ねる
 	var mine: Dictionary = Book.over[lang]
 	for k in mine:
@@ -98,6 +111,8 @@ static func reroll() -> void:
 
 # 書き換える前の、いまの言語と呼び方での文
 static func base_text(k: String) -> String:
+	if touch and TouchWording.TEXT.has(k):
+		return String(TouchWording.TEXT[k][1 if lang == "en" else 0])
 	if oxygen and Wording.OXY.has(k):
 		return String(Wording.OXY[k][1 if lang == "en" else 0])
 	return String(EN.get(k, k)) if lang == "en" else k
@@ -129,6 +144,47 @@ static func join(parts: Array) -> String:
 
 
 const EN := {
+	# ---- スマホの操作 (touch.gd / touch_menu.gd) ----
+	"左側をなぞって移動、右側をなぞって見回す": "Drag on the left to move, drag on the right to look around",
+	"視点を回す速さ": "Camera turn speed",
+	"利き手": "Dominant hand",
+	"両利き": "Ambidextrous",
+	"右利き": "Right-handed",
+	"左利き": "Left-handed",
+	"針を投げる手。利き手だけが泡に包まれると、針の連射がおそくなる\n(空いている手で投げる。両利きは変わらない。両手が包まれたら投げられない)":
+		"The hand you throw needles with. If only that hand is wrapped in a bubble, needles come out slower\n(thrown with the free hand. Ambidextrous: no change. Both hands wrapped: no throwing)",
+	"利き手が泡に包まれた! 針の連射がおそくなる": "Your dominant hand is wrapped in a bubble! Your needles come out more slowly",
+	"  (利き手: 針の連射がおそい)": "  (dominant hand: slow needles)",
+	"敵の数と罠の数は、次に作られる層から反映される": "Enemy and trap counts apply from the next floor that is built",
+	"5 秒": "5 s",
+	"15 秒": "15 s",
+	"30 秒": "30 s",
+	"60 秒": "60 s",
+	"消えない": "Never fades",
+	"ジャンプ": "Jump",
+	"投げ針": "Needle",
+	"一時停止": "Pause",
+	"ダッシュ": "Dash",
+	"調べる": "Use",
+	"護符": "Charm",
+	"香水": "Perfume",
+	"護符 %s": "Charm %s",
+	"香水 %s": "Perfume %s",
+	"表示を隠す": "Hide",
+	"視点": "View",
+	"道具": "Tools",
+	"はじめから挑戦する": "Start over",
+	"姿になる / 抜ける": "Pose / get out",
+	"もがく!": "Struggle!",
+	"上昇": "Up",
+	"下降": "Down",
+	"もどる": "Back",
+	"閉じる": "Close",
+	"ワープ": "Warp",
+	"泡をぜんぶ消す": "Clear all bubbles",
+	"分身を置く": "Leave a double",
+	"分身を片づける": "Remove a double",
+	"空中飛行": "Flight",
 	# ---- hud.gd: タイトル / ポーズ / ゲームオーバー / クリア ----
 	"泡沫の迷宮": "Bubble Trap Dungeon",
 	"〜 Bubble Trap Dungeon 〜": "〜 泡沫の迷宮 〜",
@@ -576,6 +632,14 @@ const EN := {
 	"オン": "On",
 	"オン: 同じ泡をもう一度受けると、残り時間が足されて延びる": "On: getting hit by the same bubble again adds to the time left",
 	"スライムの自動解放": "Slime lets you go",
+	"難しさ": "Difficulty",
+	"ひかえる": "Hold back",
+	"受けていない\n効果で": "New effects\nonly",
+	"見た目・操作・音": "Looks, controls & sound",
+	"泡の中の濃さ (一人称)": "Haze in a bubble (1st person)",
+	"泡の中の見える範囲 (一人称)": "Clear area in a bubble (1st person)",
+	"一人称で閉じ込められたときの、白いかすみの濃さ。100% がはじめ。0% でかすみをなくす": "How thick the white haze is when trapped in first person. 100% is the default. 0% removes it",
+	"大きくするほど、まん中のはっきり見える所が広がる。100% がはじめ": "Larger values widen the clear area in the middle. 100% is the default",
 	"巨大泡スライム・中泡スライムに丸呑みされたとき。オフ: もがかないと\n出られず、抜けてもシャボン玉の中 (ゲージを2回ためる)": "When a big slime swallows you. Off: struggle to get out,\nthen you're still in a bubble (fill the bar twice)",
 	"よく出る敵": "Favored enemy",
 	"よく出る敵の割合": "How much (enemy)",
@@ -964,9 +1028,7 @@ const EN := {
 	"表情の設定": "Facial Expressions",
 	"表情の設定…": "Expressions…",
 	"場面ごとの表情を変える (表情の入った MMD / VRM / glb のモデル)": "Set a face for each situation (MMD / VRM / glb models with expressions)",
-	"専用の部屋へ": "Go to its room",
 	"出さない (すぐ入口へ)": "Off (restart at once)",
-	"灯がすべて消えたときの流れ。「専用の部屋」は部屋づくりで作りかえられる": "What happens when every flame is out. You can rebuild the room in the Room Maker",
 	"ゲームオーバーの部屋のようすを見ています": "Previewing the Game Over room",
 	"Enter : 部屋づくりにもどる      ESC : メニュー      マウス : 見回す      連打 : もがく      H : 文字を隠す": "Enter : Back to Room Maker      ESC : Menu      Mouse : Look around      Mash : Struggle      H : Hide text",
 	"すべての灯が消えて、泡の迷宮にやさしく抱きとめられた…": "Every flame is out, and the bubble dungeon has gently caught you…",
@@ -1124,7 +1186,6 @@ const EN := {
 	"複製する": "Duplicate",
 	"削除する": "Delete",
 	"ゲームオーバーの部屋": "Game Over room",
-	"灯がすべて消えたときに行く部屋です。ここも自由に作りかえられます。": "Where you go when every flame is out. You can rebuild this one too.",
 	"この部屋を編集する": "Edit this room",
 	"ようすを見る": "Preview",
 	"はじめの形にもどす": "Restore default",
@@ -1192,7 +1253,6 @@ const EN := {
 	"見本と撮影 (いちばん上の段)": "Samples and photos (top row)",
 	"仕掛け部屋 (2段目)": "Trap rooms (2nd row)",
 	"仕掛け部屋 (3段目)": "Trap rooms (3rd row)",
-	"スタート・敵の部屋・ボスの間・泡の大塔・ゲームオーバーの部屋・ワープ部屋": "Start, enemy room, boss hall, tower, Game Over room, warp room",
 	"ゲームオーバーの部屋へ
 (分身を並べて全滅の場面も作れる)": "To the Game Over room
 (line up doubles to make a wipe-out scene)",
@@ -1277,11 +1337,97 @@ Speed is a multiple of your stride. Shift left and right by half a cycle (180°)
 	"むぎゅうぅ… 触手に両腕と両足をつかまれて、大の字のまま シャボン玉の中に包み込まれてしまった!": "Squeeeze... Your arms and legs are caught by the tentacles, and you are wrapped in a bubble, spread-eagled!",
 	"ぷるんっ! つかんだ触手を振りほどいて、抜け出した!": "Boing! You shake off the tentacles holding you and break free!",
 	"むぎゅっ! 触手に両腕と両足をつかまれて、大の字にされた! 連打で振りほどけ!  (抵抗しないと泡に包まれる)": "Squeeze! Tentacles grab both arms and both legs and spread you out! Mash to shake them off!  (If you don't resist, you'll be wrapped in a bubble)",
-	"見本の泡": "Sample bubbles",
+	"脱出後の泡": "Bubbles after escaping",
+	"個数": "Count",
+	"付く場所": "Where",
+	"形": "Shape",
+	"残る時間": "How long",
+	"標準に戻す": "Reset to standard",
+	"胸・背中": "Chest & back",
+	"腰": "Hips",
+	"脚": "Legs",
+	"まるい泡": "Round bubbles",
+	"しずく": "Drops",
+	"平たい膜": "Flat films",
+	"数珠 (3 つつなぎ)": "Chains (3 linked)",
+	"ひとつずつ すぐ消える (標準)": "Pop one by one, soon (standard)",
+	"長めに残る (10〜20 秒)": "Stay longer (10-20 s)",
+	"次に泡を受けるか、解除するまで消えない": "Stay until the next bubble or until cleared",
+	"脱出後の泡…": "Bubbles after escaping…",
+	"ゲームオーバーの部屋\nどの中ボスでもないときの部屋 (部屋づくりで作りかえられる)": "Game Over room\nThe room for when no mid-boss beat you (editable in the Room Maker)",
+	"ふつうの部屋": "Usual room",
+	"ゲームオーバーの部屋 (中ボスごと)": "Game Over rooms (per mid-boss)",
+	"専用の部屋へ (敗れた中ボスに合わせる)": "Its own room (matches the mid-boss that beat you)",
+	"専用の部屋へ (自分の部屋だけ)": "Its own room (my room only)",
+	"灯がすべて消えたときの流れ。「合わせる」は、中ボスに敗れたら\nそのボスの部屋へ。どの部屋も部屋づくりで作りかえられる": "What happens when every flame is out. “Matches”: if a mid-boss beat you,\nyou go to that boss's room. Every room can be rebuilt in the Room Maker",
+	"スライムの胃袋": "Slime stomach",
+	"花の天井": "Flower ceiling",
+	"女王クラゲの揺りかご": "Jelly Queen's Cradle",
+	"タコの巣穴": "Octopus den",
+	"竜の巣": "Dragon nest",
+	"ゴーレムの機関室": "Golem engine hall",
+	"泡の岸辺": "Foam shore",
+	"シャボンガニ": "Soap Crab",
+	"泡ドラゴンの巣": "The Bubble Dragon's Nest",
+	"シャボンガニの泡の岸辺": "The Soap Crab's Foam Shore",
+	"竜の卵": "Dragon egg",
+	"卵": "Egg",
+	"牢の柵": "Prison bars",
+	"柵": "Bars",
+	"ゆれる触手": "Swaying tentacle",
+	"触": "Tent.",
+	"泡の巣に並ぶ、大きな竜の卵。当たりも効果もない。": "A big dragon egg in a bubble nest. No collision, no effect.",
+	"牢獄の鉄の柵。見た目だけで、通り抜けられる。": "Iron prison bars. Only for looks; you can walk through.",
+	"床からのびて、ゆらゆらゆれる虹色の触手。当たりも効果もない。": "A rainbow tentacle rising from the floor and swaying. No collision, no effect.",
+	"巨大泡スライムの中 (動かない相手の餌)": "Inside the Giant Bubble Slime (food for a still foe)",
+	"小さくなって泡クラゲの女王のかさの中": "Shrunk, inside the Bubble Jelly Queen's bell",
+	"シャボンオクトパスの頭の中": "Inside the Soap Octopus's head",
+	"アルラウネの天井の花のシャボン玉の中": "Inside the bubble of Alraune's ceiling flower",
+	"ふつうの部屋 (どの中ボスでもないとき)": "Usual room (when no mid-boss beat you)",
+	"%s に敗れたとき": "When beaten by %s",
+	"灯がすべて消えたときに行く部屋です。中ボスに敗れたときは、その中ボスの部屋へ行きます。どの部屋も自由に作りかえられます。": "Where you go when every flame is out. If a mid-boss beat you, you go to that boss's room. Every room can be rebuilt freely.",
+	"スタート・敵の部屋・ボスの間・泡の大塔・ワープ部屋": "Start, enemy room, boss hall, tower, warp room",
+	"泡の中から抜け出したあと、しばらく体に残る小さな泡を変えます (モデルごとに保存)。いまは「消える前の完全な形」で止まっています。消える順番はいつもランダムです。": "Change the small bubbles that cling to the body for a while after you escape a bubble (saved per model). The doll is frozen in its full, before-vanishing form while you edit. The vanishing order is always random.",
+	"つけかた": "Style",
+	"ランダム (標準。毎回ちがう場所に付く)": "Random (standard: a different place each time)",
+	"自作 (好きな位置に、1 つずつ付ける)": "Custom (place each bubble where you like)",
+	"この泡を消す": "Delete this bubble",
+	"左右 (+ で右)": "Left/right (+ = right)",
+	"前後 (+ で前)": "Front/back (+ = front)",
+	"大きさ (半径)": "Size (radius)",
+	"左右にコピー": "Mirror copy",
+	"ランダムを取りこむ": "Take the random layout",
+	"消えるようすを見る": "Watch them vanish",
+	"ならべなおす": "Re-roll",
+	"消えるようすを見ています… (終わると、また完全な形で止まります)": "Watching them vanish… (it freezes in the full form again afterwards)",
+	"泡 %d / %d 個。選んだ泡は黄色く見えます。": "%d / %d bubbles. The selected one looks yellow.",
+	"「ならべなおす」で、ランダムな並びをやりなおせます。気に入った並びは「自作」に取りこめます。": "“Re-roll” makes a new random layout. A layout you like can be taken into “Custom”.",
+	"巨大泡スライムの沼": "The Giant Slime's Swamp",
+	"アルラウネの花園": "Alraune's Garden",
+	"泡クラゲの女王の浮島": "The Jelly Queen's Islands",
+	"シャボンオクトパスの浮島": "The Soap Octopus's Islet",
+	"泡ゴーレムの機関室": "The Bubble Golem's Engine Hall",
+	"シャボンガニ (中ボス)": "Soap Crab (mid-boss)",
+	"巨蟹": "Crab",
+	"巨大な蟹の中ボス。足もとは崩れる石けん床になる。置く部屋の中で近づくと動き出す。": "The giant crab mid-boss. Its floor becomes crumbling soap tiles. It wakes up when you come near, in the room you place it in.",
+	"ゲームオーバーの部屋 (巨大泡スライム)\n巨大泡スライムの沼の広間。スライムに取りこまれたまま、スライムが広間を歩きまわる。まわりに小スライムと中スライム": "Game Over room (Giant Bubble Slime)\nThe slime's swamp hall. Held inside the slime, which wanders the hall. Small and medium slimes around",
+	"ゲームオーバーの部屋 (泡クラゲの女王)\n女王クラゲの浮島。小さくなって女王のかさの中へ。まわりにクラゲ": "Game Over room (Bubble Jelly Queen)\nThe queen's floating islands. Shrunk inside her bell as she drifts about, jellies around",
+	"ゲームオーバーの部屋 (シャボンオクトパス)\nタコの浮島。タコの頭の中へ入ったまま、タコが歩きまわる。まわりにゆれる触手": "Game Over room (Soap Octopus)\nThe octopus's islet. Inside its head while it walks about, swaying tentacles around",
+	"ゲームオーバーの部屋 (シャボンガニ)\nシャボンガニの浮き島。大きなシャボン玉の中で、親ガニと子ガニがまわりを動きまわる": "Game Over room (Soap Crab)\nThe crab's floating island. In a big bubble, the big crab and baby crabs scuttle around",
+	"泡ゴーレムにかかげられて運ばれ、泡の海に沈められる": "Carried high by the Bubble Golem, then dropped into a sea of bubbles",
+	"泡ドラゴンが丸まって守るシャボン玉の中": "In a bubble guarded by a curled-up Bubble Dragon",
+	"ゲームオーバーの部屋 (アルラウネ)\nアルラウネの花園の広間。天井からツタが伸びて、シャボン玉の花がアルラウネの目の前へ。高い所から広間を見わたせる": "Game Over room (Alraune)\nAlraune's garden hall. A vine reaches down from the ceiling and holds the bubble flower right in front of Alraune, high above the hall so you can look over it",
+	"ゲームオーバーの部屋 (泡ドラゴン)\n泡ドラゴンの巣の洞穴。シャボン玉はその場に浮かんだまま、竜がそのまわりに丸まって、卵を守るように眠っている": "Game Over room (Bubble Dragon)\nThe dragon's cave. Your bubble stays floating in place while the dragon sleeps curled around it, guarding it like an egg",
+	"ゲームオーバーの部屋 (泡ゴーレム)\n泡ゴーレムの機関室。ゴーレムがシャボン玉を頭の上にかかげて運び、広間の泡の海へ放りこむ。泡の海にゆっくり沈んでいく": "Game Over room (Bubble Golem)\nThe golem's engine hall. The golem carries your bubble overhead and tosses it into the hall's sea of bubbles, where you slowly sink",
+	"見本の泡と道具": "Samples & tools",
+	"見本の泡と道具\n泡の効果の見本のほか、宝箱・ミミック・清めの泉・薬・灯もある": "Sample bubbles and tools\nBesides the bubble samples: chests, a mimic, a Cleansing Spring, potions and lamps",
+	"見本の泡と道具の部屋へ\n(宝箱・泉・薬・灯もある)": "To the samples & tools room\n(chests, a spring, potions and lamps too)",
+	"道具の島\n宝箱・ミミック・清めの泉・泡除けの灯・薬・香水・灯火のかけら\n(宝箱は復活し、薬と香水は減らない)\n東のドアが、泡だまりの海": "Tool island\nChests, a mimic, a Cleansing Spring, a ward lamp, potions, perfume and ember shards\n(chests refill; potions and perfume never run out)\nThe door to the east leads to the Foam Sea",
+	"灯火のかけら\n3つ集めると灯が1つ増える": "Ember shard\nCollect three to gain one more light",
+	"見本の泡の部屋へ戻る": "Back to the sample bubbles room",
 	"宝箱・泉": "Chests & Spring",
 	"灯火と薬\n泡除けの灯火 (復活地点) と回復の薬 (見本の泡はスタートの東どなりの部屋)": "Lamp and potion\nA bubble-ward lamp (respawn point) and a healing potion (the sample bubbles are in the room east of the Start Room)",
 	"宝箱とミミック・清めの泉": "Chests, a mimic and a Cleansing Spring",
-	"見本の泡\n触れるとその泡の効果を受ける (針で割っても少しすると元に戻る)": "Sample bubbles\nTouch one to get its effect (popped ones come back after a while)",
 	"見本の泡\n触れるとその泡の効果を受ける (針で割っても少しすると元に戻る)\n西のドアが、スタートの部屋": "Sample bubbles\nTouch one to get its effect (popped ones come back after a while)\nThe door to the west leads back to the Start Room",
 	"大の字": "Spread-eagle",
 	"触手の当て方": "Tentacle placement",
@@ -1458,7 +1604,7 @@ Speed is a multiple of your stride. Shift left and right by half a cycle (180°)
 	"モデル: %s  (泡のあわせ方はモデルごとに保存されます)": "Model: %s  (bubble fitting is saved per model)",
 	"泡のあわせ方": "Bubble Fitting",
 	"泡のあわせ方…": "Bubble Fitting...",
-	"モデルの大きさと、体につく泡 (手首・足首・粘着・ガムなど) の大きさ・位置・動きを、モデルごとに合わせる": "Adjust the model's size and the size, position and motion of bubbles on its body (wrists, ankles, sticky, gum, etc.) for each model",
+	"モデルの大きさと、体につく泡 (手首・足首・粘着・ガムなど) の大きさ・位置・動きを、モデルごとに合わせる": "Adjust the model's size and the size, position and motion of bubbles on its body\n(wrists, ankles, sticky, gum, etc.) for each model",
 	"← 魔女のモデル": "← Witch's model",
 	"魔女を元の姿に戻す": "Restore the witch's usual look",
 	"魔女のモデルをやめる": "Stop using as the witch",
@@ -1606,7 +1752,7 @@ You can also go from anywhere with T → 1-9",
 	"あり": "On",
 	"タコの足・アルラウネのツタが、4 本で両手両足をつかむ攻撃。「なし」では、体にまきつく攻撃になる": "Octopus legs or Alraune vines grab both arms and legs. When off, they wrap around your body instead",
 	"見学中に泡だまりに落ちたら": "Foam pool while sightseeing",
-	"ギャラリーと部屋づくりの「試しに遊ぶ」だけ。「戻さない」は泡だまりの表面にとどまり、ジャンプで床まで跳ね上がれる": "Gallery and Room Maker test play only. \"Stay\" keeps you on the foam; jump to spring back up to the floor",
+	"ギャラリーと部屋づくりの「試しに遊ぶ」だけ。「戻さない」は泡だまりの表面にとどまり、ジャンプで床まで跳ね上がれる": "Gallery and Room Maker test play only.\n\"Stay\" keeps you on the foam; jump to spring back up to the floor",
 	"アルラウネ「いくわよ〜。すぅ〜…」": "Alraune \"Here I go~. Haaah…\"",
 	"天井の花のシャボン玉に触れて、花の中に閉じ込められてしまった! 開いた花の下で、ふわふわ… (連打で割って脱出)": "You touched a ceiling flower's bubble and got trapped! You drift under the open blossom… (mash to burst out)",
 	"地面から生えたツタに守られた根がある! ツタは針で 1〜2 回射つと引っこむ (しばらくすると生え直す)。近づくと反撃してくる": "Some roots are guarded by vines from the ground! 1-2 needles make a vine retract (it regrows later). They strike back if you get close",
@@ -1705,7 +1851,7 @@ You can also go from anywhere with T → 1-9",
 	"基本の動き": "Basic motions",
 	"待機・歩き・もがきの動きを、関節ごとに数値で変える": "Change the idle, walk and struggle motions joint by joint, with numbers",
 	"時間で動かす動き": "Timeline motions",
-	"キーを打って、時間に沿った動きを作る。待機・攻撃・睡眠などの場面に当てはめる (魔女のモデルの大きさと動きもここ)": "Set keys to build motions over time and assign them to scenes such as idle, attack and sleep (the witch model's size and motions are set here too)",
+	"キーを打って、時間に沿った動きを作る。待機・攻撃・睡眠などの場面に当てはめる (魔女のモデルの大きさと動きもここ)": "Set keys to build motions over time and assign them to scenes such as idle, attack and sleep\n(the witch model's size and motions are set here too)",
 	"表情": "Faces",
 	"大きさと泡": "Size and bubbles",
 	"コピー": "Copy",
@@ -1740,7 +1886,7 @@ You can also go from anywhere with T → 1-9",
 	"ひかえる (ふつう)": "Hold back (normal)",
 	"受けていない効果で": "New effects only",
 	"おかまいなし": "No mercy",
-	"泡の中・拘束中・状態異常のときも攻めてくるか。「受けていない効果で」は、ついている効果の泡は撃たない。\n拘束の上に拘束は重ならない (泡・ガス・手足の泡が飛んでくる)": "Whether foes keep attacking while you are bubbled, held or afflicted. \"New effects only\" never fires an effect you already have.\nA hold never stacks on a hold (bubbles, gas and cuff bubbles still hit)",
+	"泡の中・拘束中・状態異常のときも攻めてくるか。「受けていない効果で」は、ついている効果の泡は撃たない。\n拘束の上に拘束は重ならない (泡・ガス・手足の泡が飛んでくる)": "Whether foes keep attacking while you are bubbled, held or afflicted.\n\"New effects only\" skips effects you already have. Holds never stack (bubbles, gas, cuffs still hit)",
 	"体にまきつく触手": "Arms that coil around you",
 	"つかむ位置 (%)": "Grab point (%)",
 	"手足をつかむ触手 (1 本ずつ)": "Arms that grab limbs (one by one)",

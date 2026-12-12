@@ -329,7 +329,7 @@ func push_back(amount: float) -> void:
 	if mode != "mash":
 		return
 	var p = game.player
-	var step: float = PRESS_STEP / p.film_mult()
+	var step: float = PRESS_STEP / p.film_mult() * p.mash_boost()
 	if p.has_status("hypno"):
 		step *= 0.6
 	if not forever:

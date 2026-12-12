@@ -52,7 +52,7 @@
   Godot --path . -- --seed=12345      迷宮の種を指定して起動
   Godot --path . -- --playtest=new    最新の追加要素を自動で確認 (--shotdir=フォルダ でスクリーンショット)
   Godot --path . -- --playtest=new --speed=2   2 倍の速さで流す (1〜4。時間も物理も速くなる)
-  Godot --path . -- --playtest=prev   ひとつ前の追加要素を確認 (prev2 〜 prev28 でさらに前)
+  Godot --path . -- --playtest=prev   ひとつ前の追加要素を確認 (prev2 〜 prev31 でさらに前)
   Godot --path . -- --skintest=フォルダ  テスト用の MMD 人形を作って読み込みを確認
   Godot --path . -- --gimmick=fog     層の異変を指定
   Godot --path . -- --lang=en         英語で起動

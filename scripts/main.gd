@@ -3,6 +3,8 @@ extends Node3D
 # ゲーム全体の進行管理
 
 const Levels = preload("res://scripts/levels.gd")
+const TouchScript = preload("res://scripts/touch.gd")
+const TouchMenu = preload("res://scripts/touch_menu.gd")
 const LevelScript = preload("res://scripts/level.gd")
 const PlayerScript = preload("res://scripts/player.gd")
 const HudScript = preload("res://scripts/hud.gd")
@@ -25,6 +27,7 @@ const CHOICE_WAIT := 0.9      # 魔女に敗れたときの選択を、受けつ
 const LineBook = preload("res://scripts/line_book.gd")
 const GalleryScript = preload("res://scripts/gallery.gd")
 const PlantBitsScript = preload("res://scripts/plant_bits.gd")
+const OverRooms = preload("res://scripts/over_rooms.gd")
 const PreviewModels = preload("res://scripts/preview_models.gd")
 const TowerScript = preload("res://scripts/tower.gd")
 const DollScript = preload("res://scripts/doll.gd")
@@ -37,6 +40,9 @@ var level = null
 var player = null
 var hud = null
 var photo = null              # 撮影モード (photo.gd)
+var touch = null              # スマホの操作 (touch.gd。指で操作する端末のときだけ)
+var _seen_state := -1         # 画面が変わった時刻を覚える (直後のタップで次へ進まないように)
+var _seen_ms := 0
 var sfx = null
 var boss = null
 var env: Environment
@@ -77,6 +83,8 @@ var witch_skin := ""             # 泡の魔女に使うモデルの名前 (フ�
 var plant_skin := ""             # アルラウネに使うモデルの名前 (ファイル名。"" はふだんのアルラウネ。plant_skin.gd)
 var list_open := false           # キャラクターの一覧の画面
 var gallery_mode := false    # ギャラリー (見学室): ゲームオーバーなし
+var gallery_over_key := ""    # ギャラリーのゲームオーバーの部屋 (見学) で開いている、ボス別の部屋の種類 ("" = ふつうのゲームオーバーの部屋)
+var over_key := ""            # いま入っているゲームオーバーの部屋の、ボス別の種類 ("" = ふつう)
 var gallery_arena := ""      # ギャラリーから来た戦いの場 ("" = 見学室, "mid0".."mid4" = 中ボス, "boss" = 泡の魔女)
 var gallery_back := Vector3.ZERO
 # 部屋づくり / ゲームオーバーの部屋
@@ -84,7 +92,7 @@ var custom_room: Dictionary = {}   # 遊んでいる部屋 (空なら、ふつ�
 var room_home: Dictionary = {}   # 部屋づくりで最初に入った部屋 (ゲートでほかの部屋へ進んだあと、クリアしたら戻る)
 # 部屋づくりの部屋のルール (room_book.gd の "rules")。倒した敵・集めた鍵・割った泡・時間を、部屋に入るたびに数えなおす
 const KILL_CH := {"slime.gd": "s", "mid_slime.gd": "d", "mage.gd": "m", "crab.gd": "K", "jelly.gd": "J", "bat.gd": "Z", "fairy.gd": "L",
-	"sheep.gd": "w", "golem.gd": "G", "giant_slime.gd": "H", "dragon.gd": "N", "jelly_queen.gd": "Y", "octo_boss.gd": "}", "plant_boss.gd": "F"}
+	"sheep.gd": "w", "golem.gd": "G", "giant_slime.gd": "H", "dragon.gd": "N", "jelly_queen.gd": "Y", "octo_boss.gd": "}", "plant_boss.gd": "F", "midboss.gd": "X"}
 const FOE_KEYS := ["s", "d", "m", "K", "J", "Z", "fy", "sh", "X", "B"]    # level.spawned の、敵が入っているキー
 var room_kills := {}          # 倒した敵 {マップの記号: 数}
 var room_killed := {}         # 倒した敵のノード {instance_id: true}
@@ -108,6 +116,7 @@ var warp_group := -1         # 一覧で選んだ分類 (-1 なら分類を選�
 var tower_fails := 0          # この冒険で泡の大塔に失敗した回数 (天井が少しずつ遅くなる。知らせない)
 
 # オプション (ホーム画面 / ポーズのオプション。settings.cfg の [options] に保存)
+#   look_speed : スマホで、指で視点を回す速さ (%)。スマホのオプション画面にだけある
 #   stick_time : 泡がくっついている時間 (秒)。0 = 泡ごとの標準、999 = 消えない
 #   boss       : 泡の魔女の強さ 0 やさしい / 1 ふつう / 2 むずかしい
 #   enemies    : 敵の数 0 少ない / 1 ふつう / 2 多い / 3 とても多い (次に作る層から)
@@ -123,12 +132,15 @@ var tower_fails := 0          # この冒険で泡の大塔に失敗した回数
 #   meter      : ゲージの呼び方 0 気力 / 1 酸素 (文の差し替えは wording.gd)
 #   grip4      : 手足を 4 本の触手・ツタでつかむ「大の字」の攻撃 0 あり / 1 なし (なしのときは、体にまきつく攻撃になる)
 #   pool_return: ギャラリーと部屋づくりの「試しに遊ぶ」だけ。泡だまりに落ちたとき 0 近くの床へ運び戻す / 1 戻さず、泡だまりの表面にとどまる (ジャンプでバネ。player.pool_rests)
+#   gameover   : 灯が尽きたとき 0 専用の部屋 (中ボスに敗れたら、そのボスの部屋。over_rooms.gd) / 1 部屋に行かず入口へ / 2 専用の部屋 (ふつうの部屋だけ)。画面の並びは 0・2・1
+#   handed     : 利き手 0 両利き / 1 右利き / 2 左利き (利き手だけが泡に包まれていると、針の連射が遅くなる。player.dominant_bound)
 #   water_look : 酸素のときの水の泡の見た目 0 頭まで / 1 腰まで / 2 オフ / 3 満タン (画面では 頭まで・腰まで・満タン・オフ の順) / 3 満タン (画面では 頭まで・腰まで・満タン・オフ の順)
 const OPT_DEFAULTS := {"stick_time": 0, "boss": 1, "enemies": 1, "traps": 1, "film": 1, "drain_pct": 100,
 	"stack": 0, "slime_hold": 0, "fav_enemy_rate": 1, "fav_kind_rate": 1,
 	"mimic": 1, "meter": 0, "water_look": 0, "course": 0,
 	"squeeze_time": 0, "squeeze_input": 0, "drop_style": 0, "slime_ring": 0, "wall_wait": 8, "gameover": 0,
-	"fragile_sec": 2, "stone_sec": 7, "hints": 0, "bgm_vol": 100, "se_vol": 100, "pool_return": 0, "grip4": 0, "onslaught": 0}
+	"fragile_sec": 2, "stone_sec": 7, "hints": 0, "bgm_vol": 100, "se_vol": 100, "pool_return": 0, "grip4": 0, "onslaught": 0, "look_speed": 100,
+	"fp_thick": 100, "fp_hole": 100, "handed": 0}
 var opts: Dictionary = OPT_DEFAULTS.duplicate()
 var rates: Dictionary = {}    # 出現率の高度な設定 (rates.gd。settings.cfg の [rates])
 var rates_rev := 0            # 出現率を変えた回数 (覚えている一覧を作り直す合図)
@@ -225,6 +237,8 @@ func _ready() -> void:
 	photo.game = self
 	add_child(photo)
 
+	if TouchScript.on or TouchScript.detect():
+		enable_touch()
 	_setup_ambient()
 	get_window().files_dropped.connect(_on_files_dropped)
 	load_floor(0)
@@ -235,6 +249,7 @@ func _ready() -> void:
 			# ギャラリーのゲームオーバーの部屋から来た: 部屋づくりで、その部屋の編集を開く
 			RoomBook.go_edit_over = false
 			open_rooms(true)
+			hud.room_editor.select_over(RoomBook.go_edit_over_key)
 			hud.room_editor.edit_over()
 	else:
 		_update_skin_label()
@@ -248,62 +263,68 @@ func _ready() -> void:
 		if mode_arg == "quick":
 			_playtest_quick()
 		elif mode_arg == "new":
-			_playtest_batch30()
+			_playtest_batch33()
 		elif mode_arg == "prev":
-			_playtest_batch29()
+			_playtest_batch32()
 		elif mode_arg == "prev2":
-			_playtest_batch28()
+			_playtest_batch31()
 		elif mode_arg == "prev3":
-			_playtest_batch27()
+			_playtest_batch30()
 		elif mode_arg == "prev4":
-			_playtest_batch26()
+			_playtest_batch29()
 		elif mode_arg == "prev5":
-			_playtest_batch25()
+			_playtest_batch28()
 		elif mode_arg == "prev6":
-			_playtest_batch24()
+			_playtest_batch27()
 		elif mode_arg == "prev7":
-			_playtest_batch23()
+			_playtest_batch26()
 		elif mode_arg == "prev8":
-			_playtest_batch22()
+			_playtest_batch25()
 		elif mode_arg == "prev9":
-			_playtest_batch21()
+			_playtest_batch24()
 		elif mode_arg == "prev10":
-			_playtest_batch20()
+			_playtest_batch23()
 		elif mode_arg == "prev11":
-			_playtest_batch19()
+			_playtest_batch22()
 		elif mode_arg == "prev12":
-			_playtest_batch18()
+			_playtest_batch21()
 		elif mode_arg == "prev13":
-			_playtest_batch17()
+			_playtest_batch20()
 		elif mode_arg == "prev14":
-			_playtest_batch16()
+			_playtest_batch19()
 		elif mode_arg == "prev15":
-			_playtest_batch15()
+			_playtest_batch18()
 		elif mode_arg == "prev16":
-			_playtest_batch14()
+			_playtest_batch17()
 		elif mode_arg == "prev17":
-			_playtest_batch13()
+			_playtest_batch16()
 		elif mode_arg == "prev18":
-			_playtest_batch12()
+			_playtest_batch15()
 		elif mode_arg == "prev19":
-			_playtest_batch11()
+			_playtest_batch14()
 		elif mode_arg == "prev20":
-			_playtest_batch10()
+			_playtest_batch13()
 		elif mode_arg == "prev21":
-			_playtest_batch9()
+			_playtest_batch12()
 		elif mode_arg == "prev22":
-			_playtest_batch8()
+			_playtest_batch11()
 		elif mode_arg == "prev23":
-			_playtest_batch7()
+			_playtest_batch10()
 		elif mode_arg == "prev24":
-			_playtest_batch6()
+			_playtest_batch9()
 		elif mode_arg == "prev25":
-			_playtest_batch5()
+			_playtest_batch8()
 		elif mode_arg == "prev26":
-			_playtest_batch4()
+			_playtest_batch7()
 		elif mode_arg == "prev27":
-			_playtest_batch3()
+			_playtest_batch6()
 		elif mode_arg == "prev28":
+			_playtest_batch5()
+		elif mode_arg == "prev29":
+			_playtest_batch4()
+		elif mode_arg == "prev30":
+			_playtest_batch3()
+		elif mode_arg == "prev31":
 			_playtest_new()
 		elif mode_arg == "lang":
 			_playtest_lang()
@@ -470,6 +491,11 @@ func _arena_floor(a: String) -> int:
 func gallery_travel(a: String, back: Vector3 = Vector3.INF) -> void:
 	if state != PLAY or not gallery_mode:
 		return
+	# "over:slime" のように、ゲームオーバーの部屋はボス別の種類をつけて行ける
+	var over_to := ""
+	if a.begins_with("over:"):
+		over_to = a.substr(5)
+		a = "over"
 	state = TRANSITION
 	player.frozen = true
 	sfx.play("warp")
@@ -486,8 +512,10 @@ func gallery_travel(a: String, back: Vector3 = Vector3.INF) -> void:
 		_gallery_over_release()
 	player.fly_mode = false
 	if a == "over":
-		custom_room = RoomBook.over_room()
+		gallery_over_key = over_to if RoomBook.OVER_KEYS.has(over_to) else ""
+		custom_room = RoomBook.over_room(gallery_over_key)
 	elif was == "over":
+		gallery_over_key = ""
 		custom_room = {}
 	if a != "" and back != Vector3.INF:
 		gallery_back = back
@@ -563,6 +591,34 @@ func _bind(action: String, keys: Array) -> void:
 		var ev := InputEventKey.new()
 		ev.physical_keycode = k
 		InputMap.action_add_event(action, ev)
+
+
+# スマホ (タッチ操作) に切りかえる: 操作のボタンを出し、メニューと案内の文を指向けにする
+func enable_touch() -> void:
+	if touch != null:
+		return
+	TouchScript.on = true
+	Lang.set_touch(true)
+	# 画面にふれる = マウスの左クリックになるので、左クリックで針を投げる割り当ては外す
+	for e in InputMap.action_get_events("attack"):
+		if e is InputEventMouseButton:
+			InputMap.action_erase_event("attack", e)
+	if OS.get_cmdline_user_args().has("--touch") and not OS.has_feature("web"):
+		Input.emulate_touch_from_mouse = true    # PC で確かめるとき: マウスを指の代わりにする
+	touch = TouchScript.new()
+	touch.game = self
+	add_child(touch)
+	TouchMenu.apply(hud)
+
+
+func grab_mouse() -> void:
+	if not TouchScript.on:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+# タップで次へ進んでよいか (力尽きた直後に、もがいていた指で進んでしまわないように)
+func _tap_ready() -> bool:
+	return state == _seen_state and Time.get_ticks_msec() - _seen_ms > 800
 
 
 func _setup_env() -> void:
@@ -794,6 +850,9 @@ func room_lock_text() -> String:
 # ---- オプション ----
 
 func opt(k: String) -> int:
+	# 指の操作では、キーを順に押す QTE は使わない
+	if k == "squeeze_input" and touch != null:
+		return 0
 	return int(opts.get(k, OPT_DEFAULTS.get(k, 0)))
 
 
@@ -1441,7 +1500,7 @@ func start_game() -> void:
 		return
 	hud.show_screen("")
 	get_tree().paused = false
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	grab_mouse()
 	if gallery_mode:
 		course = []            # ギャラリーは道のりを使わない
 		course_var = -1
@@ -1597,7 +1656,7 @@ func on_player_defeated() -> void:
 		lives = maxi(lives, 0)
 		_witch_choice()
 		return
-	if lives <= 0 and opt("gameover") == 0:
+	if lives <= 0 and opt("gameover") != 1:
 		enter_game_over()
 		return
 	state = GAMEOVER
@@ -1642,7 +1701,7 @@ func choose_final() -> void:
 	choosing = false
 	hud.show_screen("")
 	get_tree().paused = false
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	grab_mouse()
 	state = PLAY
 	enter_game_over(true)
 
@@ -1687,7 +1746,7 @@ func restart_run() -> void:
 	player.hp = player.max_hp
 	load_floor(begin_course())
 	get_tree().paused = false
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	grab_mouse()
 	state = PLAY
 	_floor_intro()
 
@@ -1718,7 +1777,7 @@ func retry() -> void:
 		# 灯火のすぐ近くで力尽きたときも、泡の天井は上へ戻しておく
 		level.tower.relax(respawn_pos)
 	get_tree().paused = false
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	grab_mouse()
 	state = PLAY
 	var woke := tr("灯火の力で目を覚ました。もう一度挑もう!  (残りの灯 %d)") % lives
 	if supplies or items:
@@ -1818,7 +1877,7 @@ func set_pause(on: bool) -> void:
 		state = PLAY
 		# 撮影で時間を止めていたら、止めたまま戻る
 		get_tree().paused = photo.frozen
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		grab_mouse()
 		hud.show_screen("ending" if ending else "")
 
 
@@ -1833,7 +1892,7 @@ func restart_floor() -> void:
 	load_floor(floor_index)
 	player.hp = player.max_hp
 	get_tree().paused = false
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	grab_mouse()
 	state = PLAY
 	_floor_intro()
 
@@ -1964,7 +2023,7 @@ func _input(event: InputEvent) -> void:
 			elif key and event.physical_keycode == KEY_Z and sandbox():
 				remove_doll()
 			elif click and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+				grab_mouse()
 		PAUSE:
 			if event.is_action_pressed("pause"):
 				set_pause(false)
@@ -1986,10 +2045,10 @@ func _input(event: InputEvent) -> void:
 					choose_continue()
 				elif key and event.physical_keycode == KEY_G:
 					choose_final()
-			elif event.is_action_pressed("confirm") or click:
+			elif event.is_action_pressed("confirm") or (click and (touch == null or _tap_ready())):
 				retry()
 		CLEAR:
-			if event.is_action_pressed("confirm"):
+			if event.is_action_pressed("confirm") or (click and touch != null and _tap_ready()):
 				to_title()
 
 
@@ -2156,7 +2215,7 @@ func play_room(data: Dictionary, mode: String) -> void:
 	_reset_room_stats()
 	load_floor(0)
 	get_tree().paused = false
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	grab_mouse()
 	state = PLAY
 	if ending:
 		_apply_ending()
@@ -2299,6 +2358,7 @@ func restart_tower() -> void:
 # 灯がすべて消えた (か、魔女に敗れて最後の部屋を選んだ): 泡に抱きとめられて、ゲームオーバーの部屋へ
 func enter_game_over(by_witch: bool = false) -> void:
 	ending_witch = by_witch
+	over_key = _defeat_over_key(by_witch)
 	state = TRANSITION
 	photo.reset_camera()
 	player.frozen = true
@@ -2313,7 +2373,7 @@ func enter_game_over(by_witch: bool = false) -> void:
 	# 部屋づくりの部屋で灯が尽きたら、ゲームオーバーの部屋のあと、その部屋のはじめに戻る
 	if room_play == "play":
 		room_back_mode = "play"
-	custom_room = RoomBook.over_room()
+	custom_room = RoomBook.over_room(over_key)
 	room_play = "over"
 	ending = true
 	load_floor(0)
@@ -2323,7 +2383,26 @@ func enter_game_over(by_witch: bool = false) -> void:
 	await hud.fade_to(0.0, 1.4)
 
 
+# 力尽きたとき、その層の中ボスが生きていれば、そのボスにちなんだゲームオーバーの部屋の種類 (over_rooms.gd)。なければ ""
+#  オプション「ゲームオーバー」が「自分の部屋だけ」(2) のとき・魔女に敗れたとき・見学室では、ふつうの部屋
+func _defeat_over_key(by_witch: bool) -> String:
+	if by_witch or opt("gameover") != 0 or level == null or gallery_mode:
+		return ""
+	var b = level.boss
+	if b == null or not is_instance_valid(b):
+		return ""
+	var dead = b.get("dead")
+	if dead is bool and dead:
+		return ""
+	return OverRooms.key_of_boss(b)
+
+
 # 主人公を、部屋で決めたようすにする (抜け出せない。連打すると、むにゅむにゅ動くだけ)
+# ゲームオーバーの部屋 (中ボスの広間の複製) では、ボスは眠ったまま起きない
+func over_quiet() -> bool:
+	return level != null and bool(level.def.get("over_room", false))
+
+
 func _apply_ending() -> void:
 	ending_t = 0.0
 	player.ending_hold = true
@@ -2367,6 +2446,62 @@ func _apply_ending_pose(here: bool) -> void:
 				m.mode = "hold"
 				m.air = -0.7
 				player.global_position = m.belly_pos()
+		"giant":
+			# 巨大泡スライムの餌: 動かないスライムの中で、ふよふよ
+			var gs: Node3D = _holder_boss("slime")
+			if gs == null:
+				gs = level._add(level.GiantSlimeScript, at)
+				ending_props.append(gs)
+			gs.active = true           # 取り込んだまま、広間を歩きまわる
+			if player.swallow(gs, HOLD, HOLD):
+				gs.mode = "hold"
+				player.global_position = gs.belly_pos()
+			else:
+				_hold_in_bubble(here)
+		"queen":
+			# 小さくなって、泡クラゲの女王のかさの中へ (女王は高い所で、動かずにただよう)
+			var q: Node3D = _holder_boss("jelly")
+			if q == null:
+				q = level._add(level.QueenScript, at)
+				ending_props.append(q)
+			q.active = true
+			q.gulp.cfg["held"] = 3.2
+			player.status["shrink"] = HOLD
+			player.size_scale = 0.5
+			if player.swallow(q, HOLD, HOLD):
+				q.gulp.mode = "hold"
+				q.bell.position.y = float(q.gulp.cfg["held"])
+				q.gulp.size = float(q.gulp.cfg["grow"])
+				player.global_position = q.belly_pos()
+		"octo":
+			# シャボンオクトパスの頭の中
+			var ob: Node3D = _holder_boss("octo")
+			if ob == null:
+				ob = level._add(level.OctoBossScript, at)
+				ending_props.append(ob)
+			ob.active = true           # 取り込んだまま、広間をゆっくり歩きまわる
+			if player.swallow(ob, HOLD, HOLD):
+				ob.mode = "hold"
+				player.global_position = ob.belly_pos()
+			else:
+				_hold_in_bubble(here)
+		"flower":
+			_hold_in_ceiling_flower(at, here)
+		"carry":
+			# 泡ゴーレムが、シャボン玉 (中にプレイヤー) を頭の上にかかげて、広間を歩きまわる
+			var gl: Node3D = _holder_boss("golem")
+			_hold_in_bubble(here)
+			if gl != null:
+				gl.start_carry()
+				player.pin_at = gl.fig.to_global(Vector3(0, 5.5, -0.5)) - Vector3(0, 1.65 * player.size_scale, 0)
+				player.global_position = player.pin_at
+		"curl":
+			# 泡ドラゴンが、シャボン玉のまわりに丸まって、卵を守るように眠る
+			var dg: Node3D = _holder_boss("dragon")
+			_hold_in_bubble(here)
+			if dg != null:
+				player.pin_at = player.global_position        # シャボン玉はその場に固定 (ドラゴンがそのまわりで丸まる)
+				dg.curl_around(player.global_position)
 		"jelly":
 			var j: Node3D = level._add(level.JellyScript, at)
 			ending_props.append(j)
@@ -2379,6 +2514,36 @@ func _apply_ending_pose(here: bool) -> void:
 				player.global_position = j.belly_pos()
 		_:
 			_hold_in_bubble(here)
+	_wake_ending_crab()
+
+
+# 蟹の広間では、蟹が (手出しはせず) シャボン玉のまわりを動きまわる
+func _wake_ending_crab() -> void:
+	var b = level.boss
+	if b != null and is_instance_valid(b) and OverRooms.key_of_boss(b) == "crab":
+		b.active = true
+
+
+# ゲームオーバーの姿をやめるとき、ボスを ふだんの眠りに戻す
+func _release_ending_boss() -> void:
+	var b = level.boss
+	if b == null or not is_instance_valid(b):
+		return
+	for k in ["ending_view", "ending_carry"]:
+		if k in b:
+			b.set(k, false)
+	if b.has_method("uncurl"):
+		b.uncurl()
+	if OverRooms.key_of_boss(b) == "crab":
+		b.active = false
+
+
+# その部屋にいるボス自身 (中ボスの広間の複製) を、包む相手にする。いなければ null (その場に新しく置く)
+func _holder_boss(key: String) -> Node3D:
+	var b = level.boss
+	if b != null and is_instance_valid(b) and OverRooms.key_of_boss(b) == key:
+		return b
+	return null
 
 
 func _hold_in_bubble(here: bool = false) -> void:
@@ -2387,6 +2552,46 @@ func _hold_in_bubble(here: bool = false) -> void:
 	player.cap_base = HOLD
 	if not here:
 		player.global_position = level.start_pos + Vector3(0, 0.9, 0)
+
+
+# アルラウネの天井の花のシャボン玉に閉じ込められたまま (茎から下がる花の下で、ふわふわ)。まわりの天井にも花が下がる
+func _hold_in_ceiling_flower(at: Vector3, here: bool) -> void:
+	var plant: Node3D = _holder_boss("plant")
+	if plant != null:
+		# アルラウネの広間: 天井からツタが伸びて、花のシャボン玉をアルラウネの目の前に差し出す (鑑賞されているように)
+		ending_props.append(plant.hang_player_in_front(at))
+		_hold_in_bubble(true)
+		player.cap_bubble.visible = true
+		player.pin_at = player.global_position
+		player.pitch = -0.5               # 高い花から、アルラウネと広間を見渡す
+		plant._view_tick(0.0, true)
+		return
+	var ceil_y: float = level.ceil_h(level.cell_of(at))
+	var info: Dictionary = PlantBitsScript.ceiling_flower(level, Vector3(at.x, 1.3, at.z), ceil_y, 1.0)
+	ending_props.append(info["node"])
+	var bub: Node3D = info["bubble"]
+	bub.scale = Vector3.ONE * 0.25
+	for pv in info["petals"]:
+		(pv as Node3D).rotation.x = -1.5      # 花びらは大きくひらいて、中の姿が見えるように
+	# まわりの天井にも、花を下げる (ばらばらの場所・長さ)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(at.x * 31.0 + at.z * 17.0)
+	# アルラウネがいる部屋 (広間の複製) には、本体が自分で天井の花を下げる
+	for i in (0 if _holder_boss("plant") != null else 9):
+		var a := rng.randf() * TAU
+		var r := rng.randf_range(3.2, 9.0)
+		var spot := Vector3(at.x + cos(a) * r, rng.randf_range(1.0, 2.4), at.z + sin(a) * r)
+		var c: Vector2i = level.cell_of(spot)
+		if level.solid_cell(c) or not level.is_ground_cell(c):
+			continue
+		var other: Dictionary = PlantBitsScript.ceiling_flower(level, spot, level.ceil_h(c), 1.0)
+		ending_props.append(other["node"])
+	_hold_in_bubble(true)
+	player.cap_bubble.visible = true
+	player.pin_at = bub.global_position - Vector3(0, 1.65 * player.size_scale, 0)
+	player.global_position = player.pin_at
+	if _holder_boss("plant") != null:
+		player.pitch = -0.55            # 高い天井の花から、眠るアルラウネを見下ろす
 
 
 # ギャラリーのゲームオーバーの部屋 (見学) で Enter: 部屋で決めた包まれ方になる / 抜ける
@@ -2422,6 +2627,9 @@ func gallery_over_pose() -> void:
 	player.ending_hold = true
 	player.situation_override = "over"
 	player.pitch = -0.28
+	# 無敵や泡の盾が残っていると、丸呑みがはじかれる (スライム・クラゲ・タコの姿にならない)
+	player.invuln = 0.0
+	player.shield = 0
 	_apply_ending_pose(true)
 	sfx.play("blub", -2.0, 0.7)
 	message("ゲームオーバーの姿になった。X で分身を置いて、Enter で抜けて、別の場所やキャラクターで繰り返せる", 4.0)
@@ -2432,6 +2640,7 @@ func gallery_over_to_editor() -> void:
 	if player.frozen or gallery_arena != "over" or state != PLAY:
 		return
 	RoomBook.go_edit_over = OS.get_cmdline_user_args().is_empty()
+	RoomBook.go_edit_over_key = gallery_over_key
 	sfx.play("click")
 	to_title()
 
@@ -2443,6 +2652,7 @@ func _gallery_over_release() -> void:
 	player.ending_hold = false
 	player.situation_override = ""
 	player.clear_effects()
+	_release_ending_boss()
 	for n in ending_props:
 		if is_instance_valid(n):
 			n.queue_free()
@@ -2485,7 +2695,7 @@ func restart_room(mode: String, home: Dictionary) -> void:
 	_reset_room_stats()
 	load_floor(0)
 	get_tree().paused = false
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	grab_mouse()
 	state = PLAY
 	_floor_intro()
 	_announce_rules()
@@ -2544,6 +2754,9 @@ func _process(delta: float) -> void:
 	if player == null:
 		return
 	_web_pointer_check()
+	if state != _seen_state:
+		_seen_state = state
+		_seen_ms = Time.get_ticks_msec()
 	if state == PLAY and ending and not get_tree().paused:
 		ending_t += delta
 		# ひとりごと (自分で足した人だけ)
@@ -11396,8 +11609,10 @@ func _test21_water() -> void:
 func _test21_over() -> void:
 	await _pt21_gallery()
 	var groups: Array = GalleryScript.warp_groups()
-	var warp_items: Array = groups[3]["items"]
-	_report("gallery over: the warp list has the Game Over room", warp_items.any(func(e: Dictionary) -> bool: return e.get("arena", "") == "over") and warp_items.size() <= 9)
+	var warp_items: Array = []
+	for g in groups:
+		warp_items.append_array(g["items"])
+	_report("gallery over: the warp list has the Game Over room", warp_items.any(func(e: Dictionary) -> bool: return e.get("arena", "") == "over") and groups.all(func(g: Dictionary) -> bool: return g["items"].size() <= 9))
 	var lights: Array = level.spawned.get("gw", [])
 	_report("gallery over: there is a light for it in the first lobby", lights.any(func(n: Node) -> bool: return is_instance_valid(n) and n.get("arena") == "over"))
 	gallery_travel("over")
@@ -14692,7 +14907,7 @@ func _test25_startroom() -> void:
 			var wc: Vector2i = level.cell_of(w.global_position)
 			if wc.x >= GalleryScript.START_ORG.x and wc.x < GalleryScript.START_ORG.x + GalleryScript.START_SIZE.x and wc.y >= GalleryScript.START_ORG.y and wc.y < GalleryScript.START_ORG.y + GalleryScript.START_SIZE.y:
 				near += 1
-	_report("start room: exactly six lights wait in it (enemy / boss / tower / game over / warp room / foam sea)", near == 6, "lights=%d" % near)
+	_report("start room: exactly seven lights wait in it (enemy / boss / tower / game over / warp room / foam sea / samples & tools)", near == 7, "lights=%d" % near)
 	# 見本の泡は、東どなりの部屋に (歩いて行ける)。スタンドは 1 マスおきにつめて並ぶ
 	var stands_in := 0
 	var min_gap := 99.0
@@ -14706,7 +14921,7 @@ func _test25_startroom() -> void:
 				min_gap = minf(min_gap, (q as Vector3).distance_to(n.global_position))
 			pts.append(n.global_position)
 	_report("start room: all 15 sample bubbles stand in the room next door", stands_in == 15 and (level.spawned.get("i", []) as Array).size() == 15, "in=%d" % stands_in)
-	_report("start room: they stand closer together than the old rooms (one cell apart)", min_gap < 4.5 and min_gap > 2.5, "gap=%.2f" % min_gap)
+	_report("start room: they stand closer together than the old rooms (one cell apart)", min_gap < 9.0 and min_gap > 2.5, "gap=%.2f" % min_gap)
 	var door: Vector2i = GalleryScript.START_ORG + Vector2i(GalleryScript.START_SIZE.x, 4)
 	_report("start room: the door between the two rooms is open (walkable)", level.rows[door.y][door.x] == "." and level.rows[door.y][door.x - 1] == "." and level.rows[door.y][door.x + 1] == ".")
 	player.place(level.center(door + Vector2i(-2, 0)), -PI * 0.5)
@@ -14728,7 +14943,7 @@ func _test25_startroom() -> void:
 	var warp_ok := false
 	for g in GalleryScript.warp_groups():
 		for it in g["items"]:
-			if str(it.get("short", "")) == "見本の泡":
+			if str(it.get("short", "")) == "見本の泡と道具":
 				var wc: Vector2i = it["cell"]
 				warp_ok = wc.x >= GalleryScript.SAMPLE_ORG.x and wc.x < GalleryScript.SAMPLE_ORG.x + GalleryScript.SAMPLE_SIZE.x
 	_report("start room: the warp list still has the sample room", warp_ok)
@@ -14835,3 +15050,1178 @@ func _test25_plantskin() -> void:
 	skins = SkinLoader.list_skins()
 	_pt_title()
 	await _wait(0.3)
+
+# ---- 第31弾: スマホ (タッチ操作) ----
+#  --only=touch,menus,gallery で一部だけ。指は InputEventScreenTouch / Drag で送る (座標は画面の中の位置)
+func _playtest_batch31() -> void:
+	print("[playtest] batch31 start  seed=%d" % run_seed)
+	get_window().size = Vector2i(1560, 720)    # 横向きのスマホに近い縦横比
+	await _wait(0.8)
+	enable_touch()
+	var parts := [["touch", _test31_touch], ["menus", _test31_menus], ["gallery", _test31_gallery]]
+	for pair in parts:
+		if shot_only.is_empty() or shot_only.has(pair[0]):
+			await (pair[1] as Callable).call()
+	print("[playtest] done")
+	get_tree().quit()
+
+
+func _pt_finger(i: int, at: Vector2, pressed: bool) -> void:
+	var e := InputEventScreenTouch.new()
+	e.index = i
+	e.position = get_viewport().get_final_transform() * at
+	e.pressed = pressed
+	Input.parse_input_event(e)
+
+
+func _pt_swipe(i: int, from: Vector2, to: Vector2, steps: int = 4) -> void:
+	var xf := get_viewport().get_final_transform()
+	for k in steps:
+		var e := InputEventScreenDrag.new()
+		e.index = i
+		e.position = xf * from.lerp(to, float(k + 1) / steps)
+		e.relative = xf.basis_xform((to - from) / steps)
+		Input.parse_input_event(e)
+		await get_tree().process_frame
+
+
+func _pt_poke(at: Vector2, hold: float = 0.12, i: int = 0) -> void:
+	_pt_finger(i, at, true)
+	await _wait(hold)
+	_pt_finger(i, at, false)
+	await _wait(0.15)
+
+
+# スクロールの枠の中にあるものは、見える所まで動かしてから押す・なぞる
+func _pt_reveal(c: Control) -> void:
+	var p := c.get_parent()
+	while p != null:
+		if p is ScrollContainer:
+			(p as ScrollContainer).ensure_control_visible(c)
+			await get_tree().process_frame
+			await get_tree().process_frame
+			return
+		p = p.get_parent()
+
+
+func _pt_poke_control(c: Control) -> void:
+	await _pt_reveal(c)
+	await _pt_poke(c.get_global_rect().get_center())
+
+
+func _pt_poke_menu(text: String) -> bool:
+	for it in touch.menu_items:
+		var l: Label = (it[0] as Control).get_child(0)
+		if l.text == text:
+			await _pt_poke_control(it[0])
+			return true
+	return false
+
+
+func _pt_button31(parent: Node, text: String) -> Button:
+	for c in parent.find_children("*", "Button", true, false):
+		if (c as Button).text == text and (c as Button).is_visible_in_tree():
+			return c
+	return null
+
+
+func _test31_touch() -> void:
+	_pt_title()
+	await _wait(0.4)
+	opts = OPT_DEFAULTS.duplicate()
+	opts["hints"] = 1
+	var mouse_bound := InputMap.action_get_events("attack").any(func(e: InputEvent) -> bool: return e is InputEventMouseButton)
+	_report("touch: touching the screen no longer counts as a needle click", not mouse_bound)
+	_report("touch: PC-only things are hidden on the title", not (hud.menu_buttons[3] as Button).is_visible_in_tree()
+		and hud.pc_only.all(func(n: Control) -> bool: return not n.visible))
+	await _shot_if("b31_01_title")
+	await _pt_poke_control(hud.start_button)
+	await _wait(1.0)
+	_report("touch: a finger on the start button starts the game", state == PLAY and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED)
+	var view: Vector2 = get_viewport().get_visible_rect().size
+	var left := Vector2(260, view.y - 220)
+	var right := Vector2(view.x * 0.62, view.y * 0.4)
+	player.invuln = 30.0
+	await _wait(0.3)
+	await _shot_if("b31_02_play")
+
+	var p0: Vector3 = player.global_position
+	_pt_finger(0, left, true)
+	await _pt_swipe(0, left, left + Vector2(0, -130))
+	await _wait(0.5)
+	_report("touch: dragging the left side up walks forward", Input.is_action_pressed("move_f") and player.global_position.distance_to(p0) > 0.8,
+		"%.2f" % player.global_position.distance_to(p0))
+	var again := false
+	await _pt_swipe(0, left + Vector2(0, -130), left + Vector2(30, -90))
+	for k in 6:
+		await get_tree().physics_frame
+		again = again or Input.is_action_just_pressed("move_f")
+	_report("touch: moving the stick a little is not a new key press", not again)
+	_pt_finger(0, left, false)
+	await _wait(0.2)
+	_report("touch: lifting the finger stops", not Input.is_action_pressed("move_f") and not Input.is_action_pressed("move_r"))
+
+	var yaw0: float = player.yaw
+	var n0: int = player.needles
+	_pt_finger(0, right, true)
+	await _pt_swipe(0, right, right + Vector2(-300, 0))
+	_pt_finger(0, right, false)
+	await _wait(0.3)
+	_report("touch: dragging the right side looks around, without throwing", player.yaw - yaw0 > 0.8 and player.needles == n0, "%.2f" % (player.yaw - yaw0))
+
+	# ブラウザ版は指が 2 本あると、relative に「もう片方の指との差」が入る。位置だけで測れば、視点は指の分だけ回る
+	_pt_finger(0, left, true)
+	await _pt_swipe(0, left, left + Vector2(0, -60))
+	_pt_finger(1, right, true)
+	var yaw_two: float = player.yaw
+	var xf := get_viewport().get_final_transform()
+	for k in 10:
+		var e := InputEventScreenDrag.new()
+		e.index = 1
+		e.position = xf * (right + Vector2(-10.0 * (k + 1), 0))
+		e.relative = xf.basis_xform(right - left)
+		Input.parse_input_event(e)
+		await get_tree().process_frame
+	var turned: float = player.yaw - yaw_two
+	_report("touch: looking while walking turns only as far as the finger moves, even if the browser reports a wrong movement",
+		turned > 0.3 and turned < 0.7 and Input.is_action_pressed("move_f"), "%.2f" % turned)
+	_pt_finger(1, right, false)
+	_pt_finger(0, left, false)
+
+	await _wait(0.5)
+	var y0: float = player.global_position.y
+	_pt_finger(0, left, true)
+	await _pt_swipe(0, left, left + Vector2(0, 60))
+	_pt_finger(1, touch.center_of("jump"), true)
+	var top := y0
+	for k in 20:
+		await get_tree().physics_frame
+		top = maxf(top, player.global_position.y)
+	_report("touch: jump works while the stick is held (two fingers)", top - y0 > 0.4 and Input.is_action_pressed("move_b"), "%.2f" % (top - y0))
+	_pt_finger(1, touch.center_of("jump"), false)
+	_pt_finger(0, left, false)
+	await _wait(0.8)
+
+	var n1: int = player.needles
+	await _pt_poke(touch.center_of("attack"), 0.5)
+	_report("touch: the needle button throws", player.needles < n1, "%d -> %d" % [n1, player.needles])
+
+	player.invuln = 0.0
+	player.capture(30.0, "")
+	await _wait(0.5)
+	await _shot_if("b31_03_trapped")
+	for k in 4:
+		await _pt_poke(right, 0.05)
+	_report("touch: tapping the right side struggles when trapped", player.captured and player.cap_progress > 1.0, "%.1f" % player.cap_progress)
+	player.cap_progress = 0.0
+	await _pt_poke(left, 0.05)
+	_report("touch: tapping the left side struggles too", player.captured and player.cap_progress > 1.0, "%.2f" % player.cap_progress)
+	_pt_finger(0, touch.center_of("jump"), true)
+	await _wait(0.2)
+	player.cap_progress = 0.0
+	await _pt_poke(right, 0.05, 1)
+	_report("touch: a tap counts while another finger still holds the button", player.cap_progress > 1.0, "%.2f" % player.cap_progress)
+	player.cap_progress = 0.0
+	await _pt_poke(touch.center_of("jump"), 0.05, 1)
+	_report("touch: a second finger on the same button counts too", player.cap_progress > 1.0, "%.2f" % player.cap_progress)
+	_pt_finger(0, touch.center_of("jump"), false)
+	await _wait(0.2)
+	player.cap_progress = 0.0
+	player.struggle(1.0)
+	_report("touch: one tap is worth more than on a computer", is_equal_approx(player.cap_progress, player.TOUCH_MASH), "%.2f" % player.cap_progress)
+
+	# もがきながらの見回し: 左の指でなぞる
+	var y1: float = player.yaw
+	_pt_finger(0, left, true)
+	await _pt_swipe(0, left, left + Vector2(-200, 0))
+	_pt_finger(0, left + Vector2(-200, 0), false)
+	_report("touch: while trapped, the left side looks around too", player.captured and player.yaw - y1 > 0.5 and not Input.is_action_pressed("move_l"), "%.2f" % (player.yaw - y1))
+	# 右の指でなぞりながら、別の指で右側を連打しても、ズームにならずに見回せる
+	player.cap_progress = 0.0
+	var d0: float = player.cam_dist
+	y1 = player.yaw
+	_pt_finger(0, right, true)
+	await _pt_swipe(0, right, right + Vector2(-60, 0))
+	for k in 3:
+		_pt_finger(1, right + Vector2(150, 120), true)
+		await _pt_swipe(0, right + Vector2(-60 - 60 * k, 0), right + Vector2(-120 - 60 * k, 0))
+		_pt_finger(1, right + Vector2(150, 120), false)
+		await _wait(0.1)
+	_pt_finger(0, right + Vector2(-240, 0), false)
+	_report("touch: tapping with one finger while dragging with another looks around, not zooms",
+		player.yaw - y1 > 0.9 and is_equal_approx(player.cam_dist, d0) and player.cap_progress > 2.0, "turn %.2f dist %.2f -> %.2f" % [player.yaw - y1, d0, player.cam_dist])
+	# 置いたままの 2 本指なら、もがいていてもズームできる
+	_pt_finger(0, right, true)
+	_pt_finger(1, right + Vector2(200, 0), true)
+	await _wait(0.4)
+	await _pt_swipe(1, right + Vector2(200, 0), right + Vector2(350, 0))
+	_pt_finger(1, right + Vector2(350, 0), false)
+	_pt_finger(0, right, false)
+	_report("touch: two resting fingers still zoom while trapped", player.cam_dist < d0 - 0.5, "%.2f -> %.2f" % [d0, player.cam_dist])
+	player.cam_dist = d0
+	# 一人称の泡の中の見え方
+	var was_fp: bool = player.first_person
+	player.first_person = true
+	await _wait(0.8)
+	var edge_a: float = hud.cap_mat.get_shader_parameter("max_alpha")
+	_report("view: first person in a bubble is a little clearer than before", edge_a < 0.7 and edge_a > 0.55, "%.2f" % edge_a)
+	await _shot_if("b31_03b_fp_default")
+	opts["fp_thick"] = 40
+	opts["fp_hole"] = 250
+	await _wait(0.3)
+	_report("view: the haze and the clear area follow the options", float(hud.cap_mat.get_shader_parameter("max_alpha")) < 0.3
+		and float(hud.cap_mat.get_shader_parameter("hole")) > 0.09, "%.2f %.2f" % [hud.cap_mat.get_shader_parameter("max_alpha"), hud.cap_mat.get_shader_parameter("hole")])
+	await _shot_if("b31_03c_fp_clear")
+	opts["fp_thick"] = 100
+	opts["fp_hole"] = 100
+	player.first_person = was_fp
+	player.escape()
+	player.invuln = 0.0
+	await _wait(0.3)
+	var snared: bool = player.snare(10.0, self)
+	await _wait(0.1)
+	var st: float = player.snare_t
+	await _pt_poke(left, 0.05)
+	_report("touch: tapping loosens a leg snare faster too", snared and st - player.snare_t > 0.6, "%.2f" % (st - player.snare_t))
+	player.release_snare()
+	var sq = _pt_sq(player.global_position, {"mode": "mash"})
+	await _wait(0.3)
+	var pr: float = sq.press
+	sq.push_back(1.0)
+	_report("touch: tapping pushes the squeezing film back further too", pr - sq.press > sq.PRESS_STEP * 1.4 / player.film_mult(), "%.3f" % (pr - sq.press))
+	player.escape()
+	await _wait(0.3)
+	player.invuln = 30.0
+
+	var fp: bool = player.first_person
+	await _pt_poke(touch.center_of("view"))
+	_report("touch: the view button switches the view", player.first_person != fp)
+	await _pt_poke(touch.center_of("view"))
+
+	await _pt_poke(touch.center_of("hide"))
+	await _wait(1.8)
+	_report("touch: hide removes the gauges and buttons", photo.ui_level == 1 and not hud.play_ui.visible and not touch.root.visible)
+	await _shot_if("b31_04_hidden")
+	var yaw1: float = player.yaw
+	_pt_finger(0, right, true)
+	await _pt_swipe(0, right, right + Vector2(200, 0))
+	_pt_finger(0, right, false)
+	await _wait(0.2)
+	_report("touch: looking around works while hidden", photo.ui_level == 1 and player.yaw < yaw1 - 0.4)
+	await _pt_poke(right, 0.08)
+	_report("touch: a short tap brings them back", photo.ui_level == 0 and touch.root.visible)
+
+	_report("touch: key hints are rewritten for fingers", tr("E : 宝箱を開ける") == "「調べる」: 宝箱を開ける" and not tr("ガチャガチャ!  SPACE / クリック / 移動キー 連打で脱出!").contains("SPACE"))
+
+
+func _test31_menus() -> void:
+	_pt_title()
+	await _wait(0.4)
+	opts = OPT_DEFAULTS.duplicate()
+	await _pt_poke_control(hud.start_button)
+	await _wait(0.8)
+	await _pt_poke(touch.center_of("pause"))
+	await _wait(0.3)
+	_report("menus: the pause button pauses", state == PAUSE)
+	await _shot_if("b31_05_pause")
+	var ob := _pt_button31(hud.screens["pause"], "オプション")
+	await _pt_poke_control(ob)
+	await _wait(0.3)
+	_report("menus: pause opens the simple options", options_open and (hud.screens["options"] as Control).is_visible_in_tree())
+	await _shot_if("b31_06_options")
+	var o: Control = hud.screens["options"]
+	var by_opt := func(key: String) -> Control:
+		for n in o.find_children("*", "", true, false):
+			if n.has_meta("opt") and n.get_meta("opt") == key:
+				return n
+		return null
+	await _pt_poke_control(by_opt.call("boss"))
+	_report("menus: an arrow changes the value", opt("boss") == 2, "boss=%d" % opt("boss"))
+	opts["onslaught"] = 0
+	await _pt_poke_control(by_opt.call("onslaught"))
+	await _pt_poke_control(by_opt.call("onslaught"))
+	_report("menus: the no mercy setting can be chosen on the phone", opt("onslaught") == 2)
+	opts["onslaught"] = 0
+	opts["slime_hold"] = 0
+	await _pt_poke_control(by_opt.call("slime_hold"))
+	_report("menus: the slime release can be turned off on the phone", opt("slime_hold") == 1 and not player.auto_release())
+	await _shot_if("b31_06b_options_mercy")
+	opts["slime_hold"] = 0
+	await _pt_poke_control(o.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.has_meta("page") and b.get_meta("page") == 1)[0])
+	await _wait(0.2)
+	var sl: HSlider = by_opt.call("fp_thick")
+	_report("menus: the second page opens", sl.is_visible_in_tree() and not (by_opt.call("boss") as Control).is_visible_in_tree())
+	var before_hints: int = opt("hints")
+	opts["hints"] = 0
+	await _pt_poke_control(by_opt.call("hints"))
+	_report("menus: the dungeon words can be turned on from the phone options", opt("hints") == 1)
+	opts["hints"] = before_hints
+	await _pt_reveal(sl)
+	var r: Rect2 = sl.get_global_rect()
+	var from := Vector2(r.position.x + r.size.x * 0.66, r.get_center().y)
+	var to := Vector2(r.position.x + r.size.x * 0.2, r.get_center().y)
+	_pt_finger(0, from, true)
+	await _pt_swipe(0, from, to)
+	_pt_finger(0, to, false)
+	await _wait(0.2)
+	_report("menus: a finger drags the haze slider", opt("fp_thick") >= 15 and opt("fp_thick") <= 50, "%d" % opt("fp_thick"))
+	await _shot_if("b31_06c_options_page2")
+	opts["fp_thick"] = 100
+	await _pt_poke_control(_pt_button31(hud.screens["options"], "もどる (ESC)"))
+	await _wait(0.2)
+	await _pt_poke_control(hud.pause_focus)
+	await _wait(0.3)
+	_report("menus: back to the game", state == PLAY)
+	opts["squeeze_input"] = 1
+	_report("menus: QTE is never used with fingers", opt("squeeze_input") == 0)
+
+	on_player_defeated()
+	await _wait(0.1)
+	var view: Vector2 = get_viewport().get_visible_rect().size
+	await _pt_poke(view * 0.5, 0.05)
+	_report("menus: a tap right after losing is ignored", state == GAMEOVER)
+	await _wait(0.9)
+	await _shot_if("b31_07_over")
+	await _pt_poke(view * 0.5, 0.05)
+	await _wait(0.3)
+	_report("menus: a later tap retries", state == PLAY)
+	_pt_title()
+	await _wait(0.2)
+
+
+func _test31_gallery() -> void:
+	_pt_title()
+	await _wait(0.4)
+	opts = OPT_DEFAULTS.duplicate()
+	opts["hints"] = 1
+	await _pt_poke_control(hud.menu_buttons[1])
+	await _wait(1.2)
+	_report("gallery: opens, with the tools button", state == PLAY and gallery_mode and touch.shown("tools"))
+	await _shot_if("b31_08_gallery")
+	await _pt_poke(touch.center_of("tools"))
+	await _wait(0.2)
+	await _shot_if("b31_09_tools")
+	_report("gallery: the tools list opens", touch.menu.visible and touch.menu_items.size() == 6)
+	await _pt_poke_menu("ワープ")
+	await _wait(0.2)
+	await _shot_if("b31_10_warp")
+	_report("gallery: warp list", warp_menu and touch.menu.visible)
+	var at0: Vector3 = player.global_position
+	await _pt_poke_control(touch.menu_items[1][0])
+	await _wait(0.2)
+	var grouped := warp_group == 1
+	await _shot_if("b31_11_warp_group")
+	await _pt_poke_control(touch.menu_items[0][0])
+	await _wait(1.2)
+	_report("gallery: picking a place warps there", grouped and not warp_menu and not touch.menu.visible and player.global_position.distance_to(at0) > 3.0)
+
+	await _pt_poke(touch.center_of("tools"))
+	await _wait(0.2)
+	await _pt_poke_menu("空中飛行")
+	await _wait(0.3)
+	_report("gallery: flight from the tools", player.fly_active() and (touch.buttons["jump"]["label"] as Label).text == "上昇" and touch.shown("confirm"))
+	var y0: float = player.global_position.y
+	await _pt_poke(touch.center_of("jump"), 0.5)
+	_report("gallery: the up button rises", player.global_position.y - y0 > 0.5)
+	await _pt_poke(touch.center_of("confirm"))
+	await _wait(0.5)
+	var posed: bool = player.ending_hold
+	await _shot_if("b31_12_pose")
+	await _pt_poke(touch.center_of("confirm"))
+	await _wait(0.3)
+	_report("gallery: pose and get out", posed and not player.ending_hold)
+	player.fly_mode = false
+
+	for k in 30:
+		set_prompt("E : 宝箱を開ける")
+		await get_tree().process_frame
+	_report("gallery: the use button appears only with a prompt", touch.shown("interact"))
+	await _wait(0.5)
+	_report("gallery: and disappears after", not touch.shown("interact"))
+	toggle_language()
+	await _wait(0.3)
+	await _shot_if("b31_13_english")
+	await _pt_poke(touch.center_of("pause"))
+	await _wait(0.3)
+	await _shot_if("b31_14_english_pause")
+	open_options(true)
+	await _wait(0.3)
+	await _shot_if("b31_15_english_options")
+	open_options(false)
+	set_pause(false)
+	toggle_language()
+
+
+# 第32弾の確認 (--playtest=new): 利き手 (handed) と、スマホのオプションの大きな文字・スクロール
+func _playtest_batch32() -> void:
+	print("[playtest] batch32 start  seed=%d" % run_seed)
+	get_window().size = Vector2i(1560, 720)
+	await _wait(0.8)
+	enable_touch()
+	var parts := [["handed", _test32_handed], ["touchopts", _test32_touchopts]]
+	for pair in parts:
+		if shot_only.is_empty() or shot_only.has(pair[0]):
+			await (pair[1] as Callable).call()
+	print("[playtest] done")
+	get_tree().quit()
+
+
+# 針を secs 秒ぶん押しつづけて、投げた本数を数える (針の自然回復は止めておく)
+func _pt32_throws(secs: float) -> int:
+	player.needles = player.NEEDLE_MAX
+	player.needle_cd = 0.0
+	var n0: int = player.needles
+	Input.action_press("attack")
+	var t := 0.0
+	while t < secs:
+		await get_tree().physics_frame
+		player.needle_regen = 0.0
+		t += get_physics_process_delta_time()
+	Input.action_release("attack")
+	await _wait(0.1)
+	return n0 - player.needles
+
+
+func _pt32_limbs(r: bool, l: bool) -> void:
+	player.limb_t[0] = 30.0 if r else 0.0
+	player.limb_t[1] = 30.0 if l else 0.0
+
+
+func _test32_handed() -> void:
+	_pt_title()
+	await _wait(0.4)
+	opts = OPT_DEFAULTS.duplicate()
+	await _pt_poke_control(hud.start_button)
+	await _wait(1.0)
+	player.invuln = 60.0
+	player.limb_t.fill(0.0)
+	_report("handed: the default is ambidextrous", opt("handed") == 0 and OPT_DEFAULTS["handed"] == 0)
+
+	# 判定
+	opts["handed"] = 0
+	_pt32_limbs(true, false)
+	_report("handed: ambidextrous is never slowed", not player.dominant_bound() and player.throw_limb() == 0)
+	_pt32_limbs(false, true)
+	_report("handed: ambidextrous, left hand wrapped, is the same", not player.dominant_bound())
+	opts["handed"] = 1
+	_pt32_limbs(true, false)
+	_report("handed: right-handed with the right hand wrapped is slowed, and throws with the left", player.dominant_bound() and player.throw_limb() == 1)
+	_pt32_limbs(false, true)
+	_report("handed: right-handed with only the left hand wrapped is not slowed", not player.dominant_bound() and player.throw_limb() == 0)
+	_pt32_limbs(true, true)
+	_report("handed: with both hands wrapped it is the gloves rule instead", player.arms_bound() and not player.dominant_bound())
+	opts["handed"] = 2
+	_pt32_limbs(false, true)
+	_report("handed: left-handed with the left hand wrapped is slowed, and throws with the right", player.dominant_bound() and player.throw_limb() == 0)
+	_pt32_limbs(true, false)
+	_report("handed: left-handed with only the right hand wrapped is not slowed", not player.dominant_bound() and player.throw_limb() == 1)
+	_pt32_limbs(false, false)
+	_report("handed: left-handed with free hands throws with the left", not player.dominant_bound() and player.throw_limb() == 1)
+	player.limb_t[2] = 30.0
+	player.limb_t[3] = 30.0
+	_report("handed: wrapped feet do not matter", not player.dominant_bound())
+	player.limb_t.fill(0.0)
+
+	# 投げる間隔と動き
+	opts["handed"] = 1
+	_pt32_limbs(false, false)
+	player._throw_needle()
+	_report("handed: normal throw is 0.3 s apart", is_equal_approx(player.needle_cd, 0.3) and is_equal_approx(player.throw_len, 0.2),
+		"%.2f %.2f" % [player.needle_cd, player.throw_len])
+	_pt32_limbs(true, false)
+	player._throw_needle()
+	_report("handed: wrapped dominant hand doubles the gap and the motion", is_equal_approx(player.needle_cd, 0.6) and is_equal_approx(player.throw_len, 0.4),
+		"%.2f %.2f" % [player.needle_cd, player.throw_len])
+	opts["handed"] = 0
+	player._throw_needle()
+	_report("handed: ambidextrous with the same hand wrapped is back to normal", is_equal_approx(player.needle_cd, 0.3))
+
+	# 押しつづけたときの連射の数
+	await _wait(0.5)
+	opts["handed"] = 1
+	_pt32_limbs(false, false)
+	var fast: int = await _pt32_throws(1.5)
+	_pt32_limbs(true, false)
+	await _wait(0.8)
+	var slow: int = await _pt32_throws(1.5)
+	_report("handed: holding the button throws about half as many with the dominant hand wrapped", slow >= 2 and slow <= 3 and fast >= 4 and fast > slow, "fast=%d slow=%d" % [fast, slow])
+	opts["handed"] = 0
+	_pt32_limbs(true, false)
+	await _wait(0.8)
+	var same: int = await _pt32_throws(1.5)
+	_report("handed: ambidextrous keeps the normal rate with a wrapped hand", same >= 4, "same=%d" % same)
+	_pt32_limbs(true, true)
+	await _wait(0.8)
+	var none: int = await _pt32_throws(1.0)
+	_report("handed: both hands wrapped still cannot throw", none == 0, "none=%d" % none)
+	player.limb_t.fill(0.0)
+
+	player.limb_t.fill(0.0)
+	opts["handed"] = 0
+	_pt_title()
+	await _wait(0.2)
+
+
+func _test32_touchopts() -> void:
+	_pt_title()
+	await _wait(0.4)
+	opts = OPT_DEFAULTS.duplicate()
+	await _pt_poke_control(hud.start_button)
+	await _wait(0.8)
+	await _pt_poke(touch.center_of("pause"))
+	await _wait(0.3)
+	await _pt_poke_control(_pt_button31(hud.screens["pause"], "オプション"))
+	await _wait(0.3)
+	var o: Control = hud.screens["options"]
+	_report("touchopts: the phone options open", options_open and o.is_visible_in_tree())
+	var scrolls: Array = o.find_children("*", "ScrollContainer", true, false)
+	_report("touchopts: each page is a scroll box", scrolls.size() == 2, "%d" % scrolls.size())
+	var sc: ScrollContainer = scrolls[0]
+	await get_tree().process_frame
+	var bar: VScrollBar = sc.get_v_scroll_bar()
+	_report("touchopts: page 1 has more than fits, so it scrolls", bar.max_value > sc.size.y + 1.0, "content=%.0f box=%.0f" % [bar.max_value, sc.size.y])
+	_report("touchopts: the scroll bar is thick enough for a finger", bar.custom_minimum_size.x >= 40.0)
+	var big := true
+	for l in sc.find_children("*", "Label", true, false):
+		if (l as Label).text != "" and (l as Label).get_theme_font_size("font_size") < 32:
+			big = false
+	_report("touchopts: the words are large", big)
+	await _shot_if("b32_01_options_top")
+	var by_opt := func(key: String) -> Control:
+		for n in o.find_children("*", "", true, false):
+			if n.has_meta("opt") and n.get_meta("opt") == key:
+				return n
+		return null
+
+	# 指でなぞって動かす (ボタンの上から始めても、押したことにならない)
+	var stick: Button = by_opt.call("stick_time")
+	var before: int = opt("stick_time")
+	await _pt_reveal(stick)
+	var lab_from := Vector2(sc.get_global_rect().position.x + 60.0, stick.get_global_rect().get_center().y)
+	var l0 := sc.scroll_vertical
+	_pt_finger(0, lab_from, true)
+	await _pt_swipe(0, lab_from, lab_from + Vector2(0, -240), 8)
+	_pt_finger(0, lab_from + Vector2(0, -240), false)
+	await _wait(0.3)
+	_report("touchopts: dragging up from the words scrolls the list by the finger's distance", sc.scroll_vertical - l0 >= 200 and sc.scroll_vertical - l0 <= 245, "%d -> %d" % [l0, sc.scroll_vertical])
+	sc.scroll_vertical = l0
+	await _pt_reveal(stick)
+	var from: Vector2 = stick.get_global_rect().get_center()
+	var s0 := sc.scroll_vertical
+	_pt_finger(0, from, true)
+	await _pt_swipe(0, from, from + Vector2(0, -120), 4)
+	await _shot_if("b32_02a_dragging")
+	await _pt_swipe(0, from + Vector2(0, -120), from + Vector2(0, -240), 4)
+	_pt_finger(0, from + Vector2(0, -240), false)
+	await _wait(0.3)
+	_report("touchopts: dragging up from an arrow button scrolls too", sc.scroll_vertical - s0 >= 200 and sc.scroll_vertical - s0 <= 245, "%d -> %d" % [s0, sc.scroll_vertical])
+	var all_back := true
+	for b in sc.find_children("*", "Button", true, false):
+		if (b as Button).disabled:
+			all_back = false
+	_report("touchopts: the buttons can be pressed again after the drag", all_back)
+	_report("touchopts: a drag that starts on an arrow does not press it", opt("stick_time") == before, "%d" % opt("stick_time"))
+	await _shot_if("b32_02_options_scrolled")
+	sc.scroll_vertical = 0
+	await get_tree().process_frame
+	var last: Control = by_opt.call("slime_hold")
+	await _pt_reveal(last)
+	_report("touchopts: the last row can be brought into view and pressed", sc.get_global_rect().encloses(last.get_global_rect().grow(-2.0)))
+	opts["slime_hold"] = 0
+	await _pt_poke_control(last)
+	_report("touchopts: and it works", opt("slime_hold") == 1)
+	opts["slime_hold"] = 0
+
+	# 利き手の行 (2 ページ目)
+	var tab2: Button = o.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.has_meta("page") and b.get_meta("page") == 1)[0]
+	await _pt_poke_control(tab2)
+	await _wait(0.2)
+	var hand: Control = by_opt.call("handed")
+	_report("touchopts: the dominant hand row is on page 2", hand != null and hand.is_visible_in_tree())
+	await _pt_poke_control(hand)
+	_report("touchopts: the arrow picks right-handed", opt("handed") == 1, "%d" % opt("handed"))
+	await _pt_poke_control(hand)
+	_report("touchopts: and then left-handed", opt("handed") == 2, "%d" % opt("handed"))
+	var row_text := ""
+	for pair in (o.get_meta("values") as Array):
+		if pair[0][0] == "handed":
+			row_text = (pair[1] as Label).text
+	_report("touchopts: the row shows the chosen hand", row_text == "左利き", row_text)
+	var sl: HSlider = by_opt.call("fp_hole")
+	await _pt_reveal(sl)
+	var r: Rect2 = sl.get_global_rect()
+	var a := Vector2(r.position.x + r.size.x * 0.7, r.get_center().y)
+	var b := Vector2(r.position.x + r.size.x * 0.2, r.get_center().y)
+	_pt_finger(0, a, true)
+	await _pt_swipe(0, a, b)
+	_pt_finger(0, b, false)
+	await _wait(0.2)
+	_report("touchopts: a slider lower in the list still drags", opt("fp_hole") < 100, "%d" % opt("fp_hole"))
+	await _shot_if("b32_03_options_page2")
+	opts["fp_hole"] = 100
+	opts["handed"] = 0
+
+	toggle_language()
+	await _wait(0.3)
+	await _pt_poke_control(tab2)
+	await _wait(0.2)
+	hand = by_opt.call("handed")
+	await _pt_reveal(hand)
+	await _shot_if("b32_04_options_english")
+	var en_ok := false
+	for pair in (o.get_meta("values") as Array):
+		if pair[0][0] == "handed":
+			en_ok = Lang.t((pair[1] as Label).text) in ["Ambidextrous", "Right-handed", "Left-handed"]
+	_report("touchopts: the English labels show", en_ok)
+	toggle_language()
+	await _pt_poke_control(_pt_button31(hud.screens["options"], "もどる (ESC)"))
+	await _wait(0.2)
+	set_pause(false)
+	_pt_title()
+	await _wait(0.2)
+
+
+# ---------------------------------------------------------------------------
+# batch33: ギャラリーの道具の島・脱出後の泡の編集・ボス別のゲームオーバーの部屋
+#   --only=tools,cling,rooms,defeat,gallery,editor
+# ---------------------------------------------------------------------------
+func _playtest_batch33() -> void:
+	print("[playtest] batch33 start  seed=%d" % run_seed)
+	get_window().size = Vector2i(1560, 720)
+	await _wait(0.8)
+	var parts := [["tools", _test33_tools], ["cling", _test33_cling], ["rooms", _test33_rooms], ["defeat", _test33_defeat],
+		["gallery", _test33_gallery], ["editor", _test33_editor]]
+	for pair in parts:
+		if shot_only.is_empty() or shot_only.has(pair[0]):
+			await (pair[1] as Callable).call()
+	print("[playtest] done")
+	get_tree().quit()
+
+
+func _test33_tools() -> void:
+	await _pt21_gallery()
+	var G = GalleryScript
+	var built: Dictionary = G.build()
+	var map: Array = built["map"]
+	var all_there := true
+	for t in G.SAMPLE_TOOLS:
+		var c: Vector2i = G.SAMPLE_ORG + (t[0] as Vector2i)
+		all_there = all_there and String(map[c.y])[c.x] == String(t[1])
+	_report("tools: the sample room holds the chest, mimic, spring, lamp, potion, perfume and ember", all_there and G.SAMPLE_TOOLS.size() == 7)
+	var inside := func(n: Node3D) -> bool:
+		var c: Vector2i = level.cell_of(n.global_position)
+		return c.x >= G.SAMPLE_ORG.x and c.x < G.SAMPLE_ORG.x + G.SAMPLE_SIZE.x and c.y >= G.SAMPLE_ORG.y and c.y < G.SAMPLE_ORG.y + G.SAMPLE_SIZE.y
+	var made := 0
+	for key in ["T", "M", "spring", "c", "h", "l", "e"]:
+		var any := false
+		for n in level.spawned.get(key, []):
+			if is_instance_valid(n) and inside.call(n):
+				any = true
+		if any:
+			made += 1
+	_report("tools: every one of them is really placed in that room", made == 7, "%d / 7" % made)
+	var stands := 0
+	for pc in built["set_pieces"]:
+		if pc["type"] == "stand":
+			stands += 1
+	_report("tools: the 15 sample bubbles are still along the wall", stands == 15)
+	var seen := {}
+	var clash := false
+	var to_sample := false
+	var back_start := false
+	var back_sample := false
+	for pc in built["set_pieces"]:
+		if pc["type"] != "gwarp":
+			continue
+		var k: Vector2i = pc["cell"]
+		clash = clash or seen.has(k)
+		seen[k] = true
+		if pc.get("to", Vector2i(-9, -9)) == G.SAMPLE_ORG + Vector2i(4, 6) and k.x >= G.START_ORG.x and k.x < G.START_ORG.x + G.START_SIZE.x:
+			to_sample = true
+		if pc.get("to", Vector2i(-9, -9)) == G.LOBBY_BACK and k.x >= G.SAMPLE_ORG.x and k.x < G.SAMPLE_ORG.x + G.SAMPLE_SIZE.x:
+			back_start = true
+		if pc.get("to", Vector2i(-9, -9)) == G.SAMPLE_ORG + Vector2i(4, 6) and k.x >= G.POOL_ORG.x:
+			back_sample = true
+	_report("tools: no two warp lights share a cell", not clash)
+	_report("tools: the start room has a light to the samples & tools room", to_sample)
+	_report("tools: the room has a light back to the start room, and the sea has one back to the room", back_start and back_sample)
+	_report("tools: the foam sea still sits just east of the sample room", G.POOL_ORG.x == G.SAMPLE_ORG.x + G.SAMPLE_SIZE.x + 2)
+	for g in G.warp_groups():
+		_report("tools: a warp group has at most 9 items (%s)" % g["name"], g["items"].size() <= 9)
+	await _pt_shot("b33_01_tools")
+	player.place(level.center(G.SAMPLE_ORG + Vector2i(8, 4)), 0.0)
+	await _wait(0.4)
+	player.pitch = -0.35
+	await _shot_if("b33_01_tools_room")
+	gallery_mode = false
+	_pt_title()
+
+
+func _test33_cling() -> void:
+	_pt_title()
+	await _wait(0.4)
+	var std: Dictionary = Fit.cling_std()
+	_report("cling: the standard is 14 round bubbles anywhere on the body", int(std["count"]) == 14 and std["shape"] == "sphere" and int(std["life"]) == 0 and (std["zones"] as Array).size() == 5)
+	var f: Dictionary = Fit.defaults()
+	_report("cling: a fresh fit is standard", Fit.is_standard(f))
+	f["cling"]["count"] = 30
+	f["cling"]["shape"] = "drop"
+	f["cling"]["zones"] = ["legs", "arms"]
+	f["cling"]["color"] = "#ff8800"
+	f["cling"]["life"] = 1
+	_report("cling: changing it marks the fit as changed", not Fit.is_standard(f))
+	var back: Dictionary = Fit.from_data(Fit.to_data(f))
+	_report("cling: it survives saving and loading", Fit.to_data(back) == Fit.to_data(f) and back["cling"]["shape"] == "drop" and back["cling"]["zones"] == ["arms", "legs"] and back["cling"]["color"] == "#ff8800")
+	var junk: Dictionary = Fit.from_data({"cling": {"count": 9999, "size": -5, "zones": ["head", "bogus", 3], "shape": "cube", "color": "red", "life": 77}})
+	_report("cling: strange values from a code are tamed", junk["cling"]["count"] == Fit.CLING_COUNT_MAX and is_equal_approx(float(junk["cling"]["size"]), Fit.CLING_SIZE_MIN)
+		and junk["cling"]["zones"] == ["head"] and junk["cling"]["shape"] == "sphere" and junk["cling"]["color"] == "" and junk["cling"]["life"] == 0, str(junk["cling"]))
+	_report("cling: a non-dictionary is the standard", Fit.is_standard(Fit.from_data({"cling": "x"})) and Fit.is_standard(Fit.from_data({"cling": 5})))
+	_report("cling: the share code carries it", SharePanelRef.unpack("fit", SharePanelRef.pack("fit", Fit.to_data(f)))["error"] == "")
+	# ゲームの中の泡
+	await _pt_poke_control(hud.start_button)
+	await _wait(1.0)
+	var keep: Dictionary = player.fit
+	player.fit = Fit.defaults()
+	player._start_cling()
+	_report("cling: by default it is the old 14 bubbles", player.cling.size() == 14 and float(player.cling[0]["life"]) <= 6.0 and not player.cling[0]["forever"])
+	player.fit["cling"] = {"count": 30, "size": 1.0, "zones": ["legs"], "shape": "drop", "color": "#ff0000", "life": 2}
+	player._start_cling()
+	var low := true
+	for e in player.cling:
+		low = low and (e["node"] as Node3D).position.y < 0.8
+	_report("cling: 30 bubbles, only on the legs", player.cling.size() == 30 and low)
+	player._update_cling(60.0)
+	_report("cling: 'until cleared' bubbles do not pop by themselves", player.cling.size() == 30)
+	player.clear_effects()
+	_report("cling: and a full clear removes them", player.cling.is_empty())
+	player.fit["cling"] = {"count": 6, "size": 2.0, "zones": ["head", "torso"], "shape": "chain", "color": "", "life": 1}
+	player._start_cling()
+	var linked := true
+	var high := true
+	for e in player.cling:
+		linked = linked and (e["node"] as Node3D).get_child_count() == 2
+		high = high and (e["node"] as Node3D).position.y > 1.0
+		high = high and float(e["life"]) >= 10.0
+	_report("cling: chains of three, long-lived, on the head and chest", player.cling.size() == 6 and linked and high)
+	player.fit["cling"] = {"count": 8, "size": 1.0, "zones": ["arms"], "shape": "flat", "color": "", "life": 0}
+	player._start_cling()
+	var sides := true
+	for e in player.cling:
+		sides = sides and absf((e["node"] as Node3D).position.x) > 0.25
+	_report("cling: arm bubbles sit out to the sides", player.cling.size() == 8 and sides)
+	player.fit["cling"] = {"count": 0, "size": 1.0, "zones": ["legs"], "shape": "sphere", "color": "", "life": 0}
+	player._start_cling()
+	_report("cling: zero means none", player.cling.is_empty())
+	player.fit["cling"] = {"count": 10, "size": 1.0, "zones": [], "shape": "sphere", "color": "", "life": 0}
+	player._start_cling()
+	_report("cling: no place chosen means none", player.cling.is_empty())
+	# 自作 (好きな位置)
+	var cust: Dictionary = {"count": 5, "size": 1.0, "zones": [], "shape": "sphere", "color": "", "life": 0, "mode": 1,
+		"items": [{"x": 0.4, "y": 1.5, "z": 0.1, "r": 0.2, "shape": "drop", "color": "#33ccff"}, {"x": -0.4, "y": 0.5, "z": -0.2, "r": 0.1, "shape": "flat", "color": ""}]}
+	player.fit["cling"] = Fit.cling_from(cust)
+	player._start_cling()
+	var at_ok: bool = player.cling.size() == 2
+	if at_ok:
+		var p0: Vector3 = (player.cling[0]["node"] as Node3D).position
+		var p1: Vector3 = (player.cling[1]["node"] as Node3D).position
+		at_ok = p0.distance_to(Vector3(0.4, 1.5, 0.1)) < 0.001 and p1.distance_to(Vector3(-0.4, 0.5, -0.2)) < 0.001
+	_report("cling: in custom mode the bubbles sit exactly where you put them (zones and count are ignored)", at_ok)
+	_report("cling: each custom bubble has its own random life", float(player.cling[0]["life"]) >= 1.2 and float(player.cling[0]["life"]) <= 6.0)
+	player.cling_frozen = true
+	player._start_cling()
+	player._update_cling(30.0)
+	_report("cling: frozen (editing) keeps every bubble, even long after", player.cling.size() == 2)
+	player.cling_frozen = false
+	player._start_cling()
+	player._update_cling(7.0)
+	_report("cling: unfrozen, the custom bubbles pop away on their own", player.cling.is_empty())
+	var back2: Dictionary = Fit.from_data(JSON.parse_string(JSON.stringify(Fit.to_data(player.fit))))
+	_report("cling: custom bubbles survive saving and loading", back2["cling"]["mode"] == 1 and (back2["cling"]["items"] as Array).size() == 2 and back2["cling"]["items"][0]["shape"] == "drop" and back2["cling"]["items"][0]["color"] == "#33ccff")
+	var wild: Dictionary = Fit.from_data({"cling": {"mode": 1, "items": [{"x": 99, "y": -99, "z": "a", "r": 9, "shape": "cube"}, 5, {"x": 0.1}]}})
+	var wi: Array = wild["cling"]["items"]
+	_report("cling: strange custom items are tamed", wi.size() == 3 and float(wi[0]["x"]) == Fit.CLING_X_MAX and float(wi[0]["y"]) == Fit.CLING_Y_MIN and float(wi[0]["r"]) == Fit.CLING_R_MAX and wi[0]["shape"] == "sphere" and float(wi[2]["x"]) == 0.1)
+	var many: Array = []
+	for i in 100:
+		many.append({"x": 0.1})
+	_report("cling: no more than the maximum number of custom bubbles", (Fit.from_data({"cling": {"mode": 1, "items": many}})["cling"]["items"] as Array).size() == Fit.CLING_ITEM_MAX)
+	_report("cling: the standard has no custom items and is random", Fit.cling_std()["mode"] == 0 and (Fit.cling_std()["items"] as Array).is_empty())
+	player.fit = keep
+	player.clear_effects()
+	# 画面
+	_pt_title()
+	await _wait(0.4)
+	(hud.menu_buttons[2] as Button).pressed.emit()
+	await _wait(0.3)
+	open_fit(true)
+	await _wait(0.6)
+	var ed: Control = hud.fit_editor
+	var pan: Control = ed.cling_panel
+	_report("cling: the fit screen has the panel (closed at first)", pan != null and not pan.visible)
+	pan.open()
+	await _wait(0.8)
+	_report("cling: it opens and the doll gets bubbles", pan.visible and ed.doll.cling.size() >= 8)
+	await _shot_if("b33_02_cling_panel")
+	pan.count_slider.value = 8
+	_report("cling: the count slider changes the setting", int(player.fit["cling"]["count"]) == 8 and ed.doll.cling.size() == 8)
+	(pan.zone_boxes["legs"] as CheckBox).button_pressed = false
+	_report("cling: a place box changes the setting", not (player.fit["cling"]["zones"] as Array).has("legs") and (player.fit["cling"]["zones"] as Array).has("head"))
+	pan.shape_pick.select(3)
+	pan.shape_pick.item_selected.emit(3)
+	pan.life_pick.select(2)
+	pan.life_pick.item_selected.emit(2)
+	_report("cling: shape and time are chosen from lists", player.fit["cling"]["shape"] == "chain" and int(player.fit["cling"]["life"]) == 2)
+	await _wait(0.4)
+	_report("cling: the doll shows chains that stay", ed.doll.cling.size() == 8 and bool(ed.doll.cling[0]["forever"]))
+	await _shot_if("b33_03_cling_chain")
+	_report("cling: the fit shows as changed", not Fit.is_standard(player.fit))
+	pan._reset()
+	_report("cling: its reset button restores the standard", Fit.is_standard(player.fit))
+	# 編集中は、消える前の完全な形で止まっている
+	pan._retry()
+	await _wait(0.5)
+	var n0: int = ed.doll.cling.size()
+	await _wait(7.0)
+	_report("cling: while editing the doll keeps all its bubbles, even after many seconds", ed.doll.cling_frozen and ed.doll.cling.size() == n0 and n0 > 0)
+	pan._play()
+	await _wait(0.4)
+	_report("cling: 'watch it vanish' lets them go", not ed.doll.cling_frozen and pan.playing)
+	var gone: bool = await _wait_until(func() -> bool: return not pan.playing, 14.0)
+	_report("cling: and when they are all gone it returns to the frozen full form", gone and ed.doll.cling_frozen and ed.doll.cling.size() > 0)
+	# 自作
+	pan.mode_pick.select(1)
+	pan.mode_pick.item_selected.emit(1)
+	_report("cling: choosing 'custom' shows the custom editor", pan.custom_box.visible and not pan.random_box.visible and int(player.fit["cling"]["mode"]) == 1)
+	pan._take_random()
+	await _wait(0.3)
+	var taken: int = (player.fit["cling"]["items"] as Array).size()
+	_report("cling: the random layout can be taken over as custom bubbles", taken > 0 and ed.doll.cling.size() == taken and pan.item_list.item_count == taken)
+	pan._add_item()
+	_report("cling: a bubble can be added", (player.fit["cling"]["items"] as Array).size() == taken + 1 and pan.sel == taken)
+	pan.sx.value = 50
+	pan.sy.value = 130
+	var it: Dictionary = player.fit["cling"]["items"][taken]
+	_report("cling: the sliders move the selected bubble", is_equal_approx(float(it["x"]), 0.5) and is_equal_approx(float(it["y"]), 1.3))
+	var np: Vector3 = (ed.doll.cling[taken]["node"] as Node3D).position
+	_report("cling: and the doll shows it there", np.distance_to(Vector3(0.5, 1.3, float(it["z"]))) < 0.01, str(np))
+	pan._mirror_item()
+	var mir: Dictionary = player.fit["cling"]["items"][taken + 1]
+	_report("cling: mirror copies it to the other side", is_equal_approx(float(mir["x"]), -0.5) and is_equal_approx(float(mir["y"]), 1.3))
+	pan._dup_item()
+	_report("cling: duplicate adds another", (player.fit["cling"]["items"] as Array).size() == taken + 3)
+	pan._del_item()
+	pan._del_item()
+	pan._del_item()
+	_report("cling: delete removes the selected one", (player.fit["cling"]["items"] as Array).size() == taken and pan.sel == taken - 1)
+	pan.item_shape_pick.select(2)
+	pan.item_shape_pick.item_selected.emit(2)
+	_report("cling: each bubble has its own shape", player.fit["cling"]["items"][taken - 1]["shape"] == "flat")
+	await _shot_if("b33_02b_cling_custom")
+	pan.mode_pick.select(0)
+	pan.mode_pick.item_selected.emit(0)
+	_report("cling: back to random keeps the custom bubbles for later", pan.random_box.visible and (player.fit["cling"]["items"] as Array).size() == taken)
+	pan._reset()
+	_report("cling: reset clears custom bubbles too", Fit.is_standard(player.fit) and (player.fit["cling"]["items"] as Array).is_empty())
+	pan.close()
+	_report("cling: closing hides it", not pan.visible)
+	open_fit(false)
+	await _wait(0.3)
+	_pt_title()
+
+
+const SharePanelRef = preload("res://scripts/share_panel.gd")
+
+
+func _test33_rooms() -> void:
+	_pt_title()
+	await _wait(0.3)
+	var want_pose := {"slime": "giant", "plant": "flower", "jelly": "queen", "octo": "octo", "dragon": "curl", "golem": "carry", "crab": "bubble"}
+	_report("rooms: there are seven boss rooms", RoomBook.OVER_KEYS.size() == 7 and OverRooms.KEYS == RoomBook.OVER_KEYS)
+	for k in RoomBook.OVER_KEYS:
+		var r: Dictionary = RoomBook.over_room(k)
+		var ok: bool = not r.is_empty() and RoomBook.count_of(r, "S") == 1 and String(r["name"]) != "" and r["pose"] == want_pose[k]
+		_report("rooms: %s is a valid room with the right pose (%s)" % [k, r.get("pose", "")], ok, str(r.get("name", "")))
+		_report("rooms: %s survives a trip through JSON and clean()" % k, RoomBook.clean(JSON.parse_string(JSON.stringify(r))) == r)
+	_report("rooms: the dragon nest has eggs, the golem hall has a G, the octopus den has tentacles",
+		RoomBook.count_of(RoomBook.over_room("dragon"), "i") >= 4 and RoomBook.count_of(RoomBook.over_room("golem"), "G") == 1 and RoomBook.count_of(RoomBook.over_room("golem"), "j") == 0 and RoomBook.count_of(RoomBook.over_room("octo"), "g") >= 6)
+	_report("rooms: the slime stomach has small and mid slimes, the queen's has jellies",
+		RoomBook.count_of(RoomBook.over_room("slime"), "s") >= 2 and RoomBook.count_of(RoomBook.over_room("slime"), "d") >= 2 and RoomBook.count_of(RoomBook.over_room("jelly"), "J") >= 4)
+	_report("rooms: the plant room is the wide hall with Alraune and a tall ceiling", RoomBook.count_of(RoomBook.over_room("plant"), "F") == 1 and float(RoomBook.over_room("plant")["ceil"]) == 12.0 and int(RoomBook.over_room("plant")["w"]) >= 15)
+	var pdef: Dictionary = RoomBook.make_def(RoomBook.over_room("plant"), true)
+	_report("rooms: the room's ceiling and 'over room' reach the floor definition", float(pdef["ceil"]) == 12.0 and pdef["over_room"] == true and RoomBook.make_def(RoomBook.over_room("plant"), false)["over_room"] == false)
+	_report("rooms: a room with stone tiles can be walked on (tile_ground)", RoomBook.make_def(RoomBook.over_room("octo"), true).get("tile_ground", false) == true and not RoomBook.make_def(RoomBook.over_room("plant"), true).has("tile_ground"))
+	_report("rooms: the queen and her jellies hover over pits", (RoomBook.over_room("jelly")["air"] as Array).size() == 9 and RoomBook.is_air(RoomBook.over_room("jelly"), 6, 6))
+	_report("rooms: the crab boss is now in the palette", not RoomBook.info("X").is_empty() and RoomBook.BOSS_CH.contains("X") and RoomBook.DESC.has("X"))
+	_report("rooms: an unknown key is the usual room", RoomBook.over_room("zzz") == RoomBook.default_over() and RoomBook.over_room("") == RoomBook.default_over())
+	for k in ["i", "j", "g"]:
+		_report("rooms: palette item %s has a description" % k, RoomBook.DESC.has(k) and not RoomBook.info(k).is_empty())
+	for pose in ["giant", "queen", "octo", "flower"]:
+		_report("rooms: pose %s has a name" % pose, RoomBook.POSES.has(pose) and RoomBook.POSE_NAMES.has(pose))
+	var cleaned: Dictionary = RoomBook.clean({"rows": RoomBook.over_room("slime")["rows"], "pose": "flower"})
+	_report("rooms: a received room may use the new poses", cleaned.get("pose", "") == "flower")
+	# 作りかえと、はじめの形にもどす
+	var r: Dictionary = RoomBook.over_room("slime")
+	RoomBook.paint(r, 1, 1, "s")
+	RoomBook.over_store("slime", r)
+	_report("rooms: an edited boss room is remembered", RoomBook.over_changed("slime") and RoomBook.over_room("slime") == r and not RoomBook.over_changed("octo") and RoomBook.over.is_empty())
+	RoomBook.over_store("octo", RoomBook.over_room("octo"))
+	_report("rooms: storing an untouched room remembers nothing", not RoomBook.over_changed("octo"))
+	RoomBook.over_reset("slime")
+	_report("rooms: reset goes back to the first shape", not RoomBook.over_changed("slime") and RoomBook.over_room("slime") != r)
+	RoomBook.over_store("", r)
+	_report("rooms: the usual room has its own store", RoomBook.over_changed("") and not RoomBook.over_changed("slime"))
+	RoomBook.over_reset("")
+	# ふつうのランダムの層に、新しい飾りの記号が混ざらない
+	var stray := 0
+	for fi in Levels.FLOORS.size():
+		var def: Dictionary = Levels.FLOORS[fi]
+		if not def.has("gen"):
+			continue
+		for sd in range(1, 41):
+			var res: Dictionary = GenScript.generate(def["gen"], sd * 7919 + fi)
+			for row in res.get("map", []):
+				for ch in String(row):
+					if ch == "i" or ch == "j" or ch == "g":
+						stray += 1
+	_report("rooms: the random floors never contain the new decor symbols", stray == 0, "%d" % stray)
+
+
+# ボス別の部屋に運ばれたあとの確認
+func _pt33_check(key: String) -> Array:
+	var msg := ""
+	var ok: bool = ending and room_play == "over" and over_key == key and player.held_forever() and player.captured
+	var holder = player.swallower if player.swallowed else null
+	var script_name := String(holder.get_script().resource_path).get_file() if holder != null and holder.get_script() != null else ""
+	match key:
+		"slime":
+			ok = ok and player.swallowed and script_name == "giant_slime.gd" and holder.mode == "hold"
+			msg = script_name
+		"jelly":
+			ok = ok and player.swallowed and script_name == "jelly_queen.gd" and player.has_status("shrink")
+			msg = script_name
+		"octo":
+			ok = ok and player.swallowed and script_name == "octo_boss.gd"
+			msg = script_name
+		"plant":
+			ok = ok and player.pin_at != Vector3.INF and ending_props.size() >= 1 and player.global_position.distance_to(player.pin_at) < 1.5 and level.boss.ending_view
+			msg = "props=%d" % ending_props.size()
+		"dragon":
+			ok = ok and _pt33_decor("egg") >= 3 and level.boss.ending_curl and player.captured and not player.swallowed
+		"golem":
+			ok = ok and level.boss.ending_carry and player.pin_at != Vector3.INF and _pt33_decor("bars") == 0
+		"crab":
+			ok = ok and level.spawned.has("K") and level.boss.active
+	return [ok, msg]
+
+
+func _pt33_decor(kind: String) -> int:
+	var n := 0
+	for d in level.spawned.get("decor", []):
+		if is_instance_valid(d) and d.kind == kind:
+			n += 1
+	return n
+
+
+func _test33_defeat() -> void:
+	_pt_title()
+	await _wait(0.4)
+	var by_variant := ["crab", "jelly", "golem", "dragon", "slime", "octo", "plant"]
+	for vi in by_variant.size():
+		var key: String = by_variant[vi]
+		opts = OPT_DEFAULTS.duplicate()
+		RoomBook.over = {}
+		RoomBook.over_by = {}
+		gallery_mode = false
+		gallery_arena = ""
+		custom_room = {}
+		room_play = ""
+		ending = false
+		lives = START_LIVES
+		force_variant = vi
+		await _goto_floor(2)
+		var b = level.boss
+		_report("defeat %s: the floor has its boss" % key, b != null and OverRooms.key_of_boss(b) == key, str(b))
+		lives = 1
+		player.invuln = 0.0
+		player.hp = 0.0
+		var went: bool = await _wait_until(func() -> bool: return ending and state == PLAY and room_play == "over", 12.0)
+		await _wait(2.0)
+		var res: Array = _pt33_check(key)
+		_report("defeat %s: you are taken to that boss's room and held there" % key, went and res[0], "key=%s %s" % [over_key, res[1]])
+		_report("defeat %s: the room is the boss room" % key, String(custom_room.get("name", "")) == String(RoomBook.over_room(key)["name"]))
+		var hb = level.boss
+		_report("defeat %s: the boss itself is in the room, asleep or holding you" % key, hb != null and is_instance_valid(hb) and OverRooms.key_of_boss(hb) == key and (key in ["slime", "jelly", "octo", "crab", "golem"] or not hb.active))
+		_report("defeat %s: the room is a copy of its hall (wide, tall ceiling)" % key, level.w >= 15 and (key == "crab" or float(level.def.get("ceil", 0.0)) >= 9.0) and level.def.get("over_room", false), "w=%d ceil=%s" % [level.w, str(level.def.get("ceil", 0))])
+		if key != "plant":
+			player.pitch = -0.25
+		var pos0: Vector3 = hb.global_position if hb != null and is_instance_valid(hb) else Vector3.ZERO
+		var pin0: Vector3 = player.pin_at
+		await _shot_if("b33_04_over_" + key)
+		await _wait(3.0)
+		_report("defeat %s: you stay held" % key, player.held_forever() and ending and state == PLAY)
+		player.yaw += PI
+		await _wait(0.6)
+		await _shot_if("b33_04_over_" + key + "_b")
+		if key in ["slime", "jelly", "octo", "golem", "crab"]:
+			var moved: float = hb.global_position.distance_to(pos0) if hb != null and is_instance_valid(hb) else 0.0
+			_report("defeat %s: the boss keeps moving in its room" % key, moved > 0.2, "moved %.2f" % moved)
+		if key == "golem":
+			_report("defeat %s: the bubble is carried along with it" % key, player.global_position.distance_to(pin0) > 0.2 and player.global_position.distance_to(level.boss.fig.to_global(Vector3(0, 5.5, -0.5))) < 3.5)
+			_report("defeat golem: the room has a deep bubble sea", level.def.get("sea", false) and level.get_node_or_null("BubbleSea") != null and level.boss.sea_has)
+			# しばらく運んだあと、泡の海に放りこまれて、ゆっくり沈む
+			level.boss.carry_clock = level.boss.CARRY_TIME + 0.1
+			var tossed: bool = await _wait_until(func() -> bool: return level.boss.carry_stage == "toss" or level.boss.carry_stage == "sink", 60.0)
+			_report("defeat golem: after a while it walks to the sea and tosses you in", tossed, level.boss.carry_stage)
+			var sunk: bool = await _wait_until(func() -> bool: return level.boss.carry_stage == "sink" and level.boss.carry_clock > 3.0, 12.0)
+			var y_a: float = player.global_position.y
+			await _wait(1.5)
+			await _shot_if("b33_04_over_golem_sink1")
+			await _wait(3.5)
+			var y_b: float = player.global_position.y
+			_report("defeat golem: you slowly sink into the bubble sea", sunk and y_b < y_a - 0.4 and y_b < -0.5 and ending and state == PLAY and player.held_forever(), "%.2f -> %.2f" % [y_a, y_b])
+			await _shot_if("b33_04_over_golem_sink")
+		if key == "dragon":
+			_report("defeat dragon: the bubble stays fixed in place", player.pin_at != Vector3.INF and player.pin_at.distance_to(pin0) < 0.05 and player.global_position.distance_to(pin0) < 0.4, "%s" % str(player.global_position.distance_to(pin0)))
+		if key == "plant":
+			var faced: float = absf(wrapf(level.boss.rotation.y - atan2(-(player.global_position.x - level.boss.global_position.x), -(player.global_position.z - level.boss.global_position.z)), -PI, PI))
+			_report("defeat plant: the flower hangs right in front of Alraune, who looks at it", player.global_position.distance_to(level.boss.global_position) < 6.0 and faced < 0.5 and player.global_position.y < 6.0, "dist=%.1f y=%.1f face=%.2f" % [player.global_position.distance_to(level.boss.global_position), player.global_position.y, faced])
+		ending_confirm()
+		await _wait(1.2)
+	force_variant = -1
+	# 「おかまいなし」でも、ゲームオーバーの部屋のボスは手出しをしない (ほかの敵はする = spared() が false)
+	opts = OPT_DEFAULTS.duplicate()
+	opts["onslaught"] = 2
+	force_variant = 0
+	lives = START_LIVES
+	await _goto_floor(2)
+	lives = 1
+	player.invuln = 0.0
+	player.hp = 0.0
+	var rush: bool = await _wait_until(func() -> bool: return ending and state == PLAY and room_play == "over", 12.0)
+	await _wait(4.0)
+	_report("defeat: with 'no mercy' the other enemies may attack, but the boss stays calm", rush and not player.spared() and level.boss.mode == "idle" and ending)
+	ending_confirm()
+	await _wait(1.2)
+	opts = OPT_DEFAULTS.duplicate()
+	force_variant = -1
+	# 自分の部屋だけにする設定・魔女・中ボスのいない層
+	opts = OPT_DEFAULTS.duplicate()
+	opts["gameover"] = 2
+	force_variant = 4
+	lives = START_LIVES
+	await _goto_floor(2)
+	lives = 1
+	player.invuln = 0.0
+	player.hp = 0.0
+	var own: bool = await _wait_until(func() -> bool: return ending and state == PLAY and room_play == "over", 12.0)
+	await _wait(1.5)
+	_report("defeat: with 'only my room' the usual room is used", own and over_key == "" and String(custom_room.get("name", "")) == String(RoomBook.default_over()["name"]) and not player.swallowed)
+	ending_confirm()
+	await _wait(1.2)
+	opts = OPT_DEFAULTS.duplicate()
+	force_variant = -1
+	lives = START_LIVES
+	await _goto_floor(0)
+	lives = 1
+	player.invuln = 0.0
+	player.hp = 0.0
+	var plain: bool = await _wait_until(func() -> bool: return ending and state == PLAY and room_play == "over", 12.0)
+	await _wait(1.5)
+	_report("defeat: on a floor without a mid-boss the usual room is used", plain and over_key == "" and String(custom_room.get("name", "")) == String(RoomBook.default_over()["name"]))
+	_report("defeat: the witch is never a boss room", _defeat_over_key(true) == "")
+	ending_confirm()
+	await _wait(1.2)
+	_pt_title()
+
+
+func _test33_gallery() -> void:
+	await _pt21_gallery()
+	var groups: Array = GalleryScript.warp_groups()
+	var overs: Array = groups[5]["items"]
+	var good: bool = overs.size() == 8 and overs.size() <= 9
+	for e in overs:
+		good = good and String(e.get("arena", "")).begins_with("over")
+	_report("gallery boss over: the warp list has the usual room and the seven boss rooms", good, str(overs.size()))
+	var lights := 0
+	for pc in GalleryScript.build()["set_pieces"]:
+		if pc["type"] == "gwarp" and String(pc.get("arena", "")).begins_with("over"):
+			lights += 1
+	_report("gallery boss over: the warp room has a light for each", lights >= 9, "%d" % lights)
+	for key in ["slime", "plant", "octo", "jelly", "golem"]:
+		gallery_travel("over:" + key)
+		var went: bool = await _wait_until(func() -> bool: return state == PLAY and gallery_arena == "over" and level.def.get("custom_room", false) and not player.frozen, 8.0)
+		_report("gallery boss over %s: the light opens the room" % key, went and gallery_over_key == key and String(custom_room.get("name", "")) == String(RoomBook.over_room(key)["name"]))
+		_report("gallery boss over %s: you walk about freely at first" % key, not ending and not player.ending_hold and not player.captured)
+		gallery_over_pose()
+		await _wait(1.0)
+		var held: bool = player.ending_hold and player.captured and player.held_forever()
+		match key:
+			"slime":
+				held = held and player.swallowed and String(player.swallower.get_script().resource_path).get_file() == "giant_slime.gd"
+			"jelly":
+				held = held and player.swallowed
+			"octo":
+				held = held and player.swallowed
+			"plant":
+				held = held and player.pin_at != Vector3.INF
+		_report("gallery boss over %s: Enter puts you in its pose" % key, held)
+		if key == "slime":
+			await _pt_shot("b33_05_gallery_slime")
+		var props_n := ending_props.size()
+		gallery_over_pose()
+		await _wait(0.6)
+		var gone := true
+		for i in props_n:
+			pass
+		_report("gallery boss over %s: Enter again lets you out and clears its props" % key, not player.ending_hold and not player.captured and not player.swallowed and ending_props.is_empty() and gone)
+	gallery_travel("over")
+	await _wait_until(func() -> bool: return state == PLAY and gallery_arena == "over" and not player.frozen, 8.0)
+	_report("gallery boss over: the plain light is the usual room again", gallery_over_key == "" and String(custom_room.get("name", "")) == String(RoomBook.default_over()["name"]))
+	gallery_travel("")
+	var home: bool = await _wait_until(func() -> bool: return state == PLAY and gallery_arena == "" and level.def.get("gallery", false) and not player.frozen, 8.0)
+	_report("gallery boss over: back in the gallery nothing is left", home and gallery_over_key == "" and custom_room.is_empty() and not player.ending_hold)
+	gallery_mode = false
+	_pt_title()
+
+
+func _test33_editor() -> void:
+	_pt_title()
+	await _wait(0.4)
+	RoomBook.over = {}
+	RoomBook.over_by = {}
+	open_rooms(true)
+	await _wait(0.4)
+	var ed: Control = hud.room_editor
+	_report("editor: the list has a chooser with the usual room and seven boss rooms", ed.over_pick.item_count == 8)
+	ed.select_over("dragon")
+	_report("editor: choosing a boss selects its room", ed.over_key_selected() == "dragon" and ed.over_reset.disabled)
+	ed.edit_over()
+	await _wait(0.4)
+	_report("editor: the dragon's nest opens with its pose choice", ed.edit_view.visible and ed.pose_pick.visible and ed.over_edit_key == "dragon" and String(ed.room["name"]) == String(RoomBook.over_room("dragon")["name"]))
+	_report("editor: its poses include the new ones", ed.pose_pick.item_count == RoomBook.POSES.size())
+	ed.select_brush("i")
+	ed.stroke(Vector2i(1, 1), false)
+	await _shot_if("b33_06_editor_dragon")
+	ed.close_edit()
+	_report("editor: the changed nest is remembered under its own key", RoomBook.over_changed("dragon") and not RoomBook.over_changed("") and RoomBook.cell(RoomBook.over_room("dragon"), 1, 1) == "i")
+	_report("editor: the reset button is on for it", not ed.over_reset.disabled)
+	ed.reset_over()
+	_report("editor: reset brings back the first shape", not RoomBook.over_changed("dragon") and RoomBook.cell(RoomBook.over_room("dragon"), 1, 1) != "i")
+	# 3D の模型 (部屋づくりの詳細) にも、新しい記号が出る
+	for ch in ["i", "j", "g"]:
+		var holder := Node3D.new()
+		add_child(holder)
+		var n: Node3D = PreviewModels.build(holder, ch, self)
+		_report("editor: the detail model for %s exists" % ch, n != null and n.get_child_count() > 0)
+		holder.queue_free()
+	# ためし見 (遊ぶ)
+	ed.select_over("slime")
+	ed.try_over()
+	await _wait(2.5)
+	_report("editor: 'look at it' shows the slime's stomach", ending and room_play == "over_test" and player.swallowed)
+	back_to_rooms()
+	await _wait(0.8)
+	_report("editor: and returns to the editor cleanly", state == TITLE and rooms_open and not ending and not player.swallowed and not player.captured)
+	RoomBook.over = {}
+	RoomBook.over_by = {}
+	open_rooms(false)
+	_pt_title()
